@@ -1,11 +1,10 @@
-import { Device } from './Device';
+import { Device, SwipeHumanOptions } from './Device';
 import { Point } from '../types';
 import {
   planSwipeProfile,
   joinMotioneventCmd,
   effectivePointCount,
   SWIPE_MAX_CMD_CHARS,
-  SwipeProfileMode,
 } from './swipeProfile';
 import { exec, spawn, ChildProcess } from 'child_process';
 import { promisify } from 'util';
@@ -479,15 +478,13 @@ export class AdbDevice implements Device {
    * 轨迹为三次贝塞尔曲线（垂直方向随机偏移，弓形或 S 形）+ 人类速度剖面
    * （起步加速、中段匀速），点距的疏密体现速度变化。
    *
-   * 只抖动起点，终点按位移推算：两端各自独立抖动会破坏位移精度，也会把竖直/水平
-   * 路径拧成随机斜线（同 `dragNoFling` 的取舍）。位移本身另外沿**滑动方向**抖动，
-   * 所以距离每次都有波动，而方向保持不变。时长仍带 ±20% 抖动。
+   * 只抖动起点，终点按位移推算：两端各自独立抖动会破坏位移精度，也会把路径拧成
+   * 无法控制的形状（同 `dragNoFling` 的取舍）。位移本身另外抖两个维度——沿滑动方向
+   * 抖长度、再整体旋转一个小角度——所以距离和倾角每次都不同。时长仍带 ±20% 抖动。
    *
-   * @param mode         'fling' = 抬手时保持高速，触发游戏的惯性滑行（甩地图）；
-   *                     'precision' = 抬手前减速静止，速度归零不触发惯性（精确落位）。
-   * @param curveScale   曲率缩放，1 = 默认（按距离的 5%，上限 50px）；0 = 直线。
-   * @param distJitter   位移抖动比例，0.02 = 距离的 ±2%；0 = 位移严格等于传入值。
-   *                     沿滑动方向施加，因此只改变距离长短，不会让路径歪斜。
+   * 关于默认开启的角度抖动：调用方给的往往是精确水平/竖直的位移，而真人甩地图不可能
+   * 让两端坐标完全对齐——纯正交的位移向量本身就是可统计的特征。需要精确落位的场景把
+   * `distJitter` 和 `angleJitterDeg` 都传 0。
    *
    * 失败时补发一个 UP 再抛错，避免手指卡在按下状态；不会自动退回 `swipe()` 的分段实现。
    */
@@ -495,23 +492,33 @@ export class AdbDevice implements Device {
     x1: number, y1: number,
     x2: number, y2: number,
     duration: number = 500,
-    mode: SwipeProfileMode = 'fling',
-    curveScale: number = 1,
-    distJitter: number = 0.02
+    opts: SwipeHumanOptions = {}
   ): Promise<void> {
-    // 沿滑动方向抖动位移：把抖动量投影到主轴上，只改距离长短不改方向，
-    // 所以竖直滑动仍是竖直、水平仍是水平。三角形分布（两个 random 相加）
-    // 比 jitterCoord 的 random*random 散得开，抖动才真正有效果。
+    const {
+      mode = 'fling',
+      curveScale = 1,
+      distJitter = 0.02,
+      angleJitterDeg = 3,
+    } = opts;
+
+    // 位移抖两个维度：长度（沿滑动方向）和倾角（整体旋转）。
+    // 用极坐标做，比分别加偏移更直观，也保证旋转不改变长度。
+    // 三角形分布（两个 random 相加）比 jitterCoord 的 random*random 散得开，
+    // 后者会把抖动严重压向 0，实际几乎没效果。
+    const rand = () => Math.random() + Math.random() - 1; // [-1, 1]，中心集中
     const rawDx = x2 - x1;
     const rawDy = y2 - y1;
     const rawLen = Math.hypot(rawDx, rawDy) || 1;
-    const jitterPx = this.randConfig.enabled && distJitter > 0
-      ? (Math.random() + Math.random() - 1) * rawLen * distJitter
-      : 0;
-    const dx = Math.round(rawDx + (rawDx / rawLen) * jitterPx);
-    const dy = Math.round(rawDy + (rawDy / rawLen) * jitterPx);
+    const on = this.randConfig.enabled;
 
-    // 只抖起点，终点按抖动后的位移推算，保证路径不歪
+    const len = rawLen + (on && distJitter > 0 ? rand() * rawLen * distJitter : 0);
+    const angle = Math.atan2(rawDy, rawDx)
+      + (on && angleJitterDeg > 0 ? rand() * angleJitterDeg * Math.PI / 180 : 0);
+
+    const dx = Math.round(Math.cos(angle) * len);
+    const dy = Math.round(Math.sin(angle) * len);
+
+    // 只抖起点，终点按抖动后的位移推算，保证路径形状可控
     const sx1 = Math.round(this.jitterCoord(x1));
     const sy1 = Math.round(this.jitterCoord(y1));
     const sx2 = sx1 + dx;

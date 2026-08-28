@@ -171,7 +171,7 @@ describe('searchAndClickGem UI 避让接线', () => {
     expect(ctx.detectWithScreenshot).toHaveBeenCalledTimes(2);
     // 螺旋地图拖动走拟人连续滑动
     expect(ctx.swipeHuman).toHaveBeenCalledTimes(1);
-    expect(ctx.swipeHuman).toHaveBeenCalledWith(850, 225, 850, 675, 500, 'fling');
+    expect(ctx.swipeHuman).toHaveBeenCalledWith(850, 225, 850, 675, 500, { mode: 'fling' });
     // UI 避让把宝石拖离 UI 区域，仍走原来的 swipe
     expect(ctx.swipe).toHaveBeenCalledTimes(1);
     expect(ctx.swipe).toHaveBeenCalledWith(1100, 625, 800, 450, 500, false);

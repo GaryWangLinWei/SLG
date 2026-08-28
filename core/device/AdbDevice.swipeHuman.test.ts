@@ -62,7 +62,7 @@ describe('AdbDevice.swipeHuman - 单次连续手势', () => {
     const { dev, shellCmds } = stub();
     // 放开起点抖动，同时关掉位移抖动，单独验证这个机制
     dev.jitterCoord = (v: number) => v + 5;
-    await dev.swipeHuman(1300, 700, 300, 200, 500, 'fling', 1, 0);
+    await dev.swipeHuman(1300, 700, 300, 200, 500, { distJitter: 0, angleJitterDeg: 0 });
     const evs = events(shellCmds[0]);
     const down = evs[0];
     const up = evs[evs.length - 1];
@@ -72,12 +72,12 @@ describe('AdbDevice.swipeHuman - 单次连续手势', () => {
     expect(down.y - up.y).toBe(500);
   });
 
-  it('位移沿滑动方向抖动：距离有波动，方向不歪', async () => {
+  it('位移长度沿滑动方向抖动（关掉角度抖动时方向不歪）', async () => {
     const dys: number[] = [];
     const dxs: number[] = [];
     for (let i = 0; i < 200; i++) {
       const { dev, shellCmds } = stub();
-      await dev.swipeHuman(850, 225, 850, 675, 500); // 竖直滑动，dy=450
+      await dev.swipeHuman(850, 225, 850, 675, 500, { angleJitterDeg: 0 });
       const evs = events(shellCmds[0]);
       const down = evs[0];
       const up = evs[evs.length - 1];
@@ -89,53 +89,96 @@ describe('AdbDevice.swipeHuman - 单次连续手势', () => {
     // 但仍在 ±2% 附近（450 * 0.02 = 9px）
     expect(Math.min(...dys)).toBeGreaterThanOrEqual(450 - 10);
     expect(Math.max(...dys)).toBeLessThanOrEqual(450 + 10);
-    // 竖直滑动的横向位移恒为 0——方向没被抖歪
+    // 角度抖动关掉后，竖直滑动的横向位移恒为 0
     expect(new Set(dxs)).toEqual(new Set([0]));
   });
 
-  it('distJitter=0 时位移严格等于传入值', async () => {
+  it('位移方向抖动 ±3°：纯正交的位移向量不再精确对齐', async () => {
+    const angles: number[] = [];
+    const offsets: number[] = [];
+    for (let i = 0; i < 300; i++) {
+      const { dev, shellCmds } = stub();
+      await dev.swipeHuman(850, 225, 850, 675, 500); // 竖直，默认 ±3°
+      const evs = events(shellCmds[0]);
+      const down = evs[0];
+      const up = evs[evs.length - 1];
+      const dx = up.x - down.x;
+      const dy = up.y - down.y;
+      offsets.push(dx);
+      // 与正 y 轴的夹角
+      angles.push(Math.abs(Math.atan2(dx, dy) * 180 / Math.PI));
+    }
+    // 横向位移不再恒为 0
+    expect(new Set(offsets).size).toBeGreaterThan(5);
+    // 倾角在 ±3° 内
+    expect(Math.max(...angles)).toBeLessThanOrEqual(3.05);
+    // 而且确实用上了这个范围（不是总贴着 0）
+    expect(Math.max(...angles)).toBeGreaterThan(1.5);
+  });
+
+  it('angleJitterDeg=0 时方向严格等于传入值', async () => {
+    const dxs = new Set<number>();
+    for (let i = 0; i < 50; i++) {
+      const { dev, shellCmds } = stub();
+      await dev.swipeHuman(1200, 450, 400, 450, 500, { angleJitterDeg: 0 });
+      const evs = events(shellCmds[0]);
+      dxs.add(evs[evs.length - 1].y - evs[0].y);
+    }
+    expect(dxs).toEqual(new Set([0]));
+  });
+
+  it('角度抖动不改变位移长度', async () => {
+    for (let i = 0; i < 100; i++) {
+      const { dev, shellCmds } = stub();
+      // 关掉长度抖动，只留角度抖动
+      await dev.swipeHuman(850, 225, 850, 675, 500, { distJitter: 0 });
+      const evs = events(shellCmds[0]);
+      const down = evs[0];
+      const up = evs[evs.length - 1];
+      const len = Math.hypot(up.x - down.x, up.y - down.y);
+      expect(Math.abs(len - 450)).toBeLessThanOrEqual(1); // 只有取整误差
+    }
+  });
+
+  it('distJitter=0 且 angleJitterDeg=0 时位移严格等于传入值', async () => {
     const dys = new Set<number>();
     for (let i = 0; i < 50; i++) {
       const { dev, shellCmds } = stub();
-      await dev.swipeHuman(850, 225, 850, 675, 500, 'fling', 1, 0);
+      await dev.swipeHuman(850, 225, 850, 675, 500, { distJitter: 0, angleJitterDeg: 0 });
       const evs = events(shellCmds[0]);
       dys.add(evs[evs.length - 1].y - evs[0].y);
     }
     expect(dys).toEqual(new Set([450]));
   });
 
-  it('distJitter 越大波动越大', async () => {
+  it('distJitter 越大长度波动越大', async () => {
     const spread = async (distJitter: number) => {
-      const dys: number[] = [];
+      const lens: number[] = [];
       for (let i = 0; i < 200; i++) {
         const { dev, shellCmds } = stub();
-        await dev.swipeHuman(850, 225, 850, 675, 500, 'fling', 1, distJitter);
+        await dev.swipeHuman(850, 225, 850, 675, 500, { distJitter, angleJitterDeg: 0 });
         const evs = events(shellCmds[0]);
-        dys.push(evs[evs.length - 1].y - evs[0].y);
+        const down = evs[0];
+        const up = evs[evs.length - 1];
+        lens.push(Math.hypot(up.x - down.x, up.y - down.y));
       }
-      return Math.max(...dys) - Math.min(...dys);
+      return Math.max(...lens) - Math.min(...lens);
     };
     expect(await spread(0.1)).toBeGreaterThan(await spread(0.01));
   });
 
-  it('水平滑动的位移抖动同样不歪斜', async () => {
-    const { dev, shellCmds } = stub();
-    await dev.swipeHuman(1200, 450, 400, 450, 500);
-    const evs = events(shellCmds[0]);
-    // 纵向位移恒为 0
-    expect(evs[evs.length - 1].y - evs[0].y).toBe(0);
-  });
-
-  it('随机化关闭时位移不抖', async () => {
-    const dys = new Set<number>();
+  it('随机化关闭时长度和方向都不抖', async () => {
+    const sigs = new Set<string>();
     for (let i = 0; i < 30; i++) {
       const { dev, shellCmds } = stub();
       dev.setRandomizationEnabled(false);
       await dev.swipeHuman(850, 225, 850, 675, 500);
       const evs = events(shellCmds[0]);
-      dys.add(evs[evs.length - 1].y - evs[0].y);
+      const down = evs[0];
+      const up = evs[evs.length - 1];
+      sigs.add(`${up.x - down.x},${up.y - down.y}`);
     }
-    expect(dys).toEqual(new Set([450]));
+    expect(sigs).toEqual(new Set(['0,450']));
   });
 
   it('轨迹是曲线：水平滑动时 y 不恒定', async () => {
@@ -148,7 +191,8 @@ describe('AdbDevice.swipeHuman - 单次连续手势', () => {
 
   it('curveScale=0 得到直线', async () => {
     const { dev, shellCmds } = stub();
-    await dev.swipeHuman(1300, 700, 300, 700, 500, 'fling', 0);
+    // 同时关掉角度抖动，否则倾斜后的直线 y 也会变化
+    await dev.swipeHuman(1300, 700, 300, 700, 500, { curveScale: 0, angleJitterDeg: 0 });
     const ys = events(shellCmds[0]).map(e => e.y);
 
     expect(new Set(ys).size).toBe(1);
@@ -157,7 +201,8 @@ describe('AdbDevice.swipeHuman - 单次连续手势', () => {
   it('curveScale 越大偏离越远', async () => {
     const perpMax = async (curveScale: number) => {
       const { dev, shellCmds } = stub();
-      await dev.swipeHuman(1300, 700, 300, 700, 500, 'fling', curveScale);
+      // 关掉角度抖动，才能用 y 偏移量单独衡量曲率
+      await dev.swipeHuman(1300, 700, 300, 700, 500, { curveScale, angleJitterDeg: 0 });
       return Math.max(...events(shellCmds[0]).map(e => Math.abs(e.y - 700)));
     };
     expect(await perpMax(2)).toBeGreaterThan(await perpMax(0.5));
@@ -181,7 +226,7 @@ describe('AdbDevice.swipeHuman - 模式', () => {
 
   it("precision：抬手前静止 ≥120ms，压掉惯性", async () => {
     const { dev, shellCmds } = stub();
-    await dev.swipeHuman(1300, 700, 300, 200, 500, 'precision');
+    await dev.swipeHuman(1300, 700, 300, 200, 500, { mode: 'precision' });
 
     const tail = shellCmds[0].match(/sleep ([\d.]+); input motionevent UP/);
     expect(tail).not.toBeNull();
@@ -191,7 +236,7 @@ describe('AdbDevice.swipeHuman - 模式', () => {
   it('两种模式的终点都精确落在目标（关掉位移抖动时）', async () => {
     for (const mode of ['fling', 'precision'] as const) {
       const { dev, shellCmds } = stub();
-      await dev.swipeHuman(1300, 700, 300, 200, 500, mode, 1, 0);
+      await dev.swipeHuman(1300, 700, 300, 200, 500, { mode, distJitter: 0, angleJitterDeg: 0 });
       const evs = events(shellCmds[0]);
       expect(evs[evs.length - 1]).toMatchObject({ x: 300, y: 200 });
     }
@@ -200,7 +245,7 @@ describe('AdbDevice.swipeHuman - 模式', () => {
   it('位移抖动开启时，末个 MOVE 与 UP 仍落在同一点', async () => {
     for (const mode of ['fling', 'precision'] as const) {
       const { dev, shellCmds } = stub();
-      await dev.swipeHuman(1300, 700, 300, 200, 500, mode);
+      await dev.swipeHuman(1300, 700, 300, 200, 500, { mode });
       const evs = events(shellCmds[0]);
       const up = evs[evs.length - 1];
       const lastMove = evs[evs.length - 2];
