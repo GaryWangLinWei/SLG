@@ -11,3 +11,13 @@ test('creates isolated main and agent build steps', async () => {
   assert.notEqual(plan[0].outputDir, plan[1].outputDir);
   assert.match(plan[1].artifactName, /代理商版/);
 });
+
+test('builds only the requested edition', async () => {
+  const plan = await createBuildPlan('1.2.0', ['main']);
+  assert.deepEqual(plan.map((x) => x.edition), ['main']);
+  assert.equal(plan[0].env.VITE_APP_EDITION, 'main');
+});
+
+test('rejects an unknown edition name', async () => {
+  await assert.rejects(() => createBuildPlan('1.2.0', ['enterprise']), /main or agent/);
+});

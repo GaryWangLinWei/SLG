@@ -6,8 +6,11 @@ import { getEdition } from './edition-config.mjs';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-export async function createBuildPlan(version) {
-  return Promise.all(['main', 'agent'].map(async (name) => {
+const EDITION_NAMES = ['main', 'agent'];
+
+/** @param names 要构建哪些版本，省略则两版都构建 */
+export async function createBuildPlan(version, names = EDITION_NAMES) {
+  return Promise.all(names.map(async (name) => {
     const edition = await getEdition(name);
     return {
       edition: edition.id,
@@ -44,8 +47,8 @@ function verify(step) {
   }
 }
 
-export async function buildEditions(version) {
-  for (const step of await createBuildPlan(version)) {
+export async function buildEditions(version, names) {
+  for (const step of await createBuildPlan(version, names)) {
     safeClean(step.outputDir);
     fs.rmSync(path.join(rootDir, 'dist'), { recursive: true, force: true });
     run('npm', ['--prefix', 'web', 'run', 'build'], step.env);
@@ -70,7 +73,12 @@ export async function buildEditions(version) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
-    await buildEditions(pkg.version);
+    // 可选地只构建指定版本：node scripts/build-editions.mjs main
+    const requested = process.argv.slice(2);
+    for (const name of requested) {
+      if (!EDITION_NAMES.includes(name)) throw new Error(`Unknown edition: ${name} (expected ${EDITION_NAMES.join(' or ')})`);
+    }
+    await buildEditions(pkg.version, requested.length ? requested : undefined);
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;
