@@ -1,6 +1,7 @@
 import { PluginContext } from '../../../core/plugin';
 import { RokConfig } from '../index';
 import { getTemplatesDir } from '../../../core/resourcePath';
+import { isDebugCaptureEnabled } from '../../../core/debugCapture';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -281,14 +282,16 @@ export async function ensureNoPopupBlocking(ctx: PluginContext, tag: string = 'p
 
     ctx.log(`  ⚠️ [${tag}] 切换按钮均不可见 (city=${city.confidence.toFixed(2)} world=${world.confidence.toFixed(2)})，判定弹窗遮挡`);
 
-    // 保存刚刚用于判定的那一帧，便于排查
-    try {
-      if (!fs.existsSync(POPUP_DEBUG_DIR)) fs.mkdirSync(POPUP_DEBUG_DIR, { recursive: true });
-      const dumpPath = path.join(POPUP_DEBUG_DIR, `${tag}_${Date.now()}.png`);
-      fs.copyFileSync(framePath, dumpPath);
-      ctx.log(`  [${tag}] 已保存遮挡截图: ${dumpPath}`);
-    } catch (e: any) {
-      ctx.log(`  [${tag}] 保存截图失败: ${e?.message || e}`);
+    // 保存刚刚用于判定的那一帧，便于排查（仅调试截图开关开启时）
+    if (isDebugCaptureEnabled()) {
+      try {
+        if (!fs.existsSync(POPUP_DEBUG_DIR)) fs.mkdirSync(POPUP_DEBUG_DIR, { recursive: true });
+        const dumpPath = path.join(POPUP_DEBUG_DIR, `${tag}_${Date.now()}.png`);
+        fs.copyFileSync(framePath, dumpPath);
+        ctx.log(`  [${tag}] 已保存遮挡截图: ${dumpPath}`);
+      } catch (e: any) {
+        ctx.log(`  [${tag}] 保存截图失败: ${e?.message || e}`);
+      }
     }
   } finally {
     if (frameSaved) {
