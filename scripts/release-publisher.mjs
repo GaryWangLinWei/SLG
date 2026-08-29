@@ -71,6 +71,13 @@ export async function publishRelease({ client, rootDir, version, editions, logge
     throw new Error(`publish failed: ${publishError.message}${suffix}`);
   }
   for (const item of items) logger.log(`${item.edition.id}: ${item.edition.updateUrl}/latest.yml`);
+  // CDN 把 latest.yml 缓存很久（实测 Age 可达 12 天以上），不刷新的话客户端会一直
+  // 读到旧 manifest——发布"成功"但没人收到更新。exe/blockmap 按版本号命名，是全新
+  // 文件，回源即可，不要刷（旧客户端差量更新还要用旧 blockmap）。
+  logger.log('');
+  logger.log('⚠ 还没结束：必须去阿里云 CDN 控制台刷新这两个 URL，否则客户端仍读到旧版本');
+  for (const item of items) logger.log(`    ${item.edition.updateUrl}/latest.yml`);
+  logger.log('  只刷这两个 latest.yml；exe 与 blockmap 不要刷新、不要删除');
   return items;
 }
 

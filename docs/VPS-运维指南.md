@@ -169,7 +169,7 @@ ssh root@106.15.11.158 "pm2 restart slg-auth"
 - `package.json` 的 `build.publish.url`
 - `electron/main.ts` 的 dev 默认 `updateUrl`
 
-> CDN 缓存：`latest.yml`/`*.blockmap` 缓存 30 天，客户端靠文件名中的版本号 + blockmap 做差量；发版上传新文件后无需刷新 CDN，但**不要手工删除或覆盖旧 exe/blockmap**，否则存量旧客户端差量更新会失败。OSS 直连地址（`slg-updates.oss-cn-shanghai.aliyuncs.com`）必须保持可用：已安装的 1.2.7 及更早版本仍写死直连 OSS，只有 1.2.8 及以后版本走 CDN。
+> CDN 缓存：exe 与 `*.blockmap` 缓存 30 天，客户端靠文件名中的版本号 + blockmap 做差量；这两类是按版本号命名的不可变文件，发版后无需刷新，但**不要手工删除或覆盖旧 exe/blockmap**，否则存量旧客户端差量更新会失败。**`latest.yml` 则每次发版后必须手工刷新 CDN**——它同样被长期缓存（实测 `Age` 可达 12 天以上且持续命中），不刷新客户端就一直读到旧 manifest，发布看似成功却没人收到更新。刷新方法见"发布后验证"。OSS 直连地址（`slg-updates.oss-cn-shanghai.aliyuncs.com`）必须保持可用：已安装的 1.2.7 及更早版本仍写死直连 OSS，只有 1.2.8 及以后版本走 CDN。
 >
 > CDN HTTPS 证书为阿里云免费"个人测试证书"，有效期 90 天，到期前需在数字证书管理服务里重新申请并重新"云产品部署"到 CDN（见"CDN 证书续期"）。
 
@@ -276,6 +276,21 @@ npm run electron:publish:win
 
 ### 6. 发布后验证
 
+**第一步：刷新 CDN 缓存（必做，不是可选项）**
+
+上传完成后 `latest.yml` 在 CDN 上仍是旧版本，必须手工刷新，否则客户端收不到更新。
+去阿里云 CDN 控制台 → 刷新预热 → 刷新 URL，提交这两条：
+
+```text
+https://updates.slgbot.com/updates/latest.yml
+https://updates.slgbot.com/updates/agent/latest.yml
+```
+
+只刷这两个 `latest.yml`。exe 和 blockmap 是按版本号命名的新文件，CDN 上没有旧缓存，回源即可；
+更不要刷新或删除**旧版本**的 exe/blockmap，存量客户端做差量更新还要用它们。
+
+**第二步：核对 CDN 返回的版本**
+
 检查两份 manifest 的 `version` 均为本次版本（走 CDN）：
 
 ```text
@@ -283,7 +298,8 @@ https://updates.slgbot.com/updates/latest.yml
 https://updates.slgbot.com/updates/agent/latest.yml
 ```
 
-如果刚上传完 CDN 仍返回旧版本，等 1–2 分钟让边缘缓存自然刷新，或在阿里云 CDN 控制台对这两个 `latest.yml` 执行"刷新目录/URL"。
+响应头里 `Age: 0` 表示刷新已生效；若 `Age` 很大且 `version` 仍是旧值，说明刷新没成功，重新提交刷新。
+「等 1–2 分钟自然过期」不适用于这里——缓存周期是天级，不会自己恢复。
 
 同时确认 OSS 源站（直连，用于核对上传是否到位）和 CDN 下均存在：
 
