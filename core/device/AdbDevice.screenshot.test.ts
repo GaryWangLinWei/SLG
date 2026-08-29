@@ -102,6 +102,72 @@ describe('AdbDevice Screenshot', () => {
     await expect(device.screenshot()).rejects.toThrow('截图内容非法');
   });
 
+  /**
+   * 线上遇到"1386556 字节但非法"——大小正常说明不是截断。这类问题没法让用户去抓
+   * 二进制，所以判断依据必须自己写进错误消息，用户把日志发过来就能定位。
+   */
+  describe('损坏截图的自动修复与诊断', () => {
+    it('输出前混入噪声时，定位 PNG 签名并截断使用，不重新截图', async () => {
+      (device as any).connected = true;
+      const noisy = Buffer.concat([
+        Buffer.from('WARNING: linker: libc.so: unused DT entry\n'),
+        validPng,
+      ]);
+      mockScreencapOutputs(noisy);
+
+      const result = await device.screenshot();
+
+      expect(result.equals(validPng)).toBe(true);
+      expect((spawn as jest.Mock)).toHaveBeenCalledTimes(1);
+    });
+
+    it('噪声修复优先于重试：只 spawn 一次就成功', async () => {
+      (device as any).connected = true;
+      mockScreencapOutputs(Buffer.concat([Buffer.from([0x00, 0xff, 0x00]), validPng]));
+
+      await device.screenshot();
+
+      expect((spawn as jest.Mock)).toHaveBeenCalledTimes(1);
+    });
+
+    it('错误消息带十六进制预览与可打印预览', async () => {
+      (device as any).connected = true;
+      mockScreencapOutputs(Buffer.from('error: device offline\nsome trailing junk here'));
+
+      const err = await device.screenshot().then(() => null, (e: Error) => e);
+
+      expect(err).not.toBeNull();
+      // hex 首字节 'e'=0x65
+      expect(err!.message).toMatch(/65 72 72 6f 72/);
+      expect(err!.message).toContain('error: device offline');
+    });
+
+    it('CR 被吞（CRLF→LF）时明确报告不可逆，而不是假装修好', async () => {
+      (device as any).connected = true;
+      // 签名里的 0x0D 被通道吞掉：89 50 4E 47 [0A] 1A 0A
+      const crEaten = Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0a, 0x1a, 0x0a]),
+        Buffer.from('IHDR...pixels'),
+      ]);
+      mockScreencapOutputs(crEaten);
+
+      const err = await device.screenshot().then(() => null, (e: Error) => e);
+
+      expect(err).not.toBeNull();
+      expect(err!.message).toContain('CR 被吞');
+      expect(err!.message).toContain('不可逆');
+    });
+
+    it('完全找不到签名时说明未找到，不误报偏移', async () => {
+      (device as any).connected = true;
+      mockScreencapOutputs(Buffer.from('no signature anywhere in this text'));
+
+      const err = await device.screenshot().then(() => null, (e: Error) => e);
+
+      expect(err!.message).toContain('未找到 PNG 签名');
+    });
+  });
+
   it('should not mark the device disconnected after corrupt screenshots', async () => {
     (device as any).connected = true;
     mockScreencapOutputs(Buffer.from('not a png'));

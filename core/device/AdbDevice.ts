@@ -56,6 +56,46 @@ function unmangleCrlf(buf: Buffer): Buffer {
   return out.subarray(0, n);
 }
 
+/** PNG 签名在流中的偏移，找不到返回 -1 */
+function findPngSignature(buf: Buffer): number {
+  return buf.indexOf(PNG_SIGNATURE);
+}
+
+/**
+ * 签名的 0x0D 被通道吞掉后的样子（CRLF→LF 方向的污染）。
+ * 这个方向不可逆：PNG 数据里本来就有大量单独的 0x0A，无法知道哪些原本带 CR。
+ */
+const PNG_SIGNATURE_CR_EATEN = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0a, 0x1a, 0x0a]);
+
+/**
+ * 给损坏的截图数据生成诊断文本。
+ *
+ * 线上遇到过"1386556 字节但非法"——字节数正常说明不是截断，但只凭字节数无法判断
+ * 是哪种污染。普通用户不可能去抓二进制，所以判断依据必须写进错误消息里，
+ * 用户把日志发过来就能定位。
+ */
+function describeCorruptBuffer(buf: Buffer): string {
+  const head = buf.subarray(0, 32);
+  const hex = [...head].map(b => b.toString(16).padStart(2, '0')).join(' ');
+  // 非可打印字符统一显示成 '.'，一眼能看出是不是 WARNING/error 之类的文本
+  const printable = [...head].map(b => (b >= 0x20 && b < 0x7f ? String.fromCharCode(b) : '.')).join('');
+
+  const lines = [`  前 32 字节: ${hex}`, `  可打印预览: "${printable}"`];
+
+  const at = findPngSignature(buf);
+  if (at > 0) {
+    lines.push(`  PNG 签名位于偏移 ${at}（前面混入了噪声，本应被自动跳过）`);
+  } else if (buf.indexOf(PNG_SIGNATURE_CR_EATEN) !== -1) {
+    lines.push(
+      '  检测到签名中的 CR 被吞（CRLF→LF 污染），该方向不可逆：' +
+      'PNG 数据里本就有单独的 0x0A，无法还原。需要换截图通道（如 screencap 写文件后 adb pull）'
+    );
+  } else {
+    lines.push('  未找到 PNG 签名（整段数据都不是截图，可能是 screencap 报错文本或空输出）');
+  }
+  return lines.join('\n');
+}
+
 export class AdbDevice implements Device {
   private connected: boolean = false;
   private deviceId: string;
@@ -290,7 +330,17 @@ export class AdbDevice implements Device {
             const raw = Buffer.concat(chunks);
             // screencap 可能退出码为 0 却输出空/截断/被 CRLF 污染的数据，
             // 直接交给 sharp 会抛 "Input buffer contains unsupported image format"。
-            const buf = isPng(raw) ? raw : unmangleCrlf(raw);
+            let buf = isPng(raw) ? raw : unmangleCrlf(raw);
+            if (!isPng(buf)) {
+              // 有些模拟器会在二进制前混入 linker 警告等文本，签名不在开头。
+              // 能定位到签名就直接从那里截断，比重新截图快且成功率更高。
+              const at = findPngSignature(raw);
+              if (at > 0) {
+                const noise = raw.subarray(0, Math.min(at, 64)).toString('latin1').replace(/[^\x20-\x7e]/g, '.');
+                console.log(`[ADB] 截图前混入 ${at} 字节噪声，已跳过（内容: "${noise}"）`);
+                buf = raw.subarray(at);
+              }
+            }
             if (isPng(buf)) {
               this.reconnectAttempts = 0;
               resolve(buf);
@@ -300,7 +350,7 @@ export class AdbDevice implements Device {
               // 截图内容坏不代表设备断连，保持 connected 让上层可以继续重试
               reject(new Error(
                 `截图内容非法（已重试 ${this.maxCorruptRetries} 次，最后一次 ${raw.length} 字节）：` +
-                `可能是模拟器 screencap 异常`
+                `可能是模拟器 screencap 异常\n${describeCorruptBuffer(raw)}`
               ));
               return;
             }
