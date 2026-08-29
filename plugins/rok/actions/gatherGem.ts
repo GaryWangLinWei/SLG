@@ -1,6 +1,7 @@
 ﻿import { PluginContext } from '../../../core/plugin';
 import { RokConfig } from '../index';
 import { getTemplatesDir } from '../../../core/resourcePath';
+import { isDebugCaptureEnabled } from '../../../core/debugCapture';
 import { ensureInWorld } from '../utils/location';
 import { Vision } from '../../../core/vision';
 import * as path from 'path';
@@ -42,17 +43,8 @@ const COORD_REGION = { x: 400, y: 11, w: 137, h: 32 };
 const COORD_TOLERANCE = 5;
 // 中心附近检测区域：屏幕中心 ±200px
 const GEM_VERIFY_REGION = { x: 800 - 200, y: 450 - 200, w: 400, h: 400 };
-// dev 环境下：二次确认失败的截图保存目录
-const GEM_VERIFY_FAIL_DIR = 'D:/SLG/temp/debug/gem_verify_fail';
-
-function isDevEnv(): boolean {
-  try {
-    const { app } = require('electron');
-    return !app.isPackaged;
-  } catch {
-    return true;
-  }
-}
+// 二次确认失败的截图保存目录（仅调试截图开关开启时写入）
+const GEM_VERIFY_FAIL_DIR = path.join(process.cwd(), 'temp', 'debug', 'gem_verify_fail');
 
 /** 直接返回纯数字串作为坐标标识，不分割 X/Y */
 export function parseCoord(text: string): string | null {
@@ -240,7 +232,7 @@ export async function verifyGemAtCenter(ctx: PluginContext): Promise<{ found: bo
     }
 
     ctx.log('  ❌ bigGem 与模板均未在中心附近确认宝石，缩地继续螺旋搜索');
-    if (isDevEnv()) {
+    if (isDebugCaptureEnabled()) {
       try {
         await fs.mkdir(GEM_VERIFY_FAIL_DIR, { recursive: true });
         const fullShot = await ctx.captureRegion(0, 0, 1600, 900);
@@ -371,7 +363,7 @@ async function isChengbaoBlockingZoom(ctx: PluginContext): Promise<{ blocked: bo
   ctx.log(`  [遮挡检测] 城寨 @ (${result.x}, ${result.y})，距离缩放点 ${Math.round(dist)}px`);
 
   // 距离 < 60px 时保存截图用于调试
-  if (dist < 60) {
+  if (dist < 60 && isDebugCaptureEnabled()) {
     try {
       const debugDir = path.join(process.cwd(), 'temp', 'debug', 'chengbao_block');
       await fs.mkdir(debugDir, { recursive: true });

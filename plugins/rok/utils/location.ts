@@ -180,15 +180,20 @@ export async function ensureBottomBarCollapsed(ctx: PluginContext): Promise<void
     ctx.log(`  [底部栏] 截取区域: (${left}, ${top}, ${tplW}, ${tplH})`);
 
     const regionPath = await ctx.captureRegion(left, top, tplW!, tplH!);
-    const diff = await ctx.compareImages(regionPath, BOTTOM_BAR_TEMPLATE);
-    ctx.log(`  [底部栏] 菜单匹配度: ${(diff * 100).toFixed(1)}%`);
+    try {
+      const diff = await ctx.compareImages(regionPath, BOTTOM_BAR_TEMPLATE);
+      ctx.log(`  [底部栏] 菜单匹配度: ${(diff * 100).toFixed(1)}%`);
 
-    if (diff < 0.3) {
-      ctx.log(`  [底部栏] 检测到菜单展开，点击收回 (${BOTTOM_BAR_COLLAPSE.x}, ${BOTTOM_BAR_COLLAPSE.y})`);
-      await ctx.tap(BOTTOM_BAR_COLLAPSE.x, BOTTOM_BAR_COLLAPSE.y);
-      await ctx.sleep(0.5);
-    } else {
-      ctx.log('  [底部栏] 已处于收回状态');
+      if (diff < 0.3) {
+        ctx.log(`  [底部栏] 检测到菜单展开，点击收回 (${BOTTOM_BAR_COLLAPSE.x}, ${BOTTOM_BAR_COLLAPSE.y})`);
+        await ctx.tap(BOTTOM_BAR_COLLAPSE.x, BOTTOM_BAR_COLLAPSE.y);
+        await ctx.sleep(0.5);
+      } else {
+        ctx.log('  [底部栏] 已处于收回状态');
+      }
+    } finally {
+      // captureRegion 不自删，OCR/compareImages 也不删输入，必须自己清理
+      await fs.promises.unlink(regionPath).catch(() => {});
     }
   } catch (e: any) {
     ctx.log(`  [底部栏] 检测出错: ${e.message || e}`);
@@ -213,9 +218,13 @@ export async function ensureBottomBarState(
       const left = BOTTOM_BAR_CHECK.x - Math.floor(tplW! / 2);
       const top = BOTTOM_BAR_CHECK.y - Math.floor(tplH! / 2);
       const regionPath = await ctx.captureRegion(left, top, tplW!, tplH!);
-      const diff = await ctx.compareImages(regionPath, BOTTOM_BAR_TEMPLATE);
-      ctx.log(`  [底部栏-独立] 匹配度: ${(diff * 100).toFixed(1)}%`);
-      return diff < 0.3 ? 'expanded' : 'collapsed';
+      try {
+        const diff = await ctx.compareImages(regionPath, BOTTOM_BAR_TEMPLATE);
+        ctx.log(`  [底部栏-独立] 匹配度: ${(diff * 100).toFixed(1)}%`);
+        return diff < 0.3 ? 'expanded' : 'collapsed';
+      } finally {
+        await fs.promises.unlink(regionPath).catch(() => {});
+      }
     } catch (e: any) {
       ctx.log(`  [底部栏-独立] 检测出错: ${e.message || e}`);
       return 'unknown';

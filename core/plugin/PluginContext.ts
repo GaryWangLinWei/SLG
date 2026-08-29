@@ -425,27 +425,30 @@ export class PluginContext {
 
     // Capture before click
     const beforePath = await this.captureRegion(regionX, regionY, buttonWidth, buttonHeight);
+    let afterPath: string | undefined;
 
-    // Click the button
-    await this.tap(buttonX, buttonY);
-    await this.sleep(0.5);
+    try {
+      // Click the button
+      await this.tap(buttonX, buttonY);
+      await this.sleep(0.5);
 
-    // Capture after click
-    const afterPath = await this.captureRegion(regionX, regionY, buttonWidth, buttonHeight);
+      // Capture after click
+      afterPath = await this.captureRegion(regionX, regionY, buttonWidth, buttonHeight);
 
-    // Compare
-    const diffPercentage = await this.vision.compareImages(beforePath, afterPath);
+      // Compare
+      const diffPercentage = await this.vision.compareImages(beforePath, afterPath);
 
-    // Cleanup temp files
-    await Promise.all([
-      fs.unlink(beforePath).catch(() => {}),
-      fs.unlink(afterPath).catch(() => {})
-    ]);
-
-    return {
-      changed: diffPercentage >= changeThreshold,
-      diffPercentage
-    };
+      return {
+        changed: diffPercentage >= changeThreshold,
+        diffPercentage
+      };
+    } finally {
+      // tap/sleep 会 checkCancellation，取消或异常时不清理就永久残留
+      await Promise.all([
+        fs.unlink(beforePath).catch(() => {}),
+        afterPath ? fs.unlink(afterPath).catch(() => {}) : Promise.resolve()
+      ]);
+    }
   }
 
   async checkButtonStateChangeRect(
@@ -461,20 +464,24 @@ export class PluginContext {
     const buttonHeight = Math.abs(y2 - y1);
 
     const beforePath = await this.captureRegion(regionX, regionY, buttonWidth, buttonHeight);
-    await this.tapRect(x1, y1, x2, y2);
-    await this.sleep(0.5);
-    const afterPath = await this.captureRegion(regionX, regionY, buttonWidth, buttonHeight);
-    const diffPercentage = await this.vision.compareImages(beforePath, afterPath);
+    let afterPath: string | undefined;
 
-    await Promise.all([
-      fs.unlink(beforePath).catch(() => {}),
-      fs.unlink(afterPath).catch(() => {})
-    ]);
+    try {
+      await this.tapRect(x1, y1, x2, y2);
+      await this.sleep(0.5);
+      afterPath = await this.captureRegion(regionX, regionY, buttonWidth, buttonHeight);
+      const diffPercentage = await this.vision.compareImages(beforePath, afterPath);
 
-    return {
-      changed: diffPercentage >= changeThreshold,
-      diffPercentage
-    };
+      return {
+        changed: diffPercentage >= changeThreshold,
+        diffPercentage
+      };
+    } finally {
+      await Promise.all([
+        fs.unlink(beforePath).catch(() => {}),
+        afterPath ? fs.unlink(afterPath).catch(() => {}) : Promise.resolve()
+      ]);
+    }
   }
 
   /**
