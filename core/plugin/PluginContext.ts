@@ -370,6 +370,15 @@ export class PluginContext {
     return this.device.screenshot();
   }
 
+  /**
+   * 截取屏幕区域，写成 PNG 后返回文件路径。
+   *
+   * **调用方必须自己删除返回的文件**——本方法不会清理。OCR（OcrService 的所有
+   * 方法）、compareImages、zhuzhaRing 的检测函数都只读取、不删除输入文件，所以
+   * "交给 OCR 就完事"会让文件永久留在系统临时目录里，而且没有任何报错。
+   *
+   * 优先用 {@link withRegion}，它把清理放在 finally 里，忘不掉。
+   */
   async captureRegion(
     x: number,
     y: number,
@@ -400,6 +409,32 @@ export class PluginContext {
       .toFile(tempPath);
 
     return tempPath;
+  }
+
+  /**
+   * 截取区域交给回调使用，回调结束后自动删除临时文件。
+   *
+   * 相比裸用 {@link captureRegion}，清理在 finally 里，所以回调抛错、提前
+   * return、或任务被取消都不会残留。新代码一律用这个：临时文件泄漏的通病
+   * 是"某条分支忘了删"，而这种漏没有任何报错，只是临时目录慢慢变大。
+   *
+   * ```ts
+   * const text = await ctx.withRegion(x, y, w, h, p => ocrService.readDigits(p));
+   * ```
+   */
+  async withRegion<T>(
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    fn: (regionPath: string) => Promise<T>
+  ): Promise<T> {
+    const regionPath = await this.captureRegion(x, y, width, height);
+    try {
+      return await fn(regionPath);
+    } finally {
+      await fs.unlink(regionPath).catch(() => {});
+    }
   }
 
   /**

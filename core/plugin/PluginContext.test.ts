@@ -109,7 +109,7 @@ describe('PluginContext.captureRegion', () => {
  * 这里造真实临时文件让 captureRegion 返回，直接断言文件有没有被删掉——
  * 比断言 unlink 被调用更贴近真正关心的行为（fs/promises 的导出也不可 spyOn）。
  */
-describe('checkButtonStateChange 的临时文件清理', () => {
+describe('PluginContext 的临时文件清理', () => {
   let mockDevice: any;
   let mockVision: any;
   let context: PluginContext;
@@ -187,5 +187,52 @@ describe('checkButtonStateChange 的临时文件清理', () => {
 
     await expect(context.checkButtonStateChangeRect(0, 0, 100, 50)).rejects.toThrow('任务已取消');
     expect(await exists(before)).toBe(false);
+  });
+
+  describe('withRegion', () => {
+    it('返回回调的结果，回调执行期间文件可用，结束后删除', async () => {
+      const tmp = await tmpFile('wr');
+      jest.spyOn(context, 'captureRegion').mockResolvedValue(tmp);
+
+      let seenInside = false;
+      const r = await context.withRegion(0, 0, 10, 10, async (p) => {
+        expect(p).toBe(tmp);
+        seenInside = await exists(p);   // 回调里文件必须还在
+        return 'ocr-result';
+      });
+
+      expect(r).toBe('ocr-result');
+      expect(seenInside).toBe(true);
+      expect(await exists(tmp)).toBe(false);
+    });
+
+    it('回调抛错时仍删除文件，并把错误透传出去', async () => {
+      const tmp = await tmpFile('wr');
+      jest.spyOn(context, 'captureRegion').mockResolvedValue(tmp);
+
+      await expect(
+        context.withRegion(0, 0, 10, 10, async () => { throw new Error('OCR 失败'); })
+      ).rejects.toThrow('OCR 失败');
+
+      expect(await exists(tmp)).toBe(false);
+    });
+
+    it('回调提前 return 也会删除（不依赖调用方记得清理）', async () => {
+      const tmp = await tmpFile('wr');
+      jest.spyOn(context, 'captureRegion').mockResolvedValue(tmp);
+
+      const r = await context.withRegion(0, 0, 10, 10, async () => null);
+
+      expect(r).toBeNull();
+      expect(await exists(tmp)).toBe(false);
+    });
+
+    it('captureRegion 自身失败时把错误抛出，不吞掉', async () => {
+      jest.spyOn(context, 'captureRegion').mockRejectedValue(new Error('截取区域越界'));
+
+      await expect(
+        context.withRegion(0, 0, 10, 10, async () => 'never')
+      ).rejects.toThrow('截取区域越界');
+    });
   });
 });
