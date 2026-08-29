@@ -1,4 +1,5 @@
 import * as path from 'path';
+import * as fs from 'fs/promises';
 import { PluginContext } from '../../../core/plugin';
 import { getTemplatesDir } from '../../../core/resourcePath';
 import { ocrService } from '../../../core/ocr/OcrService';
@@ -171,10 +172,19 @@ async function switchAccountOnce(ctx: PluginContext, targetName: string): Promis
 
     const region1Img = await ctx.captureRegion(REGION1.x, REGION1.y, REGION1.w, REGION1.h);
     const region2Img = await ctx.captureRegion(REGION2.x, REGION2.y, REGION2.w, REGION2.h);
-    const [text1, text2] = await Promise.all([
-      ocrService.readDigits(region1Img),
-      ocrService.readDigits(region2Img),
-    ]);
+    let text1: string, text2: string;
+    try {
+      [text1, text2] = await Promise.all([
+        ocrService.readDigits(region1Img),
+        ocrService.readDigits(region2Img),
+      ]);
+    } finally {
+      // captureRegion 不自删，OCR 也不删输入；这里在重试循环内，每轮都要清
+      await Promise.all([
+        fs.unlink(region1Img).catch(() => {}),
+        fs.unlink(region2Img).catch(() => {}),
+      ]);
+    }
     lastText1 = text1.trim(); lastText2 = text2.trim();
     ctx.log(`  [OCR] 区域1="${lastText1}" 区域2="${lastText2}"`);
 

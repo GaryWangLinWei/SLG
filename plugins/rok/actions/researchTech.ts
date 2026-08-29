@@ -175,7 +175,13 @@ export async function researchTech(
       cancelW!, cancelH!
     );
 
-    const cancelDiff = await ctx.compareImages(cancelRegion, cancelTemplate);
+    let cancelDiff: number;
+    try {
+      cancelDiff = await ctx.compareImages(cancelRegion, cancelTemplate);
+    } finally {
+      // captureRegion 不自删，compareImages 也不删输入；busy 分支会提前 return
+      await fs.unlink(cancelRegion).catch(() => {});
+    }
     ctx.log(`  取消按钮匹对差异: ${(cancelDiff * 100).toFixed(1)}%`);
 
     if (cancelDiff < 0.3) {
