@@ -1,6 +1,7 @@
 import { PluginContext } from '../../../core/plugin';
 import { RokConfig } from '../index';
 import { getTemplatesDir } from '../../../core/resourcePath';
+import { isDebugCaptureEnabled } from '../../../core/debugCapture';
 import { ensureInWorld } from '../utils/location';
 import { ensureTeamPage, TeamPage } from '../utils/teamPage';
 import { getTeamButtons } from '../utils/teamButtons';
@@ -53,17 +54,8 @@ const ZHUZHA_WAIT_TIMEOUT_SEC = 600;
 const ZHUZHA_POLL_INTERVAL_SEC = 4;
 const ZHUZHA_CONFIRM_INTERVAL_SEC = 2;
 
-// dev 环境下：识别不到行军按钮时的全屏截图保存目录
+// 识别不到行军按钮时的全屏截图保存目录（仅调试截图开关开启时写入）
 const XINGJUN_FAIL_DIR = path.join(process.cwd(), 'temp', 'debug', 'xingjun_fail');
-
-function isDevEnv(): boolean {
-  try {
-    const { app } = require('electron');
-    return !app.isPackaged;
-  } catch {
-    return true;
-  }
-}
 
 export type AttackBarbarianResult =
   | 'success' | 'not_found' | 'no_march_button' | 'no_biandui'
@@ -442,7 +434,7 @@ async function marchFromGarrison(
   );
   if (!btn.found) {
     ctx.log(`  ⚠️ 未找到行军按钮 (conf=${btn.confidence.toFixed(3)})`);
-    if (isDevEnv()) {
+    if (isDebugCaptureEnabled()) {
       try {
         const shot = await ctx.captureRegion(0, 0, 1600, 900);
         await fsp.mkdir(XINGJUN_FAIL_DIR, { recursive: true });

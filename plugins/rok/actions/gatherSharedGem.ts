@@ -1,5 +1,6 @@
 ﻿import { PluginContext } from '../../../core/plugin';
 import { getTemplatesDir } from '../../../core/resourcePath';
+import { isDebugCaptureEnabled } from '../../../core/debugCapture';
 import { ocrService } from '../../../core/ocr/OcrService';
 import { RokConfig } from '../index';
 import { sharedGemPool, SharedGemCoord } from '../state/sharedGemPool';
@@ -28,9 +29,10 @@ const MARCH_BTN_TEMPLATE = path.join(getTemplatesDir(), 'btn_xingjun.png');
 const MARCH_SEARCH_REGION = { x: 1068, y: 20, width: 362, height: 860 };
 const LARGE_REGION = { x: 1443, y: 53, w: 152, h: 753 };
 
-// 测试阶段调试目录
-const DEBUG_DIR = 'D:/SLG/temp/debug/shared_gem';
+// 调试目录：仅在调试截图开关开启时写入（见 core/debugCapture.ts）
+const DEBUG_DIR = path.join(process.cwd(), 'temp', 'debug', 'shared_gem');
 async function saveDebugShot(ctx: PluginContext, tag: string): Promise<void> {
+  if (!isDebugCaptureEnabled()) return;
   try {
     await fs.mkdir(DEBUG_DIR, { recursive: true });
     const buf = await ctx.getScreenshot();
