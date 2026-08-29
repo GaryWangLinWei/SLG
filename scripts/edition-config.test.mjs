@@ -23,7 +23,7 @@ const validEditions = {
     outputDir: 'release/agent',
     updateUrl: 'https://updates.slgbot.com/updates/agent',
     remotePrefix: 'updates/agent',
-    capabilities: { showPurchaseEntry: false, showRenewEntry: false },
+    capabilities: { showPurchaseEntry: false, showRenewEntry: true },
   },
 };
 

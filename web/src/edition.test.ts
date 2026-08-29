@@ -24,12 +24,12 @@ describe('getEditionCapabilities', () => {
     })
   })
 
-  it('disables commercial capabilities for agent', () => {
+  it('hides only the purchase entry for agent', () => {
     const capabilities = getEditionCapabilities('agent')
 
     expect(capabilities).toEqual({
       showPurchaseEntry: false,
-      showRenewEntry: false,
+      showRenewEntry: true,
     })
     expect(Object.keys(capabilities).sort()).toEqual([
       'showPurchaseEntry',
@@ -41,8 +41,9 @@ describe('getEditionCapabilities', () => {
 /**
  * capabilities 有两份数据：config/editions.json（构建/Electron 侧读）和
  * edition.ts 里的硬编码表（web 运行时读，App.tsx 靠它决定渲染哪些入口）。
- * 两份曾经漂移过——json 与设计文档都是 agent 不显示续费，硬编码那份却是 true，
- * 导致代理商版实际显示了续费按钮。这条测试锁住两者一致。
+ * 两份曾经漂移过，且当时是朝错误方向对齐的——代理商版只应隐藏"在线购买"，
+ * 续费入口必须保留（激活码由代理商发放，但续费仍走自助）。
+ * 这条测试锁住两者一致。
  */
 describe('capabilities 与 config/editions.json 一致', () => {
   const editions: Record<string, { capabilities: Record<string, boolean> }> =

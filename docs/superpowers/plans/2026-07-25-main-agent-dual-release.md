@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 一次命令以同一版本号构建并原子化发布主版与代理商版，代理商版仅隐藏购买和续费入口，两版分别从 OSS `/updates` 与 `/updates/agent` 更新。
+**Goal:** 一次命令以同一版本号构建并原子化发布主版与代理商版，代理商版仅隐藏购买入口（续费保留），两版分别从 OSS `/updates` 与 `/updates/agent` 更新。
 
 **Architecture:** 用 `config/editions.json` 作为构建脚本、Electron 运行时和 Vite 构建的唯一 edition 配置源。构建协调器分别生成隔离的 main/agent 产物；发布模块先校验并上传两版不可变产物，最后切换两份 manifest，失败时恢复已切换 manifest。
 
@@ -14,7 +14,7 @@
 - 两版共用根 `package.json.version`、release notes、`appId=com.rok.automation`、`productName=ROK助手`、安装目录和用户数据。
 - 主版安装包名为 `ROK助手 Setup <version>.exe`；代理商版为 `ROK助手-代理商版 Setup <version>.exe`。
 - 主版更新目录保持 `https://slg-updates.oss-cn-shanghai.aliyuncs.com/updates`；代理商版使用其 `/agent` 子目录。
-- 代理商版只隐藏激活页“在线购买”和顶部“续费”；激活、邀请码、等级、剩余时间、同步授权和邀请好友不变。
+- 代理商版只隐藏激活页“在线购买”；顶部“续费”、激活、邀请码、等级、剩余时间、同步授权和邀请好友不变。
 - 发布只使用 OSS，不上传或删除 VPS 文件。
 - 不修改插件 ID，不隔离现有许可证或 `~/.slg-automation` 数据。
 - 当前工作区已有未提交改动；每个任务开始先检查目标文件 diff，只暂存本任务明确修改的路径，绝不 reset、checkout 或覆盖用户改动。
@@ -35,7 +35,7 @@
 - Create `web/vitest.config.ts` — 前端纯逻辑测试配置。
 - Modify `web/src/vite-env.d.ts` — 声明 `VITE_APP_EDITION`。
 - Modify `web/src/pages/Activation.tsx` — 按 capability 隐藏购买入口。
-- Modify `web/src/App.tsx` — 按 capability 隐藏续费入口。
+- Modify `web/src/App.tsx` — 按 capability 渲染续费入口（两版均显示）。
 - Modify `web/package.json` — 增加 Vitest 测试命令和依赖。
 - Modify `web/package-lock.json` — 锁定新增测试依赖。
 - Modify `electron/main.ts` — 记录 edition，并在运行时显式设置 feed URL。

@@ -11,8 +11,9 @@ const EDITION_CAPABILITIES: Readonly<Record<AppEdition, EditionCapabilities>> = 
     showRenewEntry: true,
   }),
   agent: Object.freeze({
+    // 代理商版只隐藏"在线购买"（激活码由代理商发放），续费入口保留
     showPurchaseEntry: false,
-    showRenewEntry: false,
+    showRenewEntry: true,
   }),
 })
 

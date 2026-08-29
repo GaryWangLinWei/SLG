@@ -86,9 +86,13 @@ main: {
 
 agent: {
   showPurchaseEntry: false,
-  showRenewEntry: false,
+  showRenewEntry: true,
 }
 ```
+
+> **更正（2026-08-29）**：本节原写 agent 的 `showRenewEntry: false`，是当时对需求理解有误。
+> 代理商版**只隐藏"在线购买"**——激活码由代理商发放，但续费仍走自助，顶部续费按钮必须保留。
+> 该错误曾导致提交 `258c9d4` 把正确的 web 侧配置（`true`）对齐成了错误的值。
 
 组件只读取语义化能力，不在各处散落 `edition === 'agent'` 判断。
 
@@ -109,13 +113,15 @@ agent: {
 ### 2.2 顶部栏
 
 `App.tsx` 根据 `showRenewEntry` 决定是否渲染顶部“续费”按钮及其弹窗入口。
+两版此项均为 `true`，即代理商版同样显示续费按钮。
 
 代理商版仍显示：
 
 - 授权等级；
 - 剩余时间；
 - 同步授权；
-- 邀请好友。
+- 邀请好友；
+- 续费。
 
 ### 2.3 诊断信息
 
