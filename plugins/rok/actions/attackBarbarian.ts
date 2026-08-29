@@ -437,11 +437,15 @@ async function marchFromGarrison(
     if (isDebugCaptureEnabled()) {
       try {
         const shot = await ctx.captureRegion(0, 0, 1600, 900);
-        await fsp.mkdir(XINGJUN_FAIL_DIR, { recursive: true });
-        const dumpPath = path.join(XINGJUN_FAIL_DIR, `xingjun_fail_${Date.now()}.png`);
-        await fsp.copyFile(shot, dumpPath);
-        await fsp.unlink(shot);
-        ctx.log(`  [debug] 未找到行军按钮截图已保存: ${dumpPath}`);
+        try {
+          await fsp.mkdir(XINGJUN_FAIL_DIR, { recursive: true });
+          const dumpPath = path.join(XINGJUN_FAIL_DIR, `xingjun_fail_${Date.now()}.png`);
+          await fsp.copyFile(shot, dumpPath);
+          ctx.log(`  [debug] 未找到行军按钮截图已保存: ${dumpPath}`);
+        } finally {
+          // mkdir/copyFile 抛错时也要清理，否则残留全屏图
+          await fsp.unlink(shot).catch(() => {});
+        }
       } catch (e) {
         ctx.log(`  [debug] 保存截图失败: ${(e as Error).message}`);
       }

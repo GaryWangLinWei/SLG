@@ -2,6 +2,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { PluginAction } from '../../../core/plugin';
 import { getTemplatesDir } from '../../../core/resourcePath';
+import { isDebugCaptureEnabled } from '../../../core/debugCapture';
 import { ROK_PACKAGE } from './checkGameRunning';
 import { getCurrentLocation } from '../utils/location';
 
@@ -92,13 +93,20 @@ export const launchGame: PluginAction = {
         } catch (e) {
           ctx.log(`[LAUNCH-GAME] monkey 启动失败: ${e instanceof Error ? e.message : String(e)}`);
           // 失败时保存当前截图，便于排查图标外观变化
-          try {
-            if (!fs.existsSync(DEBUG_DIR)) fs.mkdirSync(DEBUG_DIR, { recursive: true });
-            const dumpPath = path.join(DEBUG_DIR, `launch_fail_${Date.now()}.png`);
-            const screenshot = await ctx.captureRegion(0, 0, 1600, 900);
-            fs.copyFileSync(screenshot, dumpPath);
-            ctx.log(`[LAUNCH-GAME] 已保存失败截图到 ${dumpPath}`);
-          } catch {}
+          if (isDebugCaptureEnabled()) {
+            try {
+              const screenshot = await ctx.captureRegion(0, 0, 1600, 900);
+              try {
+                if (!fs.existsSync(DEBUG_DIR)) fs.mkdirSync(DEBUG_DIR, { recursive: true });
+                const dumpPath = path.join(DEBUG_DIR, `launch_fail_${Date.now()}.png`);
+                fs.copyFileSync(screenshot, dumpPath);
+                ctx.log(`[LAUNCH-GAME] 已保存失败截图到 ${dumpPath}`);
+              } finally {
+                // captureRegion 不自删；下面要 throw，不清理就永久残留
+                await fs.promises.unlink(screenshot).catch(() => {});
+              }
+            } catch { /* 转存失败不影响下面的 throw */ }
+          }
           throw new Error(`未找到桌面游戏图标且 monkey 启动失败`);
         }
         ctx.log(`[LAUNCH-GAME] monkey 已发起，等待 15s 进入开始界面`);
