@@ -58,6 +58,18 @@ cd web && npx vitest run src/home/summaries.test.ts
 
 注意：根目录的 `npm run lint` 指向已不存在的 `src/**/*.ts`，**不是**有效的 lint 命令，不要用它来声称 lint 通过。
 
+### 绝对不要用 `git add -A`
+
+**这个仓库在本次重构期间有并行开发。** 工作区里随时可能存在别人未提交的改动（已实际出现过：`server-auth/` 下 338 行激活码后台的半成品工作）。`git add -A` 会把这些一起卷进本分支的提交，污染他人工作、也让本分支的历史失去意义。
+
+本计划的全部改动都在 `web/` 之下，所以一律用：
+
+```bash
+git add web/
+```
+
+或者列出确切文件路径。提交前先 `git status --short` 看一眼，确认暂存区里只有你这个任务该改的文件。如果发现 `web/` 之外有你没动过的改动，**不要管它们，也不要 stash**，那是别人的工作。
+
 ### 新建 web 侧测试文件必须登记白名单
 
 `web/vitest.config.ts` 的 `test.include` 是一份显式文件清单，不是 glob：
@@ -183,7 +195,7 @@ cd /d/SLG/web && npx vitest run
 - [ ] **Step 7: Commit**
 
 ```bash
-cd /d/SLG && git add -A && git commit -m "chore(web): 删除死代码 Dashboard/Device/Plugins，导航栏接入任务日志"
+cd /d/SLG && git add web/ && git commit -m "chore(web): 删除死代码 Dashboard/Device/Plugins，导航栏接入任务日志"
 ```
 
 ---
@@ -285,7 +297,7 @@ cd /d/SLG/web && VITE_APP_EDITION=main npm run build
 - [ ] **Step 4: Commit**
 
 ```bash
-cd /d/SLG && git add -A && git commit -m "feat(web): 新增克制中性风格的 CSS 变量 token 层"
+cd /d/SLG && git add web/ && git commit -m "feat(web): 新增克制中性风格的 CSS 变量 token 层"
 ```
 
 ---
@@ -1843,7 +1855,7 @@ cd /d/SLG/web && VITE_APP_EDITION=main npm run build
 
 ```bash
 cd /d/SLG/web && npx vitest run
-cd /d/SLG && git add -A && git commit -m "refactor(home): 抽出共享的队伍页常量"
+cd /d/SLG && git add web/ && git commit -m "refactor(home): 抽出共享的队伍页常量"
 ```
 
 ---
@@ -1982,7 +1994,7 @@ cd /d/SLG/web && npm run dev
 - [ ] **Step 7: Commit**
 
 ```bash
-cd /d/SLG && git add -A && git commit -m "refactor(home): 调度逻辑整体抽入 useHomeLoop，逻辑零改动"
+cd /d/SLG && git add web/ && git commit -m "refactor(home): 调度逻辑整体抽入 useHomeLoop，逻辑零改动"
 ```
 
 ---
@@ -2120,7 +2132,7 @@ cd /d/SLG/web && npx vitest run
 - [ ] **Step 7: Commit**
 
 ```bash
-cd /d/SLG && git add -A && git commit -m "feat(home): 迁出资源采集三个功能的参数面板"
+cd /d/SLG && git add web/ && git commit -m "feat(home): 迁出资源采集三个功能的参数面板"
 ```
 
 ---
@@ -2184,7 +2196,7 @@ cd /d/SLG/web && npx vitest run
 - [ ] **Step 7: Commit**
 
 ```bash
-cd /d/SLG && git add -A && git commit -m "feat(home): 迁出军事行动三个功能的参数面板"
+cd /d/SLG && git add web/ && git commit -m "feat(home): 迁出军事行动三个功能的参数面板"
 ```
 
 ---
@@ -2276,7 +2288,7 @@ cd /d/SLG/web && npx vitest run
 - [ ] **Step 9: Commit**
 
 ```bash
-cd /d/SLG && git add -A && git commit -m "feat(home): 迁出城内建设四个功能的参数面板，抽出 TechSelect 组件"
+cd /d/SLG && git add web/ && git commit -m "feat(home): 迁出城内建设四个功能的参数面板，抽出 TechSelect 组件"
 ```
 
 ---
@@ -2349,7 +2361,7 @@ cd /d/SLG && grep -c "Panel: " web/src/home/featureRegistry.ts
 - [ ] **Step 7: Commit**
 
 ```bash
-cd /d/SLG && git add -A && git commit -m "feat(home): 迁出联盟捐献、断线重连、自动喊话的参数面板"
+cd /d/SLG && git add web/ && git commit -m "feat(home): 迁出联盟捐献、断线重连、自动喊话的参数面板"
 ```
 
 ---
@@ -2419,7 +2431,7 @@ cd /d/SLG/web && npx vitest run
 - [ ] **Step 5: Commit**
 
 ```bash
-cd /d/SLG && git add -A && git commit -m "feat(home): 迁出账号调度条与其参数面板"
+cd /d/SLG && git add web/ && git commit -m "feat(home): 迁出账号调度条与其参数面板"
 ```
 
 ---
@@ -2682,7 +2694,7 @@ cd /d/SLG/web && npx vitest run
 - [ ] **Step 5: Commit**
 
 ```bash
-cd /d/SLG && git add -A && git commit -m "feat(home): 新增粘顶运行控制条与日志区组件"
+cd /d/SLG && git add web/ && git commit -m "feat(home): 新增粘顶运行控制条与日志区组件"
 ```
 
 ---
@@ -2831,7 +2843,7 @@ cd /d/SLG/web && npx vitest run
 - [ ] **Step 6: Commit**
 
 ```bash
-cd /d/SLG && git add -A && git commit -m "feat(home): 首页切换到卡片网格 + 参数弹窗的新 UI"
+cd /d/SLG && git add web/ && git commit -m "feat(home): 首页切换到卡片网格 + 参数弹窗的新 UI"
 ```
 
 ---
@@ -2893,7 +2905,7 @@ cd /d/SLG/web && npx vitest run
 - [ ] **Step 5: Commit**
 
 ```bash
-cd /d/SLG && git add -A && git commit -m "test(home): 帮助图标断言改为读取拆分后的组件文件"
+cd /d/SLG && git add web/ && git commit -m "test(home): 帮助图标断言改为读取拆分后的组件文件"
 ```
 
 ---
@@ -2963,7 +2975,7 @@ cd /d/SLG/web && npx vitest run
 - [ ] **Step 5: Commit**
 
 ```bash
-cd /d/SLG && git add -A && git commit -m "style(home): 清除 emoji，面板配色统一走 CSS 变量"
+cd /d/SLG && git add web/ && git commit -m "style(home): 清除 emoji，面板配色统一走 CSS 变量"
 ```
 
 ---
@@ -3058,7 +3070,7 @@ cd /d/SLG && wc -l web/src/pages/Home.tsx web/src/home/useHomeLoop.ts web/src/ho
 - [ ] **Step 10: 最终 commit（如有修补）**
 
 ```bash
-cd /d/SLG && git add -A && git commit -m "fix(home): 验收清单发现的问题修补"
+cd /d/SLG && git add web/ && git commit -m "fix(home): 验收清单发现的问题修补"
 ```
 
 若验收全过、无需修补，跳过这一步。
