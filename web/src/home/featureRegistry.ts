@@ -18,6 +18,9 @@ import {
   summarizeAutoShield,
   summarizeNoConfig,
 } from './summaries';
+import { GemGatherPanel } from './panels/GemGatherPanel';
+import { GatherResourcesPanel } from './panels/GatherResourcesPanel';
+import { CollectResourcesPanel } from './panels/CollectResourcesPanel';
 
 /** HomeFeatures 中所有布尔字段的键名，编译期约束 enabledKey 不会写错 */
 export type BooleanFeatureKey = {
@@ -108,6 +111,7 @@ export const FEATURES: FeatureDef[] = [
     title: '智能采集宝石',
     enabledKey: 'gemGatherEnabled',
     summarize: summarizeGemGather,
+    Panel: GemGatherPanel,
     disabledWhen: suppressedByWorldChat,
     proOnly: true,
   },
@@ -117,6 +121,7 @@ export const FEATURES: FeatureDef[] = [
     title: '城外资源采集',
     enabledKey: 'gatherResources',
     summarize: summarizeGatherResources,
+    Panel: GatherResourcesPanel,
     disabledWhen: suppressedByWorldChat,
   },
   {
@@ -125,6 +130,7 @@ export const FEATURES: FeatureDef[] = [
     title: '自动收集资源',
     enabledKey: 'collectResources',
     summarize: summarizeCollectResources,
+    Panel: CollectResourcesPanel,
     disabledWhen: suppressedByWorldChat,
   },
 
