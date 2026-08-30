@@ -42,7 +42,7 @@ let killInFlight = false;
 let loopLogs: string[] = [];
 let loopCompletedBuildings: boolean[] = [false, false, false, false, false];
 let loopCompletedTechs: boolean[] = [false, false, false, false, false];
-// 供 Home.tsx 的「清除已完成」按钮写回模块级进度（原先是同文件内直接赋值）
+// 供 Home.tsx 的「清除已完成」按钮写回模块级进度（原先是同文件内直接赋值）——ESM import 绑定只读，跨模块不能直接赋值，必须走 setter
 export function setLoopCompletedBuildings(completed: boolean[]) { loopCompletedBuildings = completed; }
 export function setLoopCompletedTechs(completed: boolean[]) { loopCompletedTechs = completed; }
 let deviceBusy = false;
@@ -206,7 +206,33 @@ export function clearCompleted(
   return { selected: newSelected, completed: newCompleted };
 }
 
+// 开发期多实例守卫的存活实例计数；递减必须放在 effect cleanup 里，
+// 否则 StrictMode 的「挂载-卸载-再挂载」会让计数虚高、误报。
+let mountedInstances = 0;
+
+/**
+ * 本 hook 持有模块级单例状态（loopRunning / loopGen / deviceBusy / logSetter 等），
+ * 全应用只允许一个存活实例，且必须在 HomePage 顶部无条件调用一次
+ * ——在 `!currentAccountId` 早返回之前。
+ *
+ * 第二处调用会正常编译、也不会被 lint 拦住（web/ 下没有 ESLint 配置），
+ * 但它会产生第二份独立的组件状态，同时与第一处共享上面那些模块级 let；
+ * 其中 logSetter 只有一个槽位，后挂载者会静默抢走日志投递。
+ */
 export function useHomeLoop() {
+  // 开发期守卫：本 hook 只允许一个存活实例，第二个会静默抢走 logSetter（见上方注释）。
+  // 特意放在搬迁区块最开头，作为明确新增的第 1 个 hook，原有 38 个 hook 的相对顺序不变。
+  useEffect(() => {
+    mountedInstances++;
+    if (mountedInstances > 1) {
+      console.error(
+        `[useHomeLoop] 检测到 ${mountedInstances} 个存活实例。` +
+        '本 hook 持有模块级单例状态，多实例会导致日志投递被静默抢走、设备锁状态错乱。'
+      );
+    }
+    return () => { mountedInstances--; };
+  }, []);
+
   // ↓↓↓ 从 Home.tsx 的 HomePage 函数体原样搬入，保持原有顺序 ↓↓↓
   const { currentAccountId } = useAccount();
   const location = useLocation();

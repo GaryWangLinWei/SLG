@@ -77,6 +77,7 @@ function TechSelect({ value, onChange, excludeValues, economicTechs, militaryTec
 }
 
 export function HomePage() {
+  // 必须无条件调用，且在 !currentAccountId 早返回之前——详见 useHomeLoop 定义处注释
   const {
     DEFAULT_FEATURES,
     accountScheduleExpanded,
