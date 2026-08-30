@@ -61,6 +61,16 @@ describe('summarizeGatherResources', () => {
       gatherTasks: [{ type: '', level: 1 }],
     }))).toBe('未选资源类型');
   });
+
+  it('gatherTasks 为 null 时按未选处理而不是抛异常', () => {
+    expect(summarizeGatherResources(f({ gatherTasks: null as unknown as HomeFeatures['gatherTasks'] })))
+      .toBe('未选资源类型');
+  });
+
+  it('gemGatherTeams 为 null 时按未选队伍处理而不是抛异常', () => {
+    expect(summarizeGemGather(f({ gemGatherTeams: null as unknown as HomeFeatures['gemGatherTeams'] })))
+      .toBe('普通 · 未选队伍 · 3h/1h');
+  });
 });
 
 describe('summarizeCollectResources', () => {

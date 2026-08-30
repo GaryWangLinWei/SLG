@@ -17,12 +17,13 @@ const GEM_MODE_LABEL: Record<HomeFeatures['gemGatherMode'], string> = {
 export function summarizeGemGather(f: HomeFeatures): string {
   // 分享宝石矿（小号用）与采集互斥：开启时本功能只分享不采集，摘要直接说明模式
   if (f.shareGemEnabled) return '分享宝石矿（小号用）';
-  const teams = f.gemGatherTeams.length > 0 ? `队伍${f.gemGatherTeams.join(',')}` : '未选队伍';
+  const teamList = f.gemGatherTeams ?? [];
+  const teams = teamList.length > 0 ? `队伍${teamList.join(',')}` : '未选队伍';
   return `${GEM_MODE_LABEL[f.gemGatherMode]} · ${teams} · ${f.gemGatherActiveHours}h/${f.gemGatherRestHours}h`;
 }
 
 export function summarizeGatherResources(f: HomeFeatures): string {
-  const active = f.gatherTasks.filter(t => t.type);
+  const active = (f.gatherTasks ?? []).filter(t => t.type);
   if (active.length === 0) return '未选资源类型';
   const head = active.slice(0, 2).map(t => `${t.type}L${t.level}`).join(' · ');
   return active.length > 2 ? `${head} · 等 ${active.length} 项` : head;
