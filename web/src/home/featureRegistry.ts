@@ -1,0 +1,333 @@
+import type { ComponentType } from 'react';
+import type { HomeFeatures } from '../../../plugins/rok/homeFeatures';
+import {
+  summarizeGemGather,
+  summarizeGatherResources,
+  summarizeCollectResources,
+  summarizeBarbarian,
+  summarizeRallyFort,
+  summarizeJoinRally,
+  summarizeTrainTroops,
+  summarizeUpgradeBuildings,
+  summarizeResearch,
+  summarizeProduceMaterial,
+  summarizeDonateTech,
+  summarizeWorldChat,
+  summarizeReconnect,
+  summarizeAutoShield,
+  summarizeNoConfig,
+} from './summaries';
+
+/** HomeFeatures 中所有布尔字段的键名，编译期约束 enabledKey 不会写错 */
+export type BooleanFeatureKey = {
+  [K in keyof HomeFeatures]: HomeFeatures[K] extends boolean ? K : never;
+}[keyof HomeFeatures];
+
+export type FeatureGroupId =
+  | 'gather'
+  | 'military'
+  | 'city'
+  | 'alliance'
+  | 'auxiliary'
+  | 'exclusive';
+
+export interface FeatureGroup {
+  id: FeatureGroupId;
+  title: string;
+  /**
+   * grid      —— 卡片网格（响应式 1/2/3/4 列）
+   * compact   —— 紧凑开关区，一排胶囊
+   * exclusive —— 独占模式，单独一区并做视觉区分
+   */
+  layout: 'grid' | 'compact' | 'exclusive';
+  /** lucide-react 图标名，由 FeatureGrid 渲染分组标题时使用 */
+  icon: string;
+}
+
+export const FEATURE_GROUPS: FeatureGroup[] = [
+  { id: 'gather', title: '资源采集', layout: 'grid', icon: 'Gem' },
+  { id: 'military', title: '军事行动', layout: 'grid', icon: 'Swords' },
+  { id: 'city', title: '城内建设', layout: 'grid', icon: 'Hammer' },
+  { id: 'alliance', title: '联盟功能', layout: 'grid', icon: 'Users' },
+  { id: 'auxiliary', title: '辅助开关', layout: 'compact', icon: 'Settings2' },
+  { id: 'exclusive', title: '独占模式', layout: 'exclusive', icon: 'Megaphone' },
+];
+
+/** 参数面板统一的 props。面板内部照旧用 setFeatures 即时写回，不引入草稿态。 */
+export interface PanelProps {
+  features: HomeFeatures;
+  setFeatures: (next: HomeFeatures) => void;
+  /** 被独占模式（自动喊话）压制时为 true，面板内控件应整体禁用 */
+  disabled: boolean;
+  /**
+   * 面板内**子选项**的 PRO 判定，例如宝石面板里的 shareGem。
+   * 卡片级的 PRO 锁定由 FeatureCard 统一处理，不走这里。
+   */
+  isLocked: (featureId: string) => boolean;
+}
+
+export interface FeatureDef {
+  id: string;
+  group: FeatureGroupId;
+  title: string;
+  /**
+   * 该功能的主开关字段。
+   * 断线重连没有布尔开关（间隔为 0 即关闭），故为 null。
+   */
+  enabledKey: BooleanFeatureKey | null;
+  /**
+   * 自定义开关写入逻辑。默认按 enabledKey 写一个字段；
+   * 自动开盾需要同时写 attackDetectEnabled 和 autoShieldEnabled，故覆盖。
+   */
+  setEnabled?: (f: HomeFeatures, on: boolean) => HomeFeatures;
+  /** 卡片上的只读摘要 */
+  summarize: (f: HomeFeatures) => string;
+  /** 参数弹窗内容；无参数功能不填。由阶段 5 各任务逐个补上 */
+  Panel?: ComponentType<PanelProps>;
+  /** 何时禁用本功能的开关。从原 Home.tsx 该功能 JSX 的 disabled 表达式迁移而来 */
+  disabledWhen?: (f: HomeFeatures) => boolean;
+  proOnly?: boolean;
+  /** 鼠标悬停提示，沿用原 JSX 的 title 文案 */
+  tooltip?: string;
+}
+
+/** 被自动喊话压制的功能：原 JSX 里写的是 disabled={features.autoWorldChat} */
+const suppressedByWorldChat = (f: HomeFeatures) => f.autoWorldChat;
+
+export const FEATURES: FeatureDef[] = [
+  // ── 资源采集 ──
+  {
+    id: 'gemGather',
+    group: 'gather',
+    title: '智能采集宝石',
+    enabledKey: 'gemGatherEnabled',
+    summarize: summarizeGemGather,
+    disabledWhen: suppressedByWorldChat,
+    proOnly: true,
+  },
+  {
+    id: 'gatherResources',
+    group: 'gather',
+    title: '城外资源采集',
+    enabledKey: 'gatherResources',
+    summarize: summarizeGatherResources,
+    disabledWhen: suppressedByWorldChat,
+  },
+  {
+    id: 'collectResources',
+    group: 'gather',
+    title: '自动收集资源',
+    enabledKey: 'collectResources',
+    summarize: summarizeCollectResources,
+    disabledWhen: suppressedByWorldChat,
+  },
+
+  // ── 军事行动 ──
+  {
+    id: 'attackBarbarian',
+    group: 'military',
+    title: '自动打野',
+    enabledKey: 'autoAttackBarbarian',
+    summarize: summarizeBarbarian,
+    disabledWhen: suppressedByWorldChat,
+    proOnly: true,
+  },
+  {
+    id: 'rallyFort',
+    group: 'military',
+    title: '自动攻打城寨',
+    enabledKey: 'autoRallyFort',
+    summarize: summarizeRallyFort,
+    disabledWhen: suppressedByWorldChat,
+  },
+  {
+    id: 'joinRally',
+    group: 'military',
+    title: '加入集结',
+    enabledKey: 'joinRallyEnabled',
+    summarize: summarizeJoinRally,
+    disabledWhen: suppressedByWorldChat,
+    proOnly: true,
+  },
+
+  // ── 城内建设 ──
+  {
+    id: 'trainTroops',
+    group: 'city',
+    title: '自动训练兵种',
+    enabledKey: 'trainTroops',
+    summarize: summarizeTrainTroops,
+    disabledWhen: suppressedByWorldChat,
+  },
+  {
+    id: 'upgradeBuildings',
+    group: 'city',
+    title: '自动升级建筑',
+    enabledKey: 'upgradeBuildings',
+    summarize: summarizeUpgradeBuildings,
+    disabledWhen: suppressedByWorldChat,
+  },
+  {
+    id: 'autoResearch',
+    group: 'city',
+    title: '自动研究科技',
+    enabledKey: 'autoResearch',
+    summarize: summarizeResearch,
+    disabledWhen: suppressedByWorldChat,
+  },
+  {
+    id: 'produceMaterial',
+    group: 'city',
+    title: '生产装备材料',
+    enabledKey: 'produceMaterialEnabled',
+    summarize: summarizeProduceMaterial,
+    disabledWhen: suppressedByWorldChat,
+  },
+
+  // ── 联盟功能 ──
+  // 帮助盟友与领取领土收益虽然没有参数，仍做成同尺寸卡片，
+  // 以保持联盟分组完整。这是对「无参数功能走紧凑区」规则的有意破例。
+  {
+    id: 'helpTeammates',
+    group: 'alliance',
+    title: '自动帮助盟友',
+    enabledKey: 'helpTeammates',
+    summarize: summarizeNoConfig,
+    disabledWhen: suppressedByWorldChat,
+  },
+  {
+    id: 'claimTerritory',
+    group: 'alliance',
+    title: '领取联盟领土收益',
+    enabledKey: 'claimAllianceTerritoryEnabled',
+    summarize: summarizeNoConfig,
+    disabledWhen: suppressedByWorldChat,
+  },
+  {
+    id: 'donateTech',
+    group: 'alliance',
+    title: '联盟科技捐献',
+    enabledKey: 'donateAllianceTechEnabled',
+    summarize: summarizeDonateTech,
+    disabledWhen: suppressedByWorldChat,
+  },
+
+  // ── 辅助开关（紧凑区）──
+  {
+    id: 'autoExplore',
+    group: 'auxiliary',
+    title: '迷雾探索',
+    enabledKey: 'autoExplore',
+    summarize: summarizeNoConfig,
+    disabledWhen: suppressedByWorldChat,
+  },
+  {
+    id: 'autoCaveExplore',
+    group: 'auxiliary',
+    title: '山洞探索',
+    enabledKey: 'autoCaveExplore',
+    summarize: summarizeNoConfig,
+    disabledWhen: suppressedByWorldChat,
+  },
+  {
+    id: 'autoShield',
+    group: 'auxiliary',
+    title: '自动开盾',
+    enabledKey: 'attackDetectEnabled',
+    // 原 JSX 的开关同时写两个字段，这里必须保持一致
+    setEnabled: (f, on) => ({ ...f, attackDetectEnabled: on, autoShieldEnabled: on }),
+    summarize: summarizeAutoShield,
+    tooltip: '受到攻击自动开盾，如果正在执行任务，会等任务结束后开盾',
+  },
+  {
+    id: 'autoReconnect',
+    group: 'auxiliary',
+    title: '断线重连',
+    enabledKey: null,
+    summarize: summarizeReconnect,
+  },
+
+  // ── 独占模式 ──
+  {
+    id: 'worldChat',
+    group: 'exclusive',
+    title: '自动喊话',
+    enabledKey: 'autoWorldChat',
+    summarize: summarizeWorldChat,
+    tooltip: '开启后其他所有功能暂停',
+  },
+];
+
+/**
+ * HomeFeatures 里不作为功能卡片主开关的布尔字段。
+ * 分三类：某个功能的子选项、运行控制条上的开关、账号调度。
+ * 新增布尔字段时必须在此登记或加进 FEATURES，否则 featureRegistry.test.ts 报红。
+ */
+export const NON_CARD_BOOLEAN_KEYS: BooleanFeatureKey[] = [
+  // 自动攻打城寨的子选项
+  'rallyFortDowngrade',
+  'rallyFortUsePotion',
+  'rallyFortMarauder',
+  'rallyFortFallbackTeam',
+  // 自动打野的子选项
+  'attackBarbarianUsePotion',
+  'attackBarbarianFortressEnabled',
+  // 智能采集宝石的子选项
+  'shareGemEnabled',
+  'gemGatherSharedOnly',
+  'gemGatherHumanSwipe',
+  // 加入集结的子选项
+  'joinRallyTargetFort',
+  'joinRallyTargetLohar',
+  'joinRallyUsePotion',
+  'joinRallyUseDefaultTeam',
+  // 联盟科技捐献的子选项
+  'donateAfterMidnight',
+  // 自动开盾由 attackDetectEnabled 统一驱动，这个字段跟着一起写
+  'autoShieldEnabled',
+  // 运行控制条上的开关，不是功能卡片
+  'nightMode',
+  // 账号调度条，不是功能卡片
+  'autoSwitchAccount',
+];
+
+/**
+ * 受 PRO 授权限制的能力 id。
+ * 与原 Home.tsx 中的 PRO_FEATURES 保持完全一致——
+ * 其中 autoSwitchAccount 是账号调度条，shareGem 是宝石面板里的子选项，
+ * 两者都不是功能卡片，但同样受限，所以必须留在这里。
+ */
+export const PRO_FEATURE_IDS = [
+  'gemGather',
+  'autoSwitchAccount',
+  'joinRally',
+  'shareGem',
+  'attackBarbarian',
+];
+
+/**
+ * 判断某能力是否因非 PRO 授权而锁定。
+ * 命名上刻意区别于 useHomeLoop 返回的 isFeatureLocked(featureId)——
+ * 后者已经闭合了 isPro 上下文，组件一律用后者，这个是给 useHomeLoop 内部调的。
+ */
+export function isProLocked(featureId: string, isPro: boolean): boolean {
+  return !isPro && PRO_FEATURE_IDS.includes(featureId);
+}
+
+/** 按分组取功能，供 FeatureGrid 渲染 */
+export function featuresOfGroup(groupId: FeatureGroupId): FeatureDef[] {
+  return FEATURES.filter(d => d.group === groupId);
+}
+
+/** 应用某个功能的开关。有 setEnabled 就用它，否则按 enabledKey 写单字段。 */
+export function applyToggle(def: FeatureDef, f: HomeFeatures, on: boolean): HomeFeatures {
+  if (def.setEnabled) return def.setEnabled(f, on);
+  if (def.enabledKey === null) return f;
+  return { ...f, [def.enabledKey]: on };
+}
+
+/** 读取某个功能当前是否开启。断线重连按间隔是否大于 0 判断。 */
+export function isFeatureOn(def: FeatureDef, f: HomeFeatures): boolean {
+  if (def.enabledKey === null) return f.autoReconnectIntervalMinutes > 0;
+  return Boolean(f[def.enabledKey]);
+}

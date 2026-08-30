@@ -6,6 +6,6 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['src/edition.test.ts', 'src/pages/HomeHelpIcons.test.ts', 'src/home/summaries.test.ts', 'viteConfig.test.ts'],
+    include: ['src/edition.test.ts', 'src/pages/HomeHelpIcons.test.ts', 'src/home/summaries.test.ts', 'src/home/featureRegistry.test.ts', 'viteConfig.test.ts'],
   },
 })
