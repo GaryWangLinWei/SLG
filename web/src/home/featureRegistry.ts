@@ -22,6 +22,9 @@ import {
 import { GemGatherPanel } from './panels/GemGatherPanel';
 import { GatherResourcesPanel } from './panels/GatherResourcesPanel';
 import { CollectResourcesPanel } from './panels/CollectResourcesPanel';
+import { RallyFortPanel } from './panels/RallyFortPanel';
+import { JoinRallyPanel } from './panels/JoinRallyPanel';
+import { BarbarianPanel } from './panels/BarbarianPanel';
 
 /** HomeFeatures 中所有布尔字段的键名，编译期约束 enabledKey 不会写错 */
 export type BooleanFeatureKey = {
@@ -132,6 +135,7 @@ export const FEATURES: FeatureDef[] = [
     title: '自动打野',
     enabledKey: 'autoAttackBarbarian',
     summarize: summarizeBarbarian,
+    Panel: BarbarianPanel,
     disabledWhen: suppressedByWorldChat,
     proOnly: true,
   },
@@ -141,6 +145,7 @@ export const FEATURES: FeatureDef[] = [
     title: '自动攻打城寨',
     enabledKey: 'autoRallyFort',
     summarize: summarizeRallyFort,
+    Panel: RallyFortPanel,
     disabledWhen: suppressedByWorldChat,
   },
   {
@@ -149,6 +154,7 @@ export const FEATURES: FeatureDef[] = [
     title: '加入集结',
     enabledKey: 'joinRallyEnabled',
     summarize: summarizeJoinRally,
+    Panel: JoinRallyPanel,
     disabledWhen: suppressedByWorldChat,
     proOnly: true,
   },

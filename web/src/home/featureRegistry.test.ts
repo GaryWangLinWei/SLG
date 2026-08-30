@@ -184,4 +184,17 @@ describe('isFeatureOn', () => {
   it('断线重连间隔为负数也视为关闭', () => {
     expect(isFeatureOn(defOf('autoReconnect'), f({ autoReconnectIntervalMinutes: -1 }))).toBe(false);
   });
+
+  /**
+   * 面板是被注册表值导入的 .tsx 模块。如果哪天出现运行时循环依赖，
+   * 组件在模块求值时会是 undefined，而注册表只会静默持有 Panel: undefined —— 不抛错、测试照绿，
+   * 直到 UI 装配时才炸。这条断言把那个窗口关掉。
+   */
+  it('已登记 Panel 的功能，其 Panel 必须是可渲染的组件', () => {
+    for (const def of FEATURES) {
+      if (!('Panel' in def)) continue;
+      expect(typeof def.Panel, `${def.id} 的 Panel 不是函数（可能是循环依赖导致求值为 undefined）`)
+        .toBe('function');
+    }
+  });
 });
