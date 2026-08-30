@@ -1,0 +1,52 @@
+/* web/src/styles/tokens.css
+ * 克制中性风格的设计 token。
+ * 组件一律引用变量，不要在组件里写死颜色——将来加深色主题只需在此新增一套变量值。
+ */
+:root {
+  /* 背景层级：页面 → 卡片 → 输入框 */
+  --bg-page: #fafafa;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f4f4f5;
+
+  /* 边框 */
+  --border-default: #e4e4e7;
+  --border-strong: #d4d4d8;
+
+  /* 文字层级 */
+  --text-primary: #18181b;
+  --text-secondary: #71717a;
+  --text-muted: #a1a1aa;
+  --text-disabled: #c4c4c8;
+
+  /* 强调色：仅用于「运行中」状态点与开关开启态 */
+  --accent: #16a34a;
+  --accent-soft: rgba(22, 163, 74, 0.15);
+
+  /* 主按钮：近黑色，不用渐变 */
+  --action: #18181b;
+  --action-hover: #27272a;
+  --action-text: #ffffff;
+
+  /* 危险 / 警示 */
+  --danger: #dc2626;
+  --warning: #d97706;
+  --warning-bg: #fffbeb;
+  --warning-border: #fcd34d;
+
+  /* 独占模式区（自动喊话）用的区分色 */
+  --exclusive-bg: #fdf4ff;
+  --exclusive-border: #e9d5ff;
+
+  /* 日志区（深色） */
+  --log-bg: #1e293b;
+  --log-text: #94a3b8;
+
+  /* 圆角统一 8px；仅开关/状态点用全圆 */
+  --radius: 8px;
+  --radius-sm: 6px;
+  --radius-full: 9999px;
+
+  /* 间距 */
+  --gap-card: 10px;
+  --gap-section: 20px;
+}
