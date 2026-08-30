@@ -1,11 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_HOME_FEATURES } from '../../../plugins/rok/homeFeatures';
+import { DEFAULT_HOME_FEATURES, type HomeFeatures } from '../../../plugins/rok/homeFeatures';
 import {
+  applyToggle,
   FEATURE_GROUPS,
   FEATURES,
+  isFeatureOn,
   NON_CARD_BOOLEAN_KEYS,
   PRO_FEATURE_IDS,
 } from './featureRegistry';
+
+/** 按 id 取注册表条目；取不到直接抛，避免用例悄悄跳过 */
+const defOf = (id: string) => {
+  const def = FEATURES.find(d => d.id === id);
+  if (!def) throw new Error(`注册表里找不到 ${id}`);
+  return def;
+};
 
 describe('功能注册表完备性', () => {
   it('每个功能 id 唯一', () => {
@@ -95,5 +104,66 @@ describe('PRO 功能', () => {
     // 两者都受 PRO 限制但不是功能卡片，必须保留在这个列表里
     expect(PRO_FEATURE_IDS).toContain('autoSwitchAccount');
     expect(PRO_FEATURE_IDS).toContain('shareGem');
+  });
+});
+
+describe('applyToggle', () => {
+  it('普通功能只写自己的 enabledKey', () => {
+    const next = applyToggle(defOf('gemGather'), DEFAULT_HOME_FEATURES, true);
+    expect(next.gemGatherEnabled).toBe(true);
+    // 不应波及别的字段
+    expect(next.gatherResources).toBe(DEFAULT_HOME_FEATURES.gatherResources);
+  });
+
+  it('自动开盾开启时同时写 attackDetectEnabled 和 autoShieldEnabled', () => {
+    const next = applyToggle(defOf('autoShield'), DEFAULT_HOME_FEATURES, true);
+    expect(next.attackDetectEnabled).toBe(true);
+    expect(next.autoShieldEnabled).toBe(true);
+  });
+
+  it('自动开盾关闭时两个字段一起清掉', () => {
+    const on = applyToggle(defOf('autoShield'), DEFAULT_HOME_FEATURES, true);
+    const off = applyToggle(defOf('autoShield'), on, false);
+    expect(off.attackDetectEnabled).toBe(false);
+    expect(off.autoShieldEnabled).toBe(false);
+  });
+
+  it('enabledKey 为 null 的功能不写入任何字段', () => {
+    const next = applyToggle(defOf('autoReconnect'), DEFAULT_HOME_FEATURES, true);
+    expect(next).toBe(DEFAULT_HOME_FEATURES);
+  });
+
+  it('不修改传入的对象', () => {
+    const before = { ...DEFAULT_HOME_FEATURES };
+    applyToggle(defOf('gemGather'), DEFAULT_HOME_FEATURES, true);
+    expect(DEFAULT_HOME_FEATURES).toEqual(before);
+  });
+});
+
+describe('isFeatureOn', () => {
+  const f = (overrides: Partial<HomeFeatures> = {}): HomeFeatures => ({
+    ...DEFAULT_HOME_FEATURES,
+    ...overrides,
+  });
+
+  it('普通功能读自己的 enabledKey', () => {
+    expect(isFeatureOn(defOf('gemGather'), f({ gemGatherEnabled: true }))).toBe(true);
+    expect(isFeatureOn(defOf('gemGather'), f({ gemGatherEnabled: false }))).toBe(false);
+  });
+
+  it('自动开盾读 attackDetectEnabled', () => {
+    expect(isFeatureOn(defOf('autoShield'), f({ attackDetectEnabled: true }))).toBe(true);
+  });
+
+  it('断线重连按间隔大于 0 判断开启', () => {
+    expect(isFeatureOn(defOf('autoReconnect'), f({ autoReconnectIntervalMinutes: 5 }))).toBe(true);
+  });
+
+  it('断线重连间隔为 0 视为关闭', () => {
+    expect(isFeatureOn(defOf('autoReconnect'), f({ autoReconnectIntervalMinutes: 0 }))).toBe(false);
+  });
+
+  it('断线重连间隔为负数也视为关闭', () => {
+    expect(isFeatureOn(defOf('autoReconnect'), f({ autoReconnectIntervalMinutes: -1 }))).toBe(false);
   });
 });
