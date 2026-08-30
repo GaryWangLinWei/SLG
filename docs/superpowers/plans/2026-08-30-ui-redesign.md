@@ -2489,12 +2489,125 @@ cd /d/SLG && git add web/ && git commit -m "feat(home): 迁出账号调度条与
 ### Task 17: 运行控制条与日志区
 
 **Files:**
+- Create: `web/src/home/gemStatus.ts`
+- Test: `web/src/home/gemStatus.test.ts`
+- Modify: `web/vitest.config.ts`（白名单加一条）
 - Create: `web/src/home/components/RunControlBar.tsx`
 - Create: `web/src/home/components/LogPanel.tsx`
+
+- [ ] **Step 0: 宝石运行状态格式化函数（TDD）**
+
+**背景**：原 `Home.tsx` 的宝石功能块尾部有三行运行时状态读数 —— `💤 休息中 剩余 {gemRestCountdown}`、`初始数量 {gemInitialCount}`、`已采集数量 {gemCollectedCount}（每5分钟更新）`。它们由 `useHomeLoop` 的 state 驱动，不是配置参数。
+
+设计文档把「运行态可视化」列为不做，但那指的是**不新增**；这三行是现存功能，Task 18 删除旧 JSX 时会一并删掉，属于功能回退而非范围收缩。摘要行接不了它们（`summarize(f)` 只看 `HomeFeatures`，看不到循环状态），卡片是固定 72px 的「标题+一行摘要」模板也塞不进去。
+
+**已与用户确认：放进运行控制条**，做成一个紧凑读数。格式化逻辑抽成纯函数以便测试。
+
+三个来源 state 的实际类型（`useHomeLoop.ts:288-290`）：`gemRestCountdown: string`（不休息时为空串）、`gemInitialCount: number | null`、`gemCollectedCount: number`。
+
+先写测试 `web/src/home/gemStatus.test.ts`：
+
+```ts
+import { describe, expect, it } from 'vitest';
+import { formatGemStatus } from './gemStatus';
+
+describe('formatGemStatus', () => {
+  it('功能未开启时不显示', () => {
+    expect(formatGemStatus({
+      enabled: false, initialCount: 100, collectedCount: 12, restCountdown: '',
+    })).toBeNull();
+  });
+
+  it('还没读到初始数量时不显示采集进度', () => {
+    expect(formatGemStatus({
+      enabled: true, initialCount: null, collectedCount: 0, restCountdown: '',
+    })).toBeNull();
+  });
+
+  it('显示已采集与初始数量', () => {
+    expect(formatGemStatus({
+      enabled: true, initialCount: 100, collectedCount: 12, restCountdown: '',
+    })).toBe('宝石 已采 12/100');
+  });
+
+  it('休息中时追加倒计时', () => {
+    expect(formatGemStatus({
+      enabled: true, initialCount: 100, collectedCount: 12, restCountdown: '3:20',
+    })).toBe('宝石 已采 12/100 · 休息中 3:20');
+  });
+
+  it('未开启但正在休息倒计时时，只显示倒计时', () => {
+    // 休息倒计时是循环层状态，可能在开关刚被关掉、循环还没收尾时仍有值
+    expect(formatGemStatus({
+      enabled: false, initialCount: null, collectedCount: 0, restCountdown: '3:20',
+    })).toBe('休息中 3:20');
+  });
+
+  it('采集数为 0 也要显示，不能当成假值省略', () => {
+    expect(formatGemStatus({
+      enabled: true, initialCount: 80, collectedCount: 0, restCountdown: '',
+    })).toBe('宝石 已采 0/80');
+  });
+});
+```
+
+把 `'src/home/gemStatus.test.ts'` 加进 `web/vitest.config.ts` 的 `include` 数组（它是显式清单，不加会被静默跳过）。跑一次确认失败（模块不存在），再实现：
+
+```ts
+// web/src/home/gemStatus.ts
+
+/**
+ * 运行控制条上的宝石采集状态读数。
+ *
+ * 这是原 Home.tsx 宝石功能块尾部三行状态的替代。它们是运行时状态而非配置，
+ * 所以既不能进卡片摘要（summarize 只看 HomeFeatures），也不该占用固定高度的卡片。
+ * 抽成纯函数是为了可测——控制条本身没有单元测试。
+ */
+export interface GemStatusInput {
+  enabled: boolean;
+  initialCount: number | null;
+  collectedCount: number;
+  /** 空串表示不在休息 */
+  restCountdown: string;
+}
+
+export function formatGemStatus(input: GemStatusInput): string | null {
+  const parts: string[] = [];
+  if (input.enabled && input.initialCount !== null) {
+    parts.push(`宝石 已采 ${input.collectedCount}/${input.initialCount}`);
+  }
+  if (input.restCountdown) {
+    parts.push(`休息中 ${input.restCountdown}`);
+  }
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+```
+
+跑到全绿（6 个新用例）。
 
 - [ ] **Step 1: 创建 RunControlBar**
 
 这块替代原来的渐变状态横幅，并把 `Home.tsx` 里 `renderRunningControl` 的分支逻辑收进来。粘顶靠 `sticky top-0`。
+
+**注意**：下面的代码块是设计阶段写的，需要按 Step 0 的结论补上宝石状态读数 —— props 增加一个 `gemStatus: string | null`，在「身份 {activeConfigName}」之后、按钮组之前渲染：
+
+```tsx
+        {gemStatus && (
+          <>
+            <span style={{ color: 'var(--border-strong)' }}>·</span>
+            <span
+              className="text-xs"
+              style={{ color: 'var(--text-secondary)' }}
+              title="已采集数量每 5 分钟更新"
+            >
+              {gemStatus}
+            </span>
+          </>
+        )}
+```
+
+`Home.tsx`（Task 18）用 `formatGemStatus({ enabled: loop.features.gemGatherEnabled, initialCount: loop.gemInitialCount, collectedCount: loop.gemCollectedCount, restCountdown: loop.gemRestCountdown })` 算出这个值传进来。这四个名字都已在 `useHomeLoop` 的 48 个返回值里。
+
 
 ```tsx
 // web/src/home/components/RunControlBar.tsx
@@ -2762,6 +2875,7 @@ cd /d/SLG && git add web/ && git commit -m "feat(home): 新增粘顶运行控制
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useHomeLoop, MAX_SWITCH_SLOTS } from '../home/useHomeLoop';
+import { formatGemStatus } from '../home/gemStatus';
 import { FEATURES, type FeatureDef } from '../home/featureRegistry';
 import { RunControlBar } from '../home/components/RunControlBar';
 import { AccountScheduleBar } from '../home/components/AccountScheduleBar';
@@ -2802,6 +2916,12 @@ export function HomePage() {
           deviceConnected={loop.deviceConnected}
           deviceLoading={loop.deviceLoading}
           activeConfigName={loop.activeConfigName}
+          gemStatus={formatGemStatus({
+            enabled: loop.features.gemGatherEnabled,
+            initialCount: loop.gemInitialCount,
+            collectedCount: loop.gemCollectedCount,
+            restCountdown: loop.gemRestCountdown,
+          })}
           features={loop.features}
           setFeatures={loop.setFeatures}
           onConnect={loop.handleConnectDevice}
@@ -3095,6 +3215,7 @@ cd /d/SLG/web && npm run dev
 - [ ] 停止运行 → 能停下
 - [ ] 运行中滚动页面，运行控制条**始终粘在顶部可见**
 - [ ] 日志区常开、320px 高、有新日志自动滚到底
+- [ ] **宝石运行状态读数**：开启宝石采集并运行后，控制条上出现「宝石 已采 N/M」；进入休息期后追加「休息中 M:SS」；关闭功能后读数消失。这是替代原 JSX 里那三行状态的，务必确认没丢
 - [ ] 「调试」链接能进 `/tasks`；导航栏「任务日志」入口也能进
 - [ ] 远程控制弹窗能打开，识别码和密码设置正常
 
