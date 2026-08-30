@@ -240,24 +240,28 @@ describe('planSwipeProfile - 速度剖面确实生效', () => {
 });
 
 describe('pointCountForDistance', () => {
-  it('按距离自适应，钳在 24-60', () => {
-    expect(pointCountForDistance(1280)).toBe(60); // 城寨螺旋，撞上限
-    expect(pointCountForDistance(1120)).toBe(56); // 宝石螺旋
-    expect(pointCountForDistance(790)).toBe(40);  // 科技翻页
-    expect(pointCountForDistance(504)).toBe(25);  // 队列面板
-    expect(pointCountForDistance(60)).toBe(24);   // 短滑动撞下限
+  // 上限从 60 收到 24：每个 MOVE 都是一次 input 进程，点数越多命令越长、
+  // 卡住的窗口越大（线上出过挂死故障）。粗一点但仍远细于旧分段的 3-5 段。
+  it('按距离自适应，钳在 10-24', () => {
+    expect(pointCountForDistance(1280)).toBe(24); // 城寨螺旋，撞上限
+    expect(pointCountForDistance(1120)).toBe(22);
+    expect(pointCountForDistance(790)).toBe(16);  // 科技翻页
+    expect(pointCountForDistance(500)).toBe(10);  // 队列面板，撞下限
+    expect(pointCountForDistance(60)).toBe(10);   // 短滑动撞下限
   });
 });
 
 describe('effectivePointCount', () => {
   it('时长供不起时按时长预算削减点数', () => {
-    // 1280px 想要 60 点，但 500ms 只够 25 点（每条 input 约 20ms）
-    expect(effectivePointCount(1280, 500)).toBe(25);
+    // 1280px 按距离想要 24 点；500ms 的预算是 25 点，所以距离这边先到顶
+    expect(effectivePointCount(1280, 500)).toBe(24);
+    // 时长很紧时由预算说话
+    expect(effectivePointCount(1280, 300)).toBe(15);
   });
 
   it('时长充裕时保留按距离推算的点数', () => {
-    expect(effectivePointCount(790, 850)).toBe(40);   // 42 点预算 > 40
-    expect(effectivePointCount(546, 1000)).toBe(27);  // 50 点预算 > 27
+    expect(effectivePointCount(790, 850)).toBe(16);   // 42 点预算 > 16
+    expect(effectivePointCount(546, 1000)).toBe(11);  // 50 点预算 > 11
   });
 
   it('极短时长仍保底 12 点（旧分段实现才 3-5 段）', () => {

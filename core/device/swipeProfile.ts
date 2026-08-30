@@ -65,11 +65,18 @@ const MIN_GAP_MS = 3;
  */
 export const SWIPE_MAX_CMD_CHARS = 7400;
 
-/** 点数上下限：太少不像连续手势，太多徒增命令长度和 input 开销 */
-const MIN_POINTS = 24;
-const MAX_POINTS = 60;
+/**
+ * 点数上下限。
+ *
+ * 每个 MOVE 都是一次独立的 `input` 调用，在设备端启动一个 Java 进程（慢机器上
+ * 可达几十毫秒），所以点数直接决定命令串长度、总耗时和"卡住"的窗口大小。
+ * 线上出过挂死故障后把上限从 60 收到 24：轨迹略粗但仍远细于旧分段实现的 3-5 段，
+ * 而命令规模和风险都减半。
+ */
+const MIN_POINTS = 10;
+const MAX_POINTS = 24;
 /** 每多少像素一个 MOVE 点 */
-const PX_PER_POINT = 20;
+const PX_PER_POINT = 50;
 
 /** 按滑动距离推算 MOVE 点数 */
 export function pointCountForDistance(distancePx: number): number {
