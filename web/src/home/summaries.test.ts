@@ -7,6 +7,15 @@ import {
   summarizeBarbarian,
   summarizeRallyFort,
   summarizeJoinRally,
+  summarizeTrainTroops,
+  summarizeUpgradeBuildings,
+  summarizeResearch,
+  summarizeProduceMaterial,
+  summarizeDonateTech,
+  summarizeWorldChat,
+  summarizeReconnect,
+  summarizeAutoShield,
+  summarizeNoConfig,
 } from './summaries';
 
 /** 用默认配置做基底，只覆盖关心的字段，避免每个用例手写 80 个字段 */
@@ -37,6 +46,11 @@ describe('summarizeGemGather', () => {
   it('分享宝石矿模式下不采集，摘要改为说明该模式', () => {
     expect(summarizeGemGather(f({ shareGemEnabled: true }))).toBe('分享宝石矿（小号用）');
   });
+
+  it('gemGatherTeams 为 null 时按未选队伍处理而不是抛异常', () => {
+    expect(summarizeGemGather(f({ gemGatherTeams: null as unknown as HomeFeatures['gemGatherTeams'] })))
+      .toBe('普通 · 未选队伍 · 3h/1h');
+  });
 });
 
 describe('summarizeGatherResources', () => {
@@ -65,11 +79,6 @@ describe('summarizeGatherResources', () => {
   it('gatherTasks 为 null 时按未选处理而不是抛异常', () => {
     expect(summarizeGatherResources(f({ gatherTasks: null as unknown as HomeFeatures['gatherTasks'] })))
       .toBe('未选资源类型');
-  });
-
-  it('gemGatherTeams 为 null 时按未选队伍处理而不是抛异常', () => {
-    expect(summarizeGemGather(f({ gemGatherTeams: null as unknown as HomeFeatures['gemGatherTeams'] })))
-      .toBe('普通 · 未选队伍 · 3h/1h');
   });
 });
 
@@ -138,5 +147,131 @@ describe('summarizeJoinRally', () => {
   it('使用默认队伍时不显示队伍编号', () => {
     expect(summarizeJoinRally(f({ joinRallyUseDefaultTeam: true })))
       .toBe('城寨+洛哈尔 · 距离50 · 默认队伍');
+  });
+});
+
+describe('summarizeTrainTroops', () => {
+  it('默认全部为 0，视为未选', () => {
+    expect(summarizeTrainTroops(f())).toBe('未选训练建筑');
+  });
+
+  it('只列出数量大于 0 的建筑', () => {
+    expect(summarizeTrainTroops(f({
+      trainTasks: { '兵营': 3, '马厩': 0, '靶场': 2, '攻城武器厂': 0 },
+    }))).toBe('兵营/靶场');
+  });
+
+  it('开启晋升的建筑数量追加在后面', () => {
+    expect(summarizeTrainTroops(f({
+      trainTasks: { '兵营': 3, '马厩': 1, '靶场': 0, '攻城武器厂': 0 },
+      trainPromote: { '兵营': true, '马厩': false, '靶场': true, '攻城武器厂': false },
+    }))).toBe('兵营/马厩 · 1 项晋升');
+  });
+});
+
+describe('summarizeUpgradeBuildings', () => {
+  it('默认 5 个空槽位视为未选', () => {
+    expect(summarizeUpgradeBuildings(f())).toBe('未选建筑');
+  });
+
+  it('统计非空槽位数量', () => {
+    expect(summarizeUpgradeBuildings(f({
+      selectedBuildings: ['市政厅', '兵营', '', '', ''],
+    }))).toBe('已选 2 个建筑');
+  });
+});
+
+describe('summarizeResearch', () => {
+  it('默认未选科技', () => {
+    expect(summarizeResearch(f())).toBe('未选科技');
+  });
+
+  it('统计非空槽位数量', () => {
+    expect(summarizeResearch(f({
+      selectedTechs: ['农业', '', '锻造', '', ''],
+    }))).toBe('已选 2 项科技');
+  });
+});
+
+describe('summarizeProduceMaterial', () => {
+  it('翻译材料类型', () => {
+    expect(summarizeProduceMaterial(f())).toBe('皮革');
+    expect(summarizeProduceMaterial(f({ produceMaterialType: 'iron' }))).toBe('铁');
+    expect(summarizeProduceMaterial(f({ produceMaterialType: 'ebony' }))).toBe('黑檀');
+    expect(summarizeProduceMaterial(f({ produceMaterialType: 'bone' }))).toBe('骨');
+  });
+});
+
+describe('summarizeDonateTech', () => {
+  it('默认随时捐献', () => {
+    expect(summarizeDonateTech(f())).toBe('随时捐献');
+  });
+
+  it('开启后只在 0 点之后捐献', () => {
+    expect(summarizeDonateTech(f({ donateAfterMidnight: true }))).toBe('0 点之后捐献');
+  });
+});
+
+describe('summarizeWorldChat', () => {
+  it('默认三条空消息', () => {
+    expect(summarizeWorldChat(f())).toBe('未填消息 · 每 300 秒');
+  });
+
+  it('只统计非空白消息', () => {
+    expect(summarizeWorldChat(f({
+      worldChatMessages: ['来我们联盟', '   ', '招人'],
+      worldChatInterval: 600,
+    }))).toBe('2 条消息 · 每 600 秒');
+  });
+});
+
+describe('summarizeReconnect', () => {
+  it('0 分钟表示不重连', () => {
+    expect(summarizeReconnect(f({ autoReconnectIntervalMinutes: 0 }))).toBe('不重连');
+  });
+
+  it('默认 5 分钟后重连', () => {
+    expect(summarizeReconnect(f())).toBe('断线 5 分钟后重连');
+  });
+});
+
+describe('无参数功能的固定摘要', () => {
+  it('自动开盾说明触发条件', () => {
+    expect(summarizeAutoShield(f())).toBe('受攻击时自动开盾');
+  });
+
+  it('其余无参数功能统一显示无需配置', () => {
+    expect(summarizeNoConfig(f())).toBe('无需配置');
+  });
+});
+
+describe('stale config 降级（不抛异常）', () => {
+  // 这些字段来自磁盘配置。对象展开只能补「缺失」的键，救不了「键存在但值为 null」。
+  // 而摘要函数在卡片渲染路径上同步调用，一个 TypeError 会让整个首页白屏，
+  // 所以这里的契约是：坏数据降级成「未选」文案，绝不抛异常。
+  const nullAs = <K extends keyof HomeFeatures>(key: K) =>
+    ({ [key]: null } as unknown as Partial<HomeFeatures>);
+
+  it('trainTasks 为 null 时按未选处理', () => {
+    expect(summarizeTrainTroops(f(nullAs('trainTasks')))).toBe('未选训练建筑');
+  });
+
+  it('trainPromote 为 null 时不影响已选建筑的统计', () => {
+    expect(summarizeTrainTroops(f({
+      trainTasks: { '兵营': 3, '马厩': 0, '靶场': 0, '攻城武器厂': 0 },
+      ...nullAs('trainPromote'),
+    }))).toBe('兵营');
+  });
+
+  it('selectedBuildings 为 null 时按未选处理', () => {
+    expect(summarizeUpgradeBuildings(f(nullAs('selectedBuildings')))).toBe('未选建筑');
+  });
+
+  it('selectedTechs 为 null 时按未选处理', () => {
+    expect(summarizeResearch(f(nullAs('selectedTechs')))).toBe('未选科技');
+  });
+
+  it('worldChatMessages 为 null 时按未填处理', () => {
+    expect(summarizeWorldChat(f(nullAs('worldChatMessages')))).toBe('未填消息 · 每 300 秒');
   });
 });

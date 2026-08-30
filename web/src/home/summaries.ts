@@ -59,3 +59,63 @@ export function summarizeJoinRally(f: HomeFeatures): string {
   const team = f.joinRallyUseDefaultTeam ? '默认队伍' : `队伍${f.joinRallyTeam}`;
   return `${targets} · 距离${f.joinRallyMaxDistance} · ${team}`;
 }
+
+export function summarizeTrainTroops(f: HomeFeatures): string {
+  // 这些字段来自磁盘配置，可能是「键存在但值为 null」——对象展开补不了默认值，
+  // 而本函数在卡片渲染路径上同步调用，抛异常会让整个首页白屏。故一律降级。
+  const promote = f.trainPromote ?? {};
+  const active = Object.entries(f.trainTasks ?? {})
+    .filter(([, count]) => count > 0)
+    .map(([name]) => name);
+  if (active.length === 0) return '未选训练建筑';
+  const promoted = active.filter(name => promote[name]).length;
+  const head = active.join('/');
+  return promoted > 0 ? `${head} · ${promoted} 项晋升` : head;
+}
+
+export function summarizeUpgradeBuildings(f: HomeFeatures): string {
+  const n = (f.selectedBuildings ?? []).filter(Boolean).length;
+  return n > 0 ? `已选 ${n} 个建筑` : '未选建筑';
+}
+
+export function summarizeResearch(f: HomeFeatures): string {
+  const n = (f.selectedTechs ?? []).filter(Boolean).length;
+  return n > 0 ? `已选 ${n} 项科技` : '未选科技';
+}
+
+const MATERIAL_LABEL: Record<HomeFeatures['produceMaterialType'], string> = {
+  leather: '皮革',
+  iron: '铁',
+  ebony: '黑檀',
+  bone: '骨',
+};
+
+export function summarizeProduceMaterial(f: HomeFeatures): string {
+  return MATERIAL_LABEL[f.produceMaterialType];
+}
+
+export function summarizeDonateTech(f: HomeFeatures): string {
+  return f.donateAfterMidnight ? '0 点之后捐献' : '随时捐献';
+}
+
+export function summarizeWorldChat(f: HomeFeatures): string {
+  const n = (f.worldChatMessages ?? []).filter(m => m.trim()).length;
+  const every = `每 ${f.worldChatInterval} 秒`;
+  return n > 0 ? `${n} 条消息 · ${every}` : `未填消息 · ${every}`;
+}
+
+export function summarizeReconnect(f: HomeFeatures): string {
+  // 断线重连没有布尔开关，间隔为 0 即表示关闭
+  return f.autoReconnectIntervalMinutes <= 0
+    ? '不重连'
+    : `断线 ${f.autoReconnectIntervalMinutes} 分钟后重连`;
+}
+
+export function summarizeAutoShield(_f: HomeFeatures): string {
+  return '受攻击时自动开盾';
+}
+
+/** 帮助盟友、领取领土收益、迷雾探索、山洞探索：确实没有任何参数 */
+export function summarizeNoConfig(_f: HomeFeatures): string {
+  return '无需配置';
+}
