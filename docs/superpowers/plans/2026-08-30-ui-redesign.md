@@ -2075,6 +2075,18 @@ cd /d/SLG && git add web/ && git commit -m "refactor(home): 调度逻辑整体�
 
 **重要：本阶段一律「复制」而不是「剪切」。** 旧 `Home.tsx` 的 JSX 保持原样不动，所以每一次提交后应用都是完整可用的。到阶段 6 会一次性删掉整段旧 JSX，重复只存在于本阶段内部的几次提交之间。
 
+### ⚠ 关于「构建通过」到底证明了什么
+
+**阶段 3 与阶段 5 新建的组件和面板，目前完全不在生产产物里。** 它们从入口图（`main.tsx → App.tsx → Home.tsx`）不可达，Rollup 会把整棵子树摇掉。已实测：`dist/assets/*.js` 里 `grep` `FeatureCard` / `FeatureGrid` / `ParamModal` / `GemGatherPanel` / `Toggle` / `CompactToggleRow` / `lucide` **全部为 0 命中**，而 `✓ 57 modules transformed` 这个数字从阶段 3 起就没变过。
+
+所以要分清：
+
+- ✅ `npx tsc --noEmit` **确实**检查了这些文件的类型——这部分覆盖是真的
+- ❌ 打包步骤**从未包含它们**，因此运行时模块解析、循环依赖、lucide 集成**都未被验证**
+- ✅ `featureRegistry.test.ts` import 了 `featureRegistry.ts`，而后者（Task 12 起）值导入各面板 `.tsx`，所以 **vitest 在 node 环境下确实求值了面板模块**——这是目前唯一的运行时加载覆盖
+
+**Task 18 才是真正的打包集成点。** 那一刻 `Home.tsx` 首次 import 新组件，产物会突然纳入 lucide 与全部面板；任何运行时循环依赖、模块副作用问题都在那时才暴露。Task 18 的验证要额外留意产物体积与模块数的跳变（预期两者都会显著增长——如果没增长，说明接线没生效）。
+
 ### Task 12 评审确立的约定（Task 13-16 沿用，不要重新发明）
 
 阶段 5 的第一个任务过完双 review 后确立了以下约定。后续面板任务照此执行：
