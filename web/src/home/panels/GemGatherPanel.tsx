@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { TeamPageChoice } from '../../../../plugins/rok/homeFeatures';
 import { TEAM_PAGE_OPTIONS } from '../teamPage';
-import type { PanelProps } from '../featureRegistry';
+import type { PanelProps } from '../types';
 
 export function GemGatherPanel({ features, setFeatures, disabled, isLocked }: PanelProps) {
   const [showGemAdvanced, setShowGemAdvanced] = useState(false);

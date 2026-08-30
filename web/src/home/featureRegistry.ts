@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import type { HomeFeatures } from '../../../plugins/rok/homeFeatures';
+import type { PanelProps } from './types';
 import { DEFAULT_AUTO_RECONNECT_INTERVAL_MINUTES } from '../../../plugins/rok/homeFeatures';
 import {
   summarizeGemGather,
@@ -60,18 +61,8 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
   { id: 'exclusive', title: '独占模式', layout: 'exclusive', icon: 'Megaphone' },
 ];
 
-/** 参数面板统一的 props。面板内部照旧用 setFeatures 即时写回，不引入草稿态。 */
-export interface PanelProps {
-  features: HomeFeatures;
-  setFeatures: (next: HomeFeatures) => void;
-  /** 被独占模式（自动喊话）压制时为 true，面板内控件应整体禁用 */
-  disabled: boolean;
-  /**
-   * 面板内**子选项**的 PRO 判定，例如宝石面板里的 shareGem。
-   * 卡片级的 PRO 锁定由 FeatureCard 统一处理，不走这里。
-   */
-  isLocked: (featureId: string) => boolean;
-}
+/** 参数面板统一的 props。面板与注册表共用，定义在 ./types 以打断循环依赖。 */
+export type { PanelProps } from './types';
 
 export interface FeatureDef {
   id: string;

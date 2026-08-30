@@ -61,10 +61,10 @@ export function FeatureCard({ def, features, setFeatures, locked, onOpenPanel }:
               type="button"
               title="参数设置"
               aria-label={`${def.title} 参数设置`}
-              disabled={disabled}
+              disabled={locked}
               onClick={() => onOpenPanel(def)}
               className="transition-colors disabled:cursor-not-allowed"
-              style={{ color: disabled ? 'var(--text-disabled)' : 'var(--text-muted)' }}
+              style={{ color: locked ? 'var(--text-disabled)' : 'var(--text-muted)' }}
             >
               <Settings2 className="h-3.5 w-3.5" />
             </button>

@@ -1,5 +1,5 @@
 import { MIN_COLLECT_RESOURCES_INTERVAL_MINUTES } from '../../../../plugins/rok/homeFeatures';
-import type { PanelProps } from '../featureRegistry';
+import type { PanelProps } from '../types';
 
 export function CollectResourcesPanel({ features, setFeatures, disabled }: PanelProps) {
   return (

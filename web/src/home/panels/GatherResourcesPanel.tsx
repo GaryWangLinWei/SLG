@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { TeamPageChoice } from '../../../../plugins/rok/homeFeatures';
 import { TEAM_PAGE_OPTIONS } from '../teamPage';
-import type { PanelProps } from '../featureRegistry';
+import type { PanelProps } from '../types';
 
 const RESOURCE_TYPES = ['农田', '伐木场', '石矿', '金矿'];
 const RESOURCE_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
