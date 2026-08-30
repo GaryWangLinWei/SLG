@@ -255,17 +255,19 @@ describe('AdbDevice.swipeHuman - 模式', () => {
 });
 
 describe('AdbDevice.swipeHuman - 失败处理', () => {
-  it('失败时补发 UP 防手指卡住，并把错误抛给调用方', async () => {
+  it('失败时补发 UP 防手指卡住，并回退普通滑动', async () => {
     const { dev, shellCmds, adbCmds } = stub({ failShell: true });
 
-    await expect(dev.swipeHuman(1300, 700, 300, 200, 500)).rejects.toThrow('motionevent 不可用');
+    // 不抛错：调用方多是长时间无人值守的循环，一次瞬时断连不该让任务崩掉。
+    // 详细行为见 AdbDevice.robustness.test.ts
+    await expect(dev.swipeHuman(1300, 700, 300, 200, 500)).resolves.toBeUndefined();
 
-    expect(shellCmds).toHaveLength(2);
-    // 补发的 UP 必须落在手势自己的终点上（位移带抖动，不能写死坐标）
+    // 补发的 UP 落在手势自己的终点上（位移带抖动，不能写死坐标）
     const gestureEnd = events(shellCmds[0]).slice(-1)[0];
-    expect(shellCmds[1]).toBe(`input motionevent UP ${gestureEnd.x} ${gestureEnd.y}`);
-    // 不静默退回分段实现——那是 swipe() 的行为，这里要让调用方知道
-    expect(adbCmds).toHaveLength(0);
+    expect(shellCmds.some(c => c === `input motionevent UP ${gestureEnd.x} ${gestureEnd.y}`)).toBe(true);
+    // 回退到分段 input swipe
+    expect(adbCmds.length).toBeGreaterThanOrEqual(1);
+    expect(adbCmds.every(c => c.includes('input swipe'))).toBe(true);
   });
 });
 

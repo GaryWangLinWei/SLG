@@ -23,6 +23,19 @@ export function getAdbPath(): string {
 
 export const ADB_PATH = getAdbPath();
 
+/**
+ * 任何 adb 命令的兜底超时。
+ *
+ * 裸 promisify(exec) 没有 timeout：设备卡住时 promise 永不 resolve，任务会显示
+ * "正在进行"却永久挂死——没有报错、没有日志、也不会被取消轮询捕获。线上就出过
+ * 这种故障（日志停在滑动前一步）。这个值取得比任何正常命令都宽松，只用来兜住
+ * 挂死；需要更早失败的调用（如拟人滑动）自己传更短的值。
+ */
+const DEFAULT_EXEC_TIMEOUT_MS = 30_000;
+
+/** screencap 之类的输出可能很大，别让 maxBuffer 成为新的失败点 */
+const EXEC_MAX_BUFFER = 64 * 1024 * 1024;
+
 export interface RandomizationConfig {
   enabled: boolean;
   tapOffset: number;
@@ -149,7 +162,19 @@ export class AdbDevice implements Device {
     Object.assign(this.randConfig, config);
   }
 
-  protected execAsync = promisify(exec);
+  /**
+   * exec 包装：统一带上超时和 maxBuffer。
+   * 子类/测试可以整体替换这个字段。
+   */
+  protected execAsync = (
+    cmd: string,
+    options: { timeout?: number; maxBuffer?: number } = {}
+  ): Promise<{ stdout: string; stderr: string }> =>
+    promisify(exec)(cmd, {
+      timeout: DEFAULT_EXEC_TIMEOUT_MS,
+      maxBuffer: EXEC_MAX_BUFFER,
+      ...options,
+    }) as unknown as Promise<{ stdout: string; stderr: string }>;
 
   constructor(deviceId: string) {
     if (!deviceId) throw new Error('AdbDevice 必须传入 deviceId');
@@ -243,12 +268,20 @@ export class AdbDevice implements Device {
    * 执行任意 ADB shell 命令，返回 stdout（不经 input/screencap 包装）。
    * 用于 am force-stop / monkey 等系统命令。
    */
-  async execShell(cmd: string): Promise<{ stdout: string; stderr: string }> {
+  /**
+   * 执行任意 ADB shell 命令，返回 stdout（不经 input/screencap 包装）。
+   * 用于 am force-stop / monkey 等系统命令。
+   *
+   * @param timeoutMs 覆盖默认兜底超时。命令规模已知时应传（例如拟人滑动按
+   *                  点数和时长估算），这样卡住能更早失败并让上层重试。
+   */
+  async execShell(cmd: string, timeoutMs?: number): Promise<{ stdout: string; stderr: string }> {
     if (!this.connected) throw new Error('Device not connected');
     const fullCmd = `"${getAdbPath()}" -s ${this.deviceId} shell ${cmd}`;
+    const options = { timeout: timeoutMs ?? DEFAULT_EXEC_TIMEOUT_MS };
 
     try {
-      const result = await this.execAsync(fullCmd);
+      const result = await this.execAsync(fullCmd, options);
       this.reconnectAttempts = 0;
       return { stdout: result.stdout, stderr: result.stderr };
     } catch (e) {
@@ -263,7 +296,7 @@ export class AdbDevice implements Device {
       if (!this.connected) {
         throw new Error('ADB execShell 失败：设备断连，重连失败');
       }
-      const result = await this.execAsync(fullCmd);
+      const result = await this.execAsync(fullCmd, options);
       this.reconnectAttempts = 0;
       return { stdout: result.stdout, stderr: result.stderr };
     }
@@ -598,14 +631,22 @@ export class AdbDevice implements Device {
       throw new Error(`拟人滑动命令过长 (${cmd.length} chars)，请缩短距离或时长`);
     }
 
+    // 按命令规模估超时：每个 input 进程在慢设备上可能要几十毫秒，再留一倍余量。
+    // 比默认的 30s 兜底短得多，卡住时能更快失败并回退。
+    const moveCount = events.length;
+    const timeoutMs = Math.min(20_000, 3000 + jitteredDuration * 2 + moveCount * 150);
+
     try {
-      await this.execShell(cmd);
+      await this.execShell(cmd, timeoutMs);
     } catch (e) {
       // 手势可能停在按下状态，补一个 UP 免得后续操作全部错位
       try {
-        await this.execShell(`input motionevent UP ${sx2} ${sy2}`);
+        await this.execShell(`input motionevent UP ${sx2} ${sy2}`, 5000);
       } catch { /* 兜底清理，失败也只能继续 */ }
-      throw e;
+      // 退回普通滑动而不是抛错：调用方多是长时间无人值守的循环（如螺旋搜索），
+      // 一次瞬时断连不该让整个任务崩掉。swipe() 内部有重连和分段兜底，更耐用。
+      console.log(`[ADB] 拟人滑动失败，回退普通滑动: ${(e as Error).message}`);
+      await this.swipe(x1, y1, x2, y2, duration);
     }
   }
 
