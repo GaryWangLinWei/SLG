@@ -25,6 +25,8 @@ import { CollectResourcesPanel } from './panels/CollectResourcesPanel';
 import { RallyFortPanel } from './panels/RallyFortPanel';
 import { JoinRallyPanel } from './panels/JoinRallyPanel';
 import { BarbarianPanel } from './panels/BarbarianPanel';
+import { TrainTroopsPanel } from './panels/TrainTroopsPanel';
+import { ProduceMaterialPanel } from './panels/ProduceMaterialPanel';
 
 /** HomeFeatures 中所有布尔字段的键名，编译期约束 enabledKey 不会写错 */
 export type BooleanFeatureKey = {
@@ -166,6 +168,7 @@ export const FEATURES: FeatureDef[] = [
     title: '自动训练兵种',
     enabledKey: 'trainTroops',
     summarize: summarizeTrainTroops,
+    Panel: TrainTroopsPanel,
     disabledWhen: suppressedByWorldChat,
   },
   {
@@ -190,6 +193,7 @@ export const FEATURES: FeatureDef[] = [
     title: '生产装备材料',
     enabledKey: 'produceMaterialEnabled',
     summarize: summarizeProduceMaterial,
+    Panel: ProduceMaterialPanel,
     disabledWhen: suppressedByWorldChat,
   },
 
