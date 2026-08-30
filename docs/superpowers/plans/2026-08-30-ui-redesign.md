@@ -48,7 +48,7 @@ cd web && npm run dev
 # 前端类型检查 + 构建。VITE_APP_EDITION 必须给，否则 vite.config.ts 直接 throw
 cd web && VITE_APP_EDITION=main npm run build
 
-# 前端单元测试（vitest，无 include 白名单，新建的 *.test.ts 会自动被发现）
+# 前端单元测试（vitest）
 cd web && npx vitest run
 cd web && npx vitest run src/home/summaries.test.ts
 
@@ -57,6 +57,18 @@ cd web && npx vitest run src/home/summaries.test.ts
 ```
 
 注意：根目录的 `npm run lint` 指向已不存在的 `src/**/*.ts`，**不是**有效的 lint 命令，不要用它来声称 lint 通过。
+
+### 新建 web 侧测试文件必须登记白名单
+
+`web/vitest.config.ts` 的 `test.include` 是一份显式文件清单，不是 glob：
+
+```ts
+include: ['src/edition.test.ts', 'src/pages/HomeHelpIcons.test.ts', 'viteConfig.test.ts'],
+```
+
+新建的 `*.test.ts` **不会**被自动发现。漏登记有两种表现，都容易骗过人：跑单文件时报 `No test files found, exiting with code 1`；跑全量时该文件被静默跳过——测试总数不变，看起来像全绿。
+
+本计划中 Task 4、Task 6、Task 19 都新建测试文件，必须同步往这一行追加。**Task 19 还要把被删除的 `src/pages/HomeHelpIcons.test.ts` 从白名单移除**，否则 vitest 会因找不到文件而报错。
 
 ### 目标文件结构
 
@@ -881,15 +893,23 @@ describe('PRO 功能', () => {
 });
 ```
 
-- [ ] **Step 2: 跑测试确认失败**
+- [ ] **Step 2: 把新测试文件登记进 vitest 白名单**
+
+`web/vitest.config.ts` 的 `test.include` 是显式文件清单，不登记的话新测试会被静默跳过。往数组里追加一项：
+
+```ts
+    include: ['src/edition.test.ts', 'src/pages/HomeHelpIcons.test.ts', 'src/home/summaries.test.ts', 'src/home/featureRegistry.test.ts', 'viteConfig.test.ts'],
+```
+
+- [ ] **Step 3: 跑测试确认失败**
 
 ```bash
 cd /d/SLG/web && npx vitest run src/home/featureRegistry.test.ts
 ```
 
-预期：失败，报 `Failed to resolve import "./featureRegistry"`。
+预期：失败，报 `Failed to resolve import "./featureRegistry"`。若报 `No test files found`，说明 Step 2 的白名单没加对。
 
-- [ ] **Step 3: 实现注册表**
+- [ ] **Step 4: 实现注册表**
 
 创建 `web/src/home/featureRegistry.ts`：
 
@@ -1223,7 +1243,7 @@ export function isFeatureOn(def: FeatureDef, f: HomeFeatures): boolean {
 }
 ```
 
-- [ ] **Step 4: 跑测试确认通过**
+- [ ] **Step 5: 跑测试确认通过**
 
 ```bash
 cd /d/SLG/web && npx vitest run src/home/featureRegistry.test.ts
@@ -1233,7 +1253,7 @@ cd /d/SLG/web && npx vitest run src/home/featureRegistry.test.ts
 
 如果「每个布尔字段都已被分类」这条失败，输出会列出未分类的字段名。逐个判断它是新功能（加进 `FEATURES`）还是某个功能的子选项（加进 `NON_CARD_BOOLEAN_KEYS`）。**不要**为了让测试变绿就把新功能塞进 `NON_CARD_BOOLEAN_KEYS`。
 
-- [ ] **Step 5: 类型检查**
+- [ ] **Step 6: 类型检查**
 
 ```bash
 cd /d/SLG/web && VITE_APP_EDITION=main npm run build
@@ -1241,10 +1261,10 @@ cd /d/SLG/web && VITE_APP_EDITION=main npm run build
 
 预期：构建成功。若报 `Type '"xxx"' is not assignable to type 'BooleanFeatureKey'`，说明某个 `enabledKey` 或 `NON_CARD_BOOLEAN_KEYS` 里的字段名拼错了，或该字段在 `HomeFeatures` 里不是布尔类型。
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
-cd /d/SLG && git add web/src/home/featureRegistry.ts web/src/home/featureRegistry.test.ts && git commit -m "feat(home): 新增功能注册表与布尔字段完备性测试"
+cd /d/SLG && git add web/src/home/featureRegistry.ts web/src/home/featureRegistry.test.ts web/vitest.config.ts && git commit -m "feat(home): 新增功能注册表与布尔字段完备性测试"
 ```
 
 ---
@@ -2820,6 +2840,7 @@ cd /d/SLG && git add -A && git commit -m "feat(home): 首页切换到卡片网�
 
 **Files:**
 - Modify: `web/src/pages/HomeHelpIcons.test.ts` → 移动到 `web/src/home/helpIcons.test.ts`
+- Modify: `web/vitest.config.ts`（白名单换条目）
 
 - [ ] **Step 1: 确认两个帮助图标的新位置**
 
@@ -2855,7 +2876,11 @@ describe('Home help icons', () => {
 });
 ```
 
-- [ ] **Step 3: 跑测试确认通过**
+- [ ] **Step 3: 换掉 vitest 白名单里的条目**
+
+`web/vitest.config.ts` 的 `test.include` 是显式文件清单。**删掉** `'src/pages/HomeHelpIcons.test.ts'`（文件已不存在，留着会让 vitest 报错），**加上** `'src/home/helpIcons.test.ts'`。
+
+- [ ] **Step 4: 跑测试确认通过**
 
 ```bash
 cd /d/SLG/web && npx vitest run
@@ -2863,9 +2888,9 @@ cd /d/SLG/web && npx vitest run
 
 预期：全部通过，包括新的 `src/home/helpIcons.test.ts`。
 
-若报 `ENOENT`，说明 Step 1 查到的路径和这里写的不一致，按实际路径改。
+若报 `ENOENT`，说明 Step 1 查到的路径和这里写的不一致，按实际路径改。若新测试没出现在结果里，说明 Step 3 的白名单没换对。
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
 cd /d/SLG && git add -A && git commit -m "test(home): 帮助图标断言改为读取拆分后的组件文件"
