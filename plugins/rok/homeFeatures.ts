@@ -71,6 +71,12 @@ export interface HomeFeatures {
   gemGatherHomeY: number;
   /** 滑动搜索后额外等待秒数（默认 0）。用于慢速模拟器给渲染更长时间 */
   gemGatherExtraSwipePauseSec: number;
+  /**
+   * 螺旋搜索是否用拟人滑动（单次连续手势 + 曲线轨迹），默认开启。
+   * 部分模拟器上 motionevent 通道不稳（表现为滑动超时或 adb 掉线），
+   * 取消勾选即退回普通分段滑动。
+   */
+  gemGatherHumanSwipe: boolean;
   gemSearchWeights: { spiral: number; reverseSpiral: number; randomWalk: number; snake: number };
   autoCaveExplore: boolean;
   nightMode: boolean;
@@ -158,6 +164,7 @@ export const DEFAULT_HOME_FEATURES: HomeFeatures = {
   gemGatherHomeX: 0,
   gemGatherHomeY: 0,
   gemGatherExtraSwipePauseSec: 0,
+  gemGatherHumanSwipe: true,
   gemSearchWeights: { spiral: 40, reverseSpiral: 40, randomWalk: 10, snake: 10 },
   autoCaveExplore: false,
   nightMode: false,

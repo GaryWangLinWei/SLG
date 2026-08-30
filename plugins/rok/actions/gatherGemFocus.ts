@@ -68,6 +68,8 @@ export async function gatherGemFocus(
   searchWeights?: GemSearchWeights,
   maxDistance?: number,
   initialCoords?: string[],
+  /** 螺旋是否用拟人滑动，默认开启（首页可关，见 HomeFeatures.gemGatherHumanSwipe） */
+  humanSwipe: boolean = true,
 ): Promise<GemGatherOutcome> {
   ctx.log(`=== 宝石采集专注模式 队伍[${teams.join(', ')}] ===`);
   const worldBtn = config.resourceCollect.worldSwitchButton;
@@ -138,7 +140,7 @@ export async function gatherGemFocus(
     await zoomOutToWorld(ctx, worldBtn);
     // 每次接续派矿都从新螺旋开始搜，避免沿用上一轮已耗尽的 spiralState 直接返回搜不到矿
     Object.assign(spiralState, createSpiralState(config));
-    const gem = await searchAndClickGem(ctx, config, spiralState, collectedCoords);
+    const gem = await searchAndClickGem(ctx, config, spiralState, collectedCoords, { humanSwipe });
     if (!gem.found) {
       ctx.log('[step 3.2] 搜不到矿，退大 UI 回 step 1');
       await ctx.tap(EXIT_LARGE_UI_BUTTON.x, EXIT_LARGE_UI_BUTTON.y);

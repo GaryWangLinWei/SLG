@@ -2,6 +2,7 @@
 import { RokConfig } from '../index';
 import { getTemplatesDir } from '../../../core/resourcePath';
 import { isDebugCaptureEnabled } from '../../../core/debugCapture';
+import { createResilientStep } from '../utils/resilientStep';
 import { ensureInWorld } from '../utils/location';
 import { Vision } from '../../../core/vision';
 import * as path from 'path';
@@ -453,11 +454,19 @@ export async function searchAndClickGem(
   config: RokConfig,
   spiralState: SpiralState,
   collectedCoords: string[],
-  options?: { skipCaijiClick?: boolean; skipVerifiedGemClick?: boolean }
+  options?: { skipCaijiClick?: boolean; skipVerifiedGemClick?: boolean; humanSwipe?: boolean }
 ): Promise<{ found: true; x: number; y: number } | { found: false }> {
   const gg = config.gemGather;
   const caijiBtnTemplate = path.join(TEMPLATE_DIR, gg.caijiBtnTemplate);
   const worldBtn = config.resourceCollect.worldSwitchButton;
+  // 螺旋要连续走几十步，单步滑动的偶发失败不该毁掉整轮搜索
+  const swipeStep = createResilientStep(ctx);
+  // 拟人滑动默认开启；部分模拟器上 motionevent 通道不稳，用户可在首页取消勾选退回
+  const useHumanSwipe = options?.humanSwipe ?? true;
+  const doSpiralSwipe = (fromX: number, fromY: number, toX: number, toY: number) =>
+    useHumanSwipe
+      ? ctx.swipeHuman(fromX, fromY, toX, toY, 500, { mode: 'fling' })
+      : ctx.swipe(fromX, fromY, toX, toY, 500, false);
 
   while (true) {
     let gemFound = false;
@@ -495,7 +504,10 @@ export async function searchAndClickGem(
         const toY   = dir.dy !== 0 ? (cy - dir.dy * spiralState.halfH) : cy;
         spiralState.moveCount++;
         spiralState.dirSwipes++;
-        await ctx.swipeHuman(fromX, fromY, toX, toY, 500, { mode: 'fling' });
+        // 滑动失败（如 adb 瞬时掉线）只跳过这一步，不终止整个搜索
+        if (!await swipeStep('螺旋滑动', () => doSpiralSwipe(fromX, fromY, toX, toY))) {
+          continue;
+        }
         await ctx.sleep(nextGemSearchPauseSeconds());
 
         const detections = await ctx.detectWithScreenshot(0.35);
@@ -740,7 +752,7 @@ export async function gatherGem(
   ctx: PluginContext,
   config: RokConfig,
   teams: number[],
-  options?: { collectedCoords?: Array<{ x: number; y: number } | string>; teamPage?: TeamPage }
+  options?: { collectedCoords?: Array<{ x: number; y: number } | string>; teamPage?: TeamPage; humanSwipe?: boolean }
 ): Promise<GemGatherOutcome> {
   ctx.log(`=== 智能采集宝石 队伍[${teams.join(', ')}] ===`);
 
@@ -799,7 +811,7 @@ export async function gatherGem(
     gemCount++;
     ctx.log(`--- 搜索第 ${gemCount} 颗宝石矿 ---`);
 
-    const gem = await searchAndClickGem(ctx, config, spiralState, collectedCoords);
+    const gem = await searchAndClickGem(ctx, config, spiralState, collectedCoords, { humanSwipe: options?.humanSwipe ?? true });
     if (!gem.found) {
       ctx.log(`  ❌ 搜索耗尽(${spiralState.moveCount}步)，未找到空闲宝石矿，任务完成`);
       await ctx.tapRect(WORLD_SWITCH_BUTTON_RECT.x1, WORLD_SWITCH_BUTTON_RECT.y1, WORLD_SWITCH_BUTTON_RECT.x2, WORLD_SWITCH_BUTTON_RECT.y2);

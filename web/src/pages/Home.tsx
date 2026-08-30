@@ -2251,7 +2251,7 @@ export function HomePage() {
               const gemParams = useShared
                 ? { teams: fNow.gemGatherTeams, teamPage: fNow.gemGatherTeamPage, homeX: fNow.gemGatherHomeX, homeY: fNow.gemGatherHomeY, accountId: currentAccountId,
                     poolAccountId: comboGemActive ? COMBO_GEM_POOL_ACCOUNT_ID : currentAccountId }
-                : { teams: fNow.gemGatherTeams, teamPage: fNow.gemGatherTeamPage, searchWeights: fNow.gemSearchWeights, maxDistance: fNow.gemGatherMaxDistance, extraSwipePauseSec: fNow.gemGatherExtraSwipePauseSec ?? 0, collectedCoords: memCoords };
+                : { teams: fNow.gemGatherTeams, teamPage: fNow.gemGatherTeamPage, searchWeights: fNow.gemSearchWeights, maxDistance: fNow.gemGatherMaxDistance, extraSwipePauseSec: fNow.gemGatherExtraSwipePauseSec ?? 0, collectedCoords: memCoords, humanSwipe: fNow.gemGatherHumanSwipe ?? true };
               const createResult = await createTask(currentAccountId, 'com.rok.automation', actionId, gemParams);
               if (createResult.success) {
                 runningTaskIdsRef.current = [...runningTaskIdsRef.current, createResult.task.id];
@@ -3248,6 +3248,26 @@ export function HomePage() {
                         </div>
                       );
                     })()}
+                  </div>
+
+                  {/* 拟人滑动：默认开启；部分模拟器 motionevent 通道不稳，可关闭退回普通滑动 */}
+                  <div className="flex items-center gap-3 mt-2">
+                    <label className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
+                      (features.gemGatherHumanSwipe ?? true)
+                        ? 'bg-amber-50 text-amber-700'
+                        : 'bg-slate-50 text-slate-500 hover:bg-slate-100'
+                    } ${(!features.gemGatherEnabled || isFeatureLocked('gemGather')) ? 'opacity-40 cursor-not-allowed' : ''}`}>
+                      <input type="checkbox"
+                        checked={features.gemGatherHumanSwipe ?? true}
+                        onChange={(e) => setFeatures({ ...features, gemGatherHumanSwipe: e.target.checked })}
+                        disabled={!features.gemGatherEnabled || isFeatureLocked('gemGather')}
+                        className="sr-only peer" />
+                      <span className={`w-[18px] h-[18px] rounded-[5px] border-2 flex items-center justify-center text-[11px] ${
+                        (features.gemGatherHumanSwipe ?? true) ? 'bg-amber-500 border-amber-500 text-white' : 'bg-white border-slate-300 text-transparent'
+                      }`}>✓</span>
+                      拟人滑动
+                    </label>
+                    <span className="text-xs text-slate-400">勾选后出现卡住或者变慢请取消勾选</span>
                   </div>
 
                   {/* 组合采集 */}

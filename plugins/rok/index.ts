@@ -834,7 +834,7 @@ export const RiseOfKingdomsPlugin: Plugin = {
       id: 'gem-gather',
       name: '智能采集宝石',
       description: '使用图像识别螺旋搜索宝石矿并派出队伍采集',
-      run: async (ctx, params: { teams?: number[]; teamPage?: TeamPage; searchWeights?: any; maxDistance?: number; extraSwipePauseSec?: number } = {}) => {
+      run: async (ctx, params: { teams?: number[]; teamPage?: TeamPage; searchWeights?: any; maxDistance?: number; extraSwipePauseSec?: number; humanSwipe?: boolean } = {}) => {
         if (await ensureNoPopupBlocking(ctx, 'gem-gather')) return;
         const config = ctx.getConfig('rokConfig', DEFAULT_ROK_CONFIG);
         const teams = params.teams || [1];
@@ -864,7 +864,7 @@ export const RiseOfKingdomsPlugin: Plugin = {
           ctx.log('⚠️ 未识别到队伍计数，继续宝石采集');
         }
 
-        const outcome = await gatherGem(ctx, config, teams, { teamPage: params.teamPage ?? 'gather' });
+        const outcome = await gatherGem(ctx, config, teams, { teamPage: params.teamPage ?? 'gather', humanSwipe: params.humanSwipe ?? true });
         ctx.log(`宝石采集: 队伍[${teams.join(', ')}] → ${outcome.result}，派出 ${outcome.dispatched} 队`);
       }
     },
@@ -872,11 +872,11 @@ export const RiseOfKingdomsPlugin: Plugin = {
       id: 'gem-gather-focus',
       name: '宝石采集驻扎模式',
       description: '独占运行，持续采集宝石，暂停城寨/资源/建筑/科技/练兵/社交等所有其他功能',
-      run: async (ctx, params: { teams?: number[]; teamPage?: TeamPage; searchWeights?: any; maxDistance?: number } = {}) => {
+      run: async (ctx, params: { teams?: number[]; teamPage?: TeamPage; searchWeights?: any; maxDistance?: number; humanSwipe?: boolean } = {}) => {
         if (await ensureNoPopupBlocking(ctx, 'gem-gather-focus')) return;
         const config = ctx.getConfig('rokConfig', DEFAULT_ROK_CONFIG);
         const teams = params.teams || [1];
-        const outcome = await gatherGemFocus(ctx, config, teams, params.teamPage ?? 'gather', params.searchWeights, params.maxDistance);
+        const outcome = await gatherGemFocus(ctx, config, teams, params.teamPage ?? 'gather', params.searchWeights, params.maxDistance, undefined, params.humanSwipe ?? true);
         ctx.log(`宝石采集(驻扎): 队伍[${teams.join(', ')}] → ${outcome.result}，派出 ${outcome.dispatched} 队`);
       }
     },
