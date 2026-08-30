@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_HOME_FEATURES, type HomeFeatures } from '../../../plugins/rok/homeFeatures';
+import {
+  DEFAULT_AUTO_RECONNECT_INTERVAL_MINUTES,
+  DEFAULT_HOME_FEATURES,
+  type HomeFeatures,
+} from '../../../plugins/rok/homeFeatures';
 import {
   applyToggle,
   FEATURE_GROUPS,
   FEATURES,
   isFeatureOn,
   NON_CARD_BOOLEAN_KEYS,
+  PRO_CARD_IDS,
   PRO_FEATURE_IDS,
 } from './featureRegistry';
 
@@ -15,6 +20,12 @@ const defOf = (id: string) => {
   if (!def) throw new Error(`注册表里找不到 ${id}`);
   return def;
 };
+
+/** 基于默认配置造一份 HomeFeatures */
+const f = (overrides: Partial<HomeFeatures> = {}): HomeFeatures => ({
+  ...DEFAULT_HOME_FEATURES,
+  ...overrides,
+});
 
 describe('功能注册表完备性', () => {
   it('每个功能 id 唯一', () => {
@@ -105,6 +116,13 @@ describe('PRO 功能', () => {
     expect(PRO_FEATURE_IDS).toContain('autoSwitchAccount');
     expect(PRO_FEATURE_IDS).toContain('shareGem');
   });
+
+  it('PRO_CARD_IDS 里每个 id 都存在于 FEATURES 且标了 proOnly', () => {
+    const byId = new Map(FEATURES.map(d => [d.id, d]));
+    for (const id of PRO_CARD_IDS) {
+      expect(byId.get(id)?.proOnly, `${id} 不是已注册的 proOnly 卡片`).toBe(true);
+    }
+  });
 });
 
 describe('applyToggle', () => {
@@ -128,9 +146,14 @@ describe('applyToggle', () => {
     expect(off.autoShieldEnabled).toBe(false);
   });
 
-  it('enabledKey 为 null 的功能不写入任何字段', () => {
-    const next = applyToggle(defOf('autoReconnect'), DEFAULT_HOME_FEATURES, true);
-    expect(next).toBe(DEFAULT_HOME_FEATURES);
+  it('断线重连开启时写入默认间隔', () => {
+    const next = applyToggle(defOf('autoReconnect'), f({ autoReconnectIntervalMinutes: 0 }), true);
+    expect(next.autoReconnectIntervalMinutes).toBe(DEFAULT_AUTO_RECONNECT_INTERVAL_MINUTES);
+  });
+
+  it('断线重连关闭时间隔归零', () => {
+    const next = applyToggle(defOf('autoReconnect'), f({ autoReconnectIntervalMinutes: 5 }), false);
+    expect(next.autoReconnectIntervalMinutes).toBe(0);
   });
 
   it('不修改传入的对象', () => {
@@ -141,11 +164,6 @@ describe('applyToggle', () => {
 });
 
 describe('isFeatureOn', () => {
-  const f = (overrides: Partial<HomeFeatures> = {}): HomeFeatures => ({
-    ...DEFAULT_HOME_FEATURES,
-    ...overrides,
-  });
-
   it('普通功能读自己的 enabledKey', () => {
     expect(isFeatureOn(defOf('gemGather'), f({ gemGatherEnabled: true }))).toBe(true);
     expect(isFeatureOn(defOf('gemGather'), f({ gemGatherEnabled: false }))).toBe(false);

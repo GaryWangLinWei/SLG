@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import type { HomeFeatures } from '../../../plugins/rok/homeFeatures';
+import { DEFAULT_AUTO_RECONNECT_INTERVAL_MINUTES } from '../../../plugins/rok/homeFeatures';
 import {
   summarizeGemGather,
   summarizeGatherResources,
@@ -80,6 +81,8 @@ export interface FeatureDef {
    * 自动开盾需要同时写 attackDetectEnabled 和 autoShieldEnabled，故覆盖。
    */
   setEnabled?: (f: HomeFeatures, on: boolean) => HomeFeatures;
+  /** 自定义开启判定。默认读 enabledKey；断线重连按间隔是否 > 0 判断，故覆盖。 */
+  isOn?: (f: HomeFeatures) => boolean;
   /** 卡片上的只读摘要 */
   summarize: (f: HomeFeatures) => string;
   /** 参数弹窗内容；无参数功能不填。由阶段 5 各任务逐个补上 */
@@ -244,7 +247,13 @@ export const FEATURES: FeatureDef[] = [
     group: 'auxiliary',
     title: '断线重连',
     enabledKey: null,
+    isOn: f => f.autoReconnectIntervalMinutes > 0,
+    setEnabled: (f, on) => ({
+      ...f,
+      autoReconnectIntervalMinutes: on ? DEFAULT_AUTO_RECONNECT_INTERVAL_MINUTES : 0,
+    }),
     summarize: summarizeReconnect,
+    disabledWhen: suppressedByWorldChat,
   },
 
   // ── 独占模式 ──
@@ -291,19 +300,15 @@ export const NON_CARD_BOOLEAN_KEYS: BooleanFeatureKey[] = [
   'autoSwitchAccount',
 ];
 
+/** 受 PRO 限制的功能卡片 id，必须都能在 FEATURES 里找到 */
+export const PRO_CARD_IDS = ['gemGather', 'joinRally', 'attackBarbarian'];
+/** 受 PRO 限制但不是功能卡片的能力：账号调度条、宝石面板子选项 */
+const PRO_NON_CARD_IDS = ['autoSwitchAccount', 'shareGem'];
+
 /**
- * 受 PRO 授权限制的能力 id。
- * 与原 Home.tsx 中的 PRO_FEATURES 保持完全一致——
- * 其中 autoSwitchAccount 是账号调度条，shareGem 是宝石面板里的子选项，
- * 两者都不是功能卡片，但同样受限，所以必须留在这里。
+ * 受 PRO 授权限制的能力 id，与原 Home.tsx 的 PRO_FEATURES 保持一致。
  */
-export const PRO_FEATURE_IDS = [
-  'gemGather',
-  'autoSwitchAccount',
-  'joinRally',
-  'shareGem',
-  'attackBarbarian',
-];
+export const PRO_FEATURE_IDS = [...PRO_CARD_IDS, ...PRO_NON_CARD_IDS];
 
 /**
  * 判断某能力是否因非 PRO 授权而锁定。
@@ -326,8 +331,8 @@ export function applyToggle(def: FeatureDef, f: HomeFeatures, on: boolean): Home
   return { ...f, [def.enabledKey]: on };
 }
 
-/** 读取某个功能当前是否开启。断线重连按间隔是否大于 0 判断。 */
+/** 读取某个功能当前是否开启。有 isOn 就用它，否则读 enabledKey。 */
 export function isFeatureOn(def: FeatureDef, f: HomeFeatures): boolean {
-  if (def.enabledKey === null) return f.autoReconnectIntervalMinutes > 0;
-  return Boolean(f[def.enabledKey]);
+  if (def.isOn) return def.isOn(f);
+  return def.enabledKey !== null && Boolean(f[def.enabledKey]);
 }
