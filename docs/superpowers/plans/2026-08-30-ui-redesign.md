@@ -1335,6 +1335,17 @@ cd /d/SLG && git add web/src/home/featureRegistry.ts web/src/home/featureRegistr
 
 ## 阶段 3：通用组件外壳
 
+> **注意：Task 7-9 已执行完毕，实施后按代码质量评审做了 6 处修正（commit `bab5c3c`）。下面的代码块是实施前的版本，与仓库现状有以下差异——以仓库代码为准：**
+>
+> 1. **`FeatureGroup.icon` 的类型从 `string` 收成了联合类型** `GroupIconName = 'Gem' | 'Swords' | 'Hammer' | 'Users' | 'Settings2' | 'Megaphone'`（在 `featureRegistry.ts` 导出，注册表仍不 import React）。`FeatureGrid` 的 `GROUP_ICONS` 相应改为 `Record<GroupIconName, LucideIcon>`，双向穷尽：注册表拼错、或联合类型加了名字而 map 没加，都在 `tsc` 阶段报错。**因此 `GroupTitle` 里的 `{Icon && …}` 守卫被删除**，改为直接 `<Icon …/>` —— 那个守卫正是把「图标名拼错」这个 bug 转成「静默不渲染」的东西。
+> 2. **`ParamModal` 的 Escape 监听改为只在弹窗打开时挂载**：effect 内 `if (!def) return;`，依赖 `[def, onClose]`。原写法让 window keydown 从首页首次渲染起一直挂着，页面后续加入多个弹窗后，按 Esc 会让互相看不见的多个 window 级监听同时触发。
+> 3. **`ParamModal` 补了无障碍属性与初始焦点**：内层面板 div 加 `role="dialog"` / `aria-modal="true"` / `aria-label={def.title}`，打开时用 `useRef` + effect 把焦点移到关闭按钮（否则 Tab 会走到弹窗背后的页面上）。刻意不做焦点陷阱，也不给遮罩加 `role`/`tabIndex`。
+> 4. **`Toggle` 加了可见的键盘焦点环**：input 加 `peer`，轨道 span 加 `peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--accent)]`。原来 input 是 `sr-only` 且自绘 span 不响应 focus，键盘 Tab 过 18 个开关毫无反馈。
+> 5. **`FeatureGrid` 抽出了文件内 `CardGrid` helper**，消除 `grid` 与 `exclusive` 两个分支重复的卡片网格。三个 `{group.layout === '…' && …}` 并列写法保持不变。**`cols` 必须是字面量字符串**——Tailwind 只生成源码里字面出现的类名，动态拼接会导致构建成功、类型通过、测试全绿，但响应式列数静默失效。
+> 6. **`ProBadge` 去掉了 export**（只在 `FeatureCard.tsx` 内部使用）；`FeatureGrid` 里读 `features.autoWorldChat` 处加了注释，标明这是唯一一处通用渲染器知道具体功能字段名的知情特例。
+>
+> 评审建议抽共享 `GearButton` 被驳回：两个容器的齿轮 `disabled` 取值刻意不同（`FeatureCard` 用 `locked || disabledWhen`，`CompactToggleRow` 只用 `locked`，因为喊话模式下仍应能开面板读改参数），这个差异连同注释摆在各自调用点上更清楚。
+
 **关于测试**：项目里没有安装 `@testing-library/react`，前端只有纯逻辑的 vitest 测试。本阶段的组件是纯展示层，**不为它们写单元测试**——引入一整套渲染测试基建不属于本次范围（YAGNI），它们的正确性由阶段 7 的手动验收清单保证。每个任务仍必须通过 `npm run build` 的类型检查。
 
 不要为了凑 TDD 形式写没有断言价值的测试。
