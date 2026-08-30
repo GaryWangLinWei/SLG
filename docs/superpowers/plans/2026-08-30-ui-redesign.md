@@ -700,7 +700,40 @@ describe('无参数功能的固定摘要', () => {
     expect(summarizeNoConfig(f())).toBe('无需配置');
   });
 });
+
+describe('stale config 降级（不抛异常）', () => {
+  // 这些字段来自磁盘配置。对象展开只能补「缺失」的键，救不了「键存在但值为 null」。
+  // 而摘要函数在卡片渲染路径上同步调用，一个 TypeError 会让整个首页白屏，
+  // 所以这里的契约是：坏数据降级成「未选」文案，绝不抛异常。
+  const nullAs = <K extends keyof HomeFeatures>(key: K) =>
+    ({ [key]: null } as unknown as Partial<HomeFeatures>);
+
+  it('trainTasks 为 null 时按未选处理', () => {
+    expect(summarizeTrainTroops(f(nullAs('trainTasks')))).toBe('未选训练建筑');
+  });
+
+  it('trainPromote 为 null 时不影响已选建筑的统计', () => {
+    expect(summarizeTrainTroops(f({
+      trainTasks: { '兵营': 3, '马厩': 0, '靶场': 0, '攻城武器厂': 0 },
+      ...nullAs('trainPromote'),
+    }))).toBe('兵营');
+  });
+
+  it('selectedBuildings 为 null 时按未选处理', () => {
+    expect(summarizeUpgradeBuildings(f(nullAs('selectedBuildings')))).toBe('未选建筑');
+  });
+
+  it('selectedTechs 为 null 时按未选处理', () => {
+    expect(summarizeResearch(f(nullAs('selectedTechs')))).toBe('未选科技');
+  });
+
+  it('worldChatMessages 为 null 时按未填处理', () => {
+    expect(summarizeWorldChat(f(nullAs('worldChatMessages')))).toBe('未填消息 · 每 300 秒');
+  });
+});
 ```
+
+这一组降级测试**必须先跑到失败**（失败原因应是 `TypeError: Cannot read properties of null`），再加 `?? []` / `?? {}` 守卫让它们变绿。如果你写完实现才跑测试，就无法证明这个 bug 真实存在。
 
 - [ ] **Step 2: 跑测试确认失败**
 
@@ -716,22 +749,25 @@ cd /d/SLG/web && npx vitest run src/home/summaries.test.ts
 
 ```ts
 export function summarizeTrainTroops(f: HomeFeatures): string {
-  const active = Object.entries(f.trainTasks)
+  // 这些字段来自磁盘配置，可能是「键存在但值为 null」——对象展开补不了默认值，
+  // 而本函数在卡片渲染路径上同步调用，抛异常会让整个首页白屏。故一律降级。
+  const promote = f.trainPromote ?? {};
+  const active = Object.entries(f.trainTasks ?? {})
     .filter(([, count]) => count > 0)
     .map(([name]) => name);
   if (active.length === 0) return '未选训练建筑';
-  const promoted = active.filter(name => f.trainPromote[name]).length;
+  const promoted = active.filter(name => promote[name]).length;
   const head = active.join('/');
   return promoted > 0 ? `${head} · ${promoted} 项晋升` : head;
 }
 
 export function summarizeUpgradeBuildings(f: HomeFeatures): string {
-  const n = f.selectedBuildings.filter(Boolean).length;
+  const n = (f.selectedBuildings ?? []).filter(Boolean).length;
   return n > 0 ? `已选 ${n} 个建筑` : '未选建筑';
 }
 
 export function summarizeResearch(f: HomeFeatures): string {
-  const n = f.selectedTechs.filter(Boolean).length;
+  const n = (f.selectedTechs ?? []).filter(Boolean).length;
   return n > 0 ? `已选 ${n} 项科技` : '未选科技';
 }
 
@@ -751,7 +787,7 @@ export function summarizeDonateTech(f: HomeFeatures): string {
 }
 
 export function summarizeWorldChat(f: HomeFeatures): string {
-  const n = f.worldChatMessages.filter(m => m.trim()).length;
+  const n = (f.worldChatMessages ?? []).filter(m => m.trim()).length;
   const every = `每 ${f.worldChatInterval} 秒`;
   return n > 0 ? `${n} 条消息 · ${every}` : `未填消息 · ${every}`;
 }
