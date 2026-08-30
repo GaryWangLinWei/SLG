@@ -15,6 +15,8 @@ import {
 import { ensureInWorld } from '../utils/location';
 import { locateByCoord } from '../utils/locateCoord';
 
+const WORLD_SWITCH_BUTTON_RECT = { x1: 39, y1: 776, x2: 115, y2: 858 };
+
 export interface ShareGemParams {
   poolAccountId?: string;
   accountId?: string;
@@ -147,6 +149,8 @@ export async function shareGem(
     });
     if (!gem.found) {
       ctx.log('[step 3] 螺旋步数耗尽');
+      await ctx.tapRect(WORLD_SWITCH_BUTTON_RECT.x1, WORLD_SWITCH_BUTTON_RECT.y1, WORLD_SWITCH_BUTTON_RECT.x2, WORLD_SWITCH_BUTTON_RECT.y2);
+      await ctx.sleep(1.5 + Math.random() * 1.0);
       break;
     }
 
