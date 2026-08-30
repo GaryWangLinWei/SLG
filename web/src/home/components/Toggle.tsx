@@ -13,14 +13,14 @@ export function Toggle({ on, disabled = false, onChange, label }: ToggleProps) {
     >
       <input
         type="checkbox"
-        className="sr-only"
+        className="sr-only peer"
         checked={on}
         disabled={disabled}
         aria-label={label}
         onChange={e => onChange(e.target.checked)}
       />
       <span
-        className="absolute inset-0 rounded-[var(--radius-full)] transition-colors"
+        className="absolute inset-0 rounded-[var(--radius-full)] transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--accent)]"
         style={{ background: on ? 'var(--accent)' : 'var(--border-default)' }}
       />
       <span

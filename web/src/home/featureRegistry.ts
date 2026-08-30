@@ -32,6 +32,9 @@ export type FeatureGroupId =
   | 'auxiliary'
   | 'exclusive';
 
+/** 分组标题可用的 lucide 图标名。收成联合类型，拼错在 tsc 阶段就报错。 */
+export type GroupIconName = 'Gem' | 'Swords' | 'Hammer' | 'Users' | 'Settings2' | 'Megaphone';
+
 export interface FeatureGroup {
   id: FeatureGroupId;
   title: string;
@@ -42,7 +45,7 @@ export interface FeatureGroup {
    */
   layout: 'grid' | 'compact' | 'exclusive';
   /** lucide-react 图标名，由 FeatureGrid 渲染分组标题时使用 */
-  icon: string;
+  icon: GroupIconName;
 }
 
 export const FEATURE_GROUPS: FeatureGroup[] = [

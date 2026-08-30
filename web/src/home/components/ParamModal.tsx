@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import type { HomeFeatures } from '../../../../plugins/rok/homeFeatures';
 import { isFeatureOn, type FeatureDef } from '../featureRegistry';
@@ -20,13 +20,21 @@ interface ParamModalProps {
 }
 
 export function ParamModal({ def, features, setFeatures, isLocked, onClose }: ParamModalProps) {
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+
   useEffect(() => {
+    if (!def) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [def, onClose]);
+
+  useEffect(() => {
+    if (!def) return;
+    closeButtonRef.current?.focus();
+  }, [def]);
 
   if (!def || !def.Panel) return null;
 
@@ -40,6 +48,9 @@ export function ParamModal({ def, features, setFeatures, isLocked, onClose }: Pa
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={def.title}
         className="flex max-h-[80vh] w-full max-w-[672px] flex-col rounded-[var(--radius)] shadow-xl"
         style={{ background: 'var(--bg-surface)' }}
         onClick={e => e.stopPropagation()}
@@ -58,6 +69,7 @@ export function ParamModal({ def, features, setFeatures, isLocked, onClose }: Pa
           </div>
           <button
             type="button"
+            ref={closeButtonRef}
             onClick={onClose}
             aria-label="关闭"
             style={{ color: 'var(--text-muted)' }}

@@ -5,12 +5,13 @@ import {
   featuresOfGroup,
   type FeatureDef,
   type FeatureGroup,
+  type GroupIconName,
 } from '../featureRegistry';
 import { FeatureCard } from './FeatureCard';
 import { CompactToggleRow } from './CompactToggleRow';
 
 /** 分组标题图标。注册表里存图标名，映射集中在这里，避免注册表依赖 React 组件 */
-const GROUP_ICONS: Record<string, LucideIcon> = {
+const GROUP_ICONS: Record<GroupIconName, LucideIcon> = {
   Gem,
   Swords,
   Hammer,
@@ -33,8 +34,44 @@ function GroupTitle({ group }: { group: FeatureGroup }) {
       className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider"
       style={{ color: 'var(--text-muted)' }}
     >
-      {Icon && <Icon className="h-3.5 w-3.5" />}
+      <Icon className="h-3.5 w-3.5" />
       {group.title}
+    </div>
+  );
+}
+
+/**
+ * 卡片网格。cols 必须由调用点传字面量字符串——
+ * Tailwind 靠扫描源码里的字面量生成 CSS，动态拼接的类名不会被生成，
+ * 后果是构建通过而响应式列数静默失效。
+ */
+function CardGrid({
+  defs,
+  cols,
+  features,
+  setFeatures,
+  isLocked,
+  onOpenPanel,
+}: {
+  defs: FeatureDef[];
+  cols: string;
+  features: HomeFeatures;
+  setFeatures: (next: HomeFeatures) => void;
+  isLocked: (featureId: string) => boolean;
+  onOpenPanel: (def: FeatureDef) => void;
+}) {
+  return (
+    <div className={`grid grid-cols-1 gap-[var(--gap-card)] ${cols}`}>
+      {defs.map(def => (
+        <FeatureCard
+          key={def.id}
+          def={def}
+          features={features}
+          setFeatures={setFeatures}
+          locked={isLocked(def.id)}
+          onOpenPanel={onOpenPanel}
+        />
+      ))}
     </div>
   );
 }
@@ -61,18 +98,14 @@ export function FeatureGrid({ features, setFeatures, isLocked, onOpenPanel }: Fe
             )}
 
             {group.layout === 'grid' && (
-              <div className="grid grid-cols-1 gap-[var(--gap-card)] min-[900px]:grid-cols-2 min-[1200px]:grid-cols-3 min-[1600px]:grid-cols-4">
-                {defs.map(def => (
-                  <FeatureCard
-                    key={def.id}
-                    def={def}
-                    features={features}
-                    setFeatures={setFeatures}
-                    locked={isLocked(def.id)}
-                    onOpenPanel={onOpenPanel}
-                  />
-                ))}
-              </div>
+              <CardGrid
+                defs={defs}
+                cols="min-[900px]:grid-cols-2 min-[1200px]:grid-cols-3 min-[1600px]:grid-cols-4"
+                features={features}
+                setFeatures={setFeatures}
+                isLocked={isLocked}
+                onOpenPanel={onOpenPanel}
+              />
             )}
 
             {group.layout === 'exclusive' && (
@@ -83,18 +116,19 @@ export function FeatureGrid({ features, setFeatures, isLocked, onOpenPanel }: Fe
                   borderColor: 'var(--exclusive-border)',
                 }}
               >
-                <div className="grid grid-cols-1 gap-[var(--gap-card)] min-[900px]:grid-cols-2">
-                  {defs.map(def => (
-                    <FeatureCard
-                      key={def.id}
-                      def={def}
-                      features={features}
-                      setFeatures={setFeatures}
-                      locked={isLocked(def.id)}
-                      onOpenPanel={onOpenPanel}
-                    />
-                  ))}
-                </div>
+                <CardGrid
+                  defs={defs}
+                  cols="min-[900px]:grid-cols-2"
+                  features={features}
+                  setFeatures={setFeatures}
+                  isLocked={isLocked}
+                  onOpenPanel={onOpenPanel}
+                />
+                {/*
+                  这是通用渲染器里唯一一处知道具体功能字段名的地方，属知情的特例：
+                  目前只有自动喊话一个独占模式。若将来出现第二个，应改为在分组上加
+                  note?: (f: HomeFeatures) => string | null，由注册表提供这段提示文案。
+                */}
                 {features.autoWorldChat && (
                   <p className="mt-2 px-1 text-xs" style={{ color: 'var(--warning)' }}>
                     喊话模式已开启，其他功能已暂停

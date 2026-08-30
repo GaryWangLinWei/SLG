@@ -17,7 +17,7 @@ interface FeatureCardProps {
   onOpenPanel: (def: FeatureDef) => void;
 }
 
-export function ProBadge() {
+function ProBadge() {
   return (
     <span
       className="absolute -top-1.5 right-2 z-10 flex items-center gap-1 rounded-[var(--radius-full)] px-2 py-0.5 text-[11px] font-bold"
