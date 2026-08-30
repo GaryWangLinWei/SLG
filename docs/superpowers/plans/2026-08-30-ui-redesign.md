@@ -3125,7 +3125,25 @@ cd /d/SLG && git add web/ && git commit -m "fix(home): 验收清单发现的问�
 
 ---
 
-## 附：执行期做过但**不采纳**的两个评审建议
+## 附：搬迁调度逻辑时发现、但刻意未改的既有问题
+
+Task 11 的原则是「纯搬迁，逻辑一个字符都不改」——发现问题只记录不修，因为在搬迁中顺手修 bug 会让整次搬迁无法验证（分不清行为变化来自搬迁还是来自修复）。以下是实施时注意到的既有问题，**都还在代码里**，将来要处理时各自开独立的可评审改动：
+
+**1. 模块级可变状态跨 mount 共享，且 `clearLoopState` 没有全部重置。**
+`useHomeLoop.ts` 里有一批模块级 `let`（`moduleGemInitialCount`、`offlineActive`、`bottomBarChecked`、`relaunchRequested`、`switchTimerId` 等）。`clearLoopState` 重置了其中一部分，但**没有**重置 `pendingAccountSwitch`、`switchTargetIdx`、`cooldownResetSeq`、`deviceBusy`、`attackPreempt`、`barbarianPreempt`，以及两个 timer id。
+
+这是本条里最值得警惕的一项：`deviceBusy` 是设备锁、`attackPreempt` / `barbarianPreempt` 是抢占旗。如果停止运行后它们残留为真，下一次启动可能出现「锁一直被占、所有子循环排队等不到」或「抢占旗常亮」的表现，而且症状是卡住而非报错。是否有意如此需要核实。
+
+**2. `setFeatures((prev: typeof DEFAULT_FEATURES) => …)` 出现 6 次。**
+这个内联类型标注指向组件体内一个局部对象字面量 `DEFAULT_FEATURES`，而不是真正的 `HomeFeatures` 类型。等于绕过了 `HomeFeatures` 的类型约束——往那个字面量里加/漏字段不会被类型系统拦住。已确认在搬迁前就是这样（`HEAD` 里可查）。
+
+**3. `const _techOptions` 是死状态。** 被解构出来但从未读取，只有 `setTechOptions` 在用。
+
+**4. `useCallback` 包裹不一致。** `handleConfigSwitch`、`toSwitchMeta`、`normalizeIntervals` 等都定义在组件体内、每次渲染重建，其中部分包了 `useCallback`、部分没包，没有明显规律。
+
+**5. `useHomeLoop` 返回 48 个名字。** 数量偏多。本轮刻意不做分组或二次拆分（阶段 4 的原则就是只搬不改），将来若要拆调度 hook，这是自然的切入点。
+
+
 
 Task 6 的代码质量评审提了两个可选建议，都被明确驳回，记在这里避免后续任务或评审重新提出：
 
