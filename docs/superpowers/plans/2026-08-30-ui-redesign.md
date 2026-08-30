@@ -2158,6 +2158,14 @@ cd /d/SLG/web && npx vitest run
 
 预期：构建成功，测试全部通过（旧 UI 未动，所以 `HomeHelpIcons.test.ts` 仍通过）。
 
+**注意：本任务是第一次给注册表挂上 `Panel`，所以是阶段 3 那批组件里三段代码第一次真正可达的时刻。** 在此之前所有条目的 `Panel` 都是空的，`def.Panel &&` 恒为假，以下三处在运行时根本走不到，接线错误不会被构建或类型检查发现：
+
+1. **齿轮按钮的渲染** —— `FeatureCard` 与 `CompactToggleRow` 里 `def.Panel &&` 守卫的那个 `Settings2` 按钮
+2. **`CompactToggleRow` 里齿轮的 `disabled={locked}`** —— 刻意只用 `locked` 而非组合值（喊话模式下仍应能查看修改参数，只是不能启用功能），与 `FeatureCard` 的组合值不同
+3. **整个 `ParamModal`** —— 打开、Esc 关闭、点遮罩关闭、点内部不误关、body 内部滚动
+
+阶段 6 组装完新 UI 后才能在浏览器里验这些（现在首页还是旧 JSX，网格没接上）。所以这里只需在心里记住：**Task 18 完成后要专门验证这三处**，Task 21 的验收清单里已有对应条目。如果那时发现齿轮不出现，先查 `grep -cE "^\s*Panel:" web/src/home/featureRegistry.ts` 是否为预期数量。
+
 - [ ] **Step 7: Commit**
 
 ```bash
