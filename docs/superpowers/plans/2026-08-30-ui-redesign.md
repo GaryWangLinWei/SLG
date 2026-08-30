@@ -3125,6 +3125,35 @@ cd /d/SLG && git add web/ && git commit -m "fix(home): 验收清单发现的问�
 
 ---
 
+## 附：Task 11 评审提出的待办（等运行时验证通过后再应用）
+
+这三项来自阶段 4 的代码质量评审，**不是**既有问题，而是这次搬迁在接缝处**新引入**的风险。刻意推迟到用户完成模拟器手动验证之后再动手，避免在用户盯着控制台排查报错时改动同一批文件。
+
+**1.（必做）把「单实例、无条件调用」这个不变量写进代码。**
+
+这次搬迁保持行为，唯一依赖的是 `useHomeLoop()` 被无条件、恰好一次地在 `HomePage` 顶部调用（`Home.tsx:80`，在 `!currentAccountId` 早返回之前）。两个失败模式目前都没有防护：
+
+- 把调用挪到早返回之后或塞进分支 → hook 顺序变化（React 会报错，但不总是明显）
+- **更糟的一个**：第二个组件也调用 `useHomeLoop()`。这会正常编译、lint 干净，然后产生两份独立的 40+ 组件状态，共享**同一套**模块级 `let`（`loopRunning` / `loopGen` / `deviceBusy` / `logSetter`…）。`logSetter` 只有一个槽位，后挂载者会**静默抢走日志投递**。
+
+**这个隐患是搬迁引入的**——代码住在 `HomePage` 内部时，无法靠 import 意外实例化两次；现在 hook 可以从任何地方 import。
+
+另外已确认 **`web/` 下没有 ESLint**（无配置、`package.json` 无 lint 脚本），所以 `react-hooks/rules-of-hooks` 也没在拦条件调用。
+
+要做的：在 `export function useHomeLoop()` 上方写明「全应用只允许一个存活实例，必须在 `HomePage` 顶部无条件调用一次、早返回之前；第二处调用会共享模块级 let，`logSetter` 只有一个槽位，后挂载者静默抢走日志」，并在 `Home.tsx` 的调用处镜像一句短版（那才是有人加守卫时真正会看的位置）。
+
+**2.（必做）给两个 setter 的注释补上原因。**
+`useHomeLoop.ts:45` 现在写的是「供 Home.tsx 的「清除已完成」按钮写回模块级进度（原先是同文件内直接赋值）」——说了是什么和替代了什么，没说**为什么必须是函数**。补一句：`——ESM import 绑定只读，跨模块不能直接赋值，必须走 setter`。否则不了解这一点的人会先花十分钟试 `loopCompletedBuildings = completed`。
+
+**3.（建议做）加一个 dev-only 挂载计数器**，把上述不变量从「文档」变成「会报警」：模块级 `let mounted = 0`，hook 内 `useEffect(() => { mounted++; if (mounted > 1) console.error(…); return () => { mounted--; }; }, [])`。约 6 行，无生产行为变化。
+
+**注意必须把递减放在 cleanup 里**：`web/src/main.tsx:7` 用 StrictMode 包了整个应用，只递增不递减的计数器会误报。
+
+**4.（推迟，可能被 Task 18 消掉）`DEFAULT_FEATURES` 目前只为当类型用而跨模块传递。**
+它在 `Home.tsx` 的唯一用途是 `setFeatures((prev: typeof DEFAULT_FEATURES) => …)`（`:1127`、`:1174`），也就是一个值穿过模块边界只为了让 `typeof` 能解析——在 48 个返回名里属于最难理解的一个。更好的形状是把它提到模块作用域并 `export`，配 `export type HomeFeatures = typeof DEFAULT_FEATURES`，`Home.tsx` 改成标注 `(prev: HomeFeatures)`。但 Task 18 可能会把这两个调用点一起删掉，所以先不动。
+
+---
+
 ## 附：搬迁调度逻辑时发现、但刻意未改的既有问题
 
 Task 11 的原则是「纯搬迁，逻辑一个字符都不改」——发现问题只记录不修，因为在搬迁中顺手修 bug 会让整次搬迁无法验证（分不清行为变化来自搬迁还是来自修复）。以下是实施时注意到的既有问题，**都还在代码里**，将来要处理时各自开独立的可评审改动：
