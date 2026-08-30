@@ -1,6 +1,7 @@
 import { PluginContext } from '../../../core/plugin';
 import { RokConfig } from '../index';
 import { getTemplatesDir } from '../../../core/resourcePath';
+import { createResilientStep } from '../utils/resilientStep';
 import { ensureInWorld } from '../utils/location';
 import { ensureTeamPage } from '../utils/teamPage';
 import { ocrService } from '../../../core/ocr/OcrService';
@@ -110,6 +111,8 @@ export async function rallyFortSpiral(
   let fortX = 0;
   let fortY = 0;
   let foundLevel = 0;
+  // 螺旋要连续走几十步，单步滑动的偶发失败不该毁掉整轮搜索
+  const swipeStep = createResilientStep(ctx);
   let step = 1;       // 当前方向上的移动次数，每两方向递增
   let dirIndex = 0;   // 0=上, 1=右, 2=下, 3=左
   let moveCount = 0;
@@ -137,7 +140,12 @@ export async function rallyFortSpiral(
       const toX   = dir.dx !== 0 ? (800 - dir.dx * halfW) : 850;
       const toY   = dir.dy !== 0 ? (450 - dir.dy * halfH) : 450;
       moveCount++;
-      await ctx.swipeHuman(fromX, fromY, toX, toY, 500, { mode: 'fling' });
+      // 滑动失败（如 adb 瞬时掉线）只跳过这一步，不终止整个搜索。
+      // 这里用普通 swipe：拟人滑动只在宝石采集里启用（那边有开关可关），
+      // 城寨螺旋没单独验证过，保持稳定实现。
+      if (!await swipeStep('螺旋滑动', () => ctx.swipe(fromX, fromY, toX, toY, 500, true))) {
+        continue;
+      }
       await ctx.sleep(1);
 
       const matchResults = await Promise.all(
