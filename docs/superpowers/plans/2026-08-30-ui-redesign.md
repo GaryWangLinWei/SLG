@@ -1023,6 +1023,11 @@ export interface PanelProps {
   setFeatures: (next: HomeFeatures) => void;
   /** 被独占模式（自动喊话）压制时为 true，面板内控件应整体禁用 */
   disabled: boolean;
+  /**
+   * 面板内**子选项**的 PRO 判定，例如宝石面板里的 shareGem。
+   * 卡片级的 PRO 锁定由 FeatureCard 统一处理，不走这里。
+   */
+  isLocked: (featureId: string) => boolean;
 }
 
 export interface FeatureDef {
@@ -1595,10 +1600,12 @@ interface ParamModalProps {
   def: FeatureDef | null;
   features: HomeFeatures;
   setFeatures: (next: HomeFeatures) => void;
+  /** 透传给面板，供其内部子选项做 PRO 判定 */
+  isLocked: (featureId: string) => boolean;
   onClose: () => void;
 }
 
-export function ParamModal({ def, features, setFeatures, onClose }: ParamModalProps) {
+export function ParamModal({ def, features, setFeatures, isLocked, onClose }: ParamModalProps) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -1646,7 +1653,7 @@ export function ParamModal({ def, features, setFeatures, onClose }: ParamModalPr
         </div>
 
         <div className="overflow-y-auto px-5 py-4">
-          <Panel features={features} setFeatures={setFeatures} disabled={disabled} />
+          <Panel features={features} setFeatures={setFeatures} disabled={disabled} isLocked={isLocked} />
         </div>
 
         <div
@@ -2100,39 +2107,7 @@ cd /d/SLG && grep -n "{/\* 智能采集宝石 \*/}\|{/\* 城外资源采集 \*/}
 - 内部原有的「── 基础配置 ──」与「── 高级策略（可折叠）──」两段分区**原样保留**，折叠状态用面板内部的 `useState` 管理（原来在 `Home.tsx` 里是哪个 state 控制的，就在面板里重建一个同名 `useState`）。
 - 「分享宝石矿（小号用）」与「只采分享矿」是互斥的，勾一个自动取消另一个 —— 这段互斥逻辑必须原样保留。
 - 「组合采集」区块里若引用了 `isComboGemActive`，从 `../../utils/comboGemMode` import。
-- 面板里如果有 PRO 角标或 `isFeatureLocked('shareGem')` 判定，**保留** —— `shareGem` 是面板内的子选项，它的 PRO 限制不在卡片层。为此给 `PanelProps` 加一个可选字段：
-
-在 `featureRegistry.ts` 的 `PanelProps` 中追加：
-
-```ts
-export interface PanelProps {
-  features: HomeFeatures;
-  setFeatures: (next: HomeFeatures) => void;
-  disabled: boolean;
-  /** 面板内子选项的 PRO 判定（如宝石面板里的 shareGem）。卡片级 PRO 锁定不走这里。 */
-  isLocked: (featureId: string) => boolean;
-}
-```
-
-同步更新 `ParamModal.tsx`，把 `isLocked` 透传下去：
-
-```tsx
-interface ParamModalProps {
-  def: FeatureDef | null;
-  features: HomeFeatures;
-  setFeatures: (next: HomeFeatures) => void;
-  isLocked: (featureId: string) => boolean;
-  onClose: () => void;
-}
-```
-
-并在渲染处改为：
-
-```tsx
-<Panel features={features} setFeatures={setFeatures} disabled={disabled} isLocked={isLocked} />
-```
-
-`FeatureCard` 与 `CompactToggleRow` 的 `onOpenPanel` 不变。
+- 面板里如果有 PRO 角标或 `isFeatureLocked('shareGem')` 判定，**保留** —— `shareGem` 是面板内的子选项，它的 PRO 限制不在卡片层。用 `PanelProps` 已有的 `isLocked` 字段来做这个判定（Task 6 已经把它加进接口、Task 8 的 `ParamModal` 已经在透传），不需要再改接口。
 
 - [ ] **Step 3: 创建 GatherResourcesPanel**
 
