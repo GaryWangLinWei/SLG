@@ -6,6 +6,13 @@ import type { HomeFeatures } from '../../../plugins/rok/homeFeatures';
  * 规则：只放 2-3 项「今天怎么跑」最有区分度的字段（模式 / 队伍 / 节奏）。
  * 最大采集距离、搜索权重、滑动等待这类调一次就忘的参数不要放进摘要——
  * 摘要的职责是让用户扫一眼确认没配错，不是复述全部配置。
+ *
+ * 降级契约：这些字段来自磁盘配置，可能出现「键存在但值为 null」——对象展开只能补
+ * 缺失的键，救不了 null。而摘要函数在卡片渲染路径上同步调用，一个 TypeError 会让
+ * 整个首页白屏。所以本模块的契约是：坏数据降级成「未选」文案，绝不抛异常。
+ *
+ * 每个摘要函数都收一个完整的 HomeFeatures，即使用不到（无参数功能），
+ * 以便统一挂进功能注册表的 summarize 签名。
  */
 
 const GEM_MODE_LABEL: Record<HomeFeatures['gemGatherMode'], string> = {
@@ -61,9 +68,9 @@ export function summarizeJoinRally(f: HomeFeatures): string {
 }
 
 export function summarizeTrainTroops(f: HomeFeatures): string {
-  // 这些字段来自磁盘配置，可能是「键存在但值为 null」——对象展开补不了默认值，
-  // 而本函数在卡片渲染路径上同步调用，抛异常会让整个首页白屏。故一律降级。
+  // trainPromote 可能为 null，而下面要按建筑名索引它
   const promote = f.trainPromote ?? {};
+  // 顺序跟随 trainTasks 的键序，即 DEFAULT_HOME_FEATURES 的声明顺序
   const active = Object.entries(f.trainTasks ?? {})
     .filter(([, count]) => count > 0)
     .map(([name]) => name);
@@ -91,7 +98,8 @@ const MATERIAL_LABEL: Record<HomeFeatures['produceMaterialType'], string> = {
 };
 
 export function summarizeProduceMaterial(f: HomeFeatures): string {
-  return MATERIAL_LABEL[f.produceMaterialType];
+  // 整个返回值就是一次查表，没有外层文字包裹：漏掉兜底会把 "undefined" 显示到卡片上
+  return MATERIAL_LABEL[f.produceMaterialType] ?? '未选材料';
 }
 
 export function summarizeDonateTech(f: HomeFeatures): string {

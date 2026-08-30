@@ -274,4 +274,8 @@ describe('stale config 降级（不抛异常）', () => {
   it('worldChatMessages 为 null 时按未填处理', () => {
     expect(summarizeWorldChat(f(nullAs('worldChatMessages')))).toBe('未填消息 · 每 300 秒');
   });
+
+  it('produceMaterialType 为 null 时不渲染出 undefined', () => {
+    expect(summarizeProduceMaterial(f(nullAs('produceMaterialType')))).toBe('未选材料');
+  });
 });
