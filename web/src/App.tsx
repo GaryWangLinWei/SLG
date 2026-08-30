@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import { HashRouter as Router, Routes, Route, Link, useLocation, Navigate } from 'react-router-dom';
 import { HomePage } from './pages/Home';
 
-import { PluginsPage } from './pages/Plugins';
 import { TasksPage } from './pages/Tasks';
 import { ConfigPage } from './pages/Config';
 import ActivationPage from './pages/Activation';
@@ -185,6 +184,7 @@ function NavBar() {
         </Link>
         <Link to="/" className={linkClass('/')} style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>首页</Link>
         <Link to="/config" className={linkClass('/config')} style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>坐标配置</Link>
+        <Link to="/tasks" className={linkClass('/tasks')} style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>任务日志</Link>
 
         <button
           onClick={() => {
@@ -482,7 +482,6 @@ function AppContent() {
                     <Route path="/" element={<HomePage />} />
 
                     <Route path="/config" element={<ConfigPage />} />
-                    <Route path="/plugins" element={<PluginsPage />} />
                     <Route path="/tasks" element={<TasksPage />} />
                   </Routes>
                 </div>
