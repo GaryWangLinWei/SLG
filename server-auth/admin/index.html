@@ -52,6 +52,7 @@
       <div class="tabs">
         <button class="tab-btn active" data-tab="codes">激活码管理</button>
         <button class="tab-btn" data-tab="devices">设备列表</button>
+        <button class="tab-btn" data-tab="lookup">卡密查询</button>
       </div>
 
       <!-- Generate Codes -->
@@ -137,6 +138,18 @@
             </table>
           </div>
           <div class="pagination" id="devicesPagination"></div>
+        </div>
+      </div>
+
+      <div id="lookupTab" class="tab-content" style="display: none;">
+        <div class="card">
+          <h2>卡密查询</h2>
+          <div class="toolbar" style="display:flex;gap:8px;align-items:center;margin-bottom:12px;">
+            <input type="text" id="lookupInput" placeholder="输入完整卡密，如 045D13CF9B1D4E77" style="flex:1;max-width:400px;padding:6px 10px;background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:4px;">
+            <button id="lookupBtn" class="btn btn-primary btn-sm">查询</button>
+            <button id="lookupClearBtn" class="btn btn-secondary btn-sm">清空</button>
+          </div>
+          <div id="lookupResult"></div>
         </div>
       </div>
     </div>

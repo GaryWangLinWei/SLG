@@ -236,18 +236,11 @@ async function loadDevices(page = 1) {
 // 通过 code 字符串查 ID，弹窗修改 tier / 加天数
 async function editCode(code) {
   try {
-    // 找到对应的 id（从全量列表里拉，不分页查麻烦，直接走/api/admin/codes 多次拉到匹配为止）
-    let id = null;
-    let info = null;
-    let offset = 0;
-    while (true) {
-      const data = await apiRequest(`/api/admin/codes?limit=100&offset=${offset}`);
-      const found = data.codes.find(c => c.code === code);
-      if (found) { id = found.id; info = found; break; }
-      if (data.codes.length < 100) break;
-      offset += 100;
-    }
-    if (!id) { alert('未找到激活码'); return; }
+    // 直接走 lookup 接口拿 id（早期实现是每 100 条翻页拉全量列表直到匹配，卡密多了会很慢）
+    const detail = await fetchCodeDetail(code);
+    if (!detail) { alert('未找到激活码'); return; }
+    const id = detail.code.id;
+    const info = detail.code;
 
     const currentTier = info.tier || 'basic';
     const currentExpire = info.expires_at ? new Date(info.expires_at).toLocaleString('zh-CN') : '未激活';
@@ -473,5 +466,162 @@ if (deviceClearBtn) {
     deviceSearchInput.value = '';
     devicesSearch = '';
     loadDevices(1);
+  });
+}
+
+// ===== 卡密查询 =====
+
+const lookupInput = document.getElementById('lookupInput');
+const lookupBtn = document.getElementById('lookupBtn');
+const lookupClearBtn = document.getElementById('lookupClearBtn');
+const lookupResult = document.getElementById('lookupResult');
+
+function escapeHtml(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+}
+
+function formatRemaining(ms) {
+  if (!ms || ms <= 0) return '<span style="color:#f87171;">已过期 / 未激活</span>';
+  const days = ms / 86400000;
+  const color = days < 3 ? '#fbbf24' : '#4ade80';
+  return `<span style="color:${color};">剩余 ${days.toFixed(2)} 天</span>`;
+}
+
+/** 按卡密明文查详情，返回 detail 或 null（顺带给 editCode 复用，省掉翻页扫全量） */
+async function fetchCodeDetail(code) {
+  try {
+    return await apiRequest(`/api/admin/codes/lookup?code=${encodeURIComponent(code)}`);
+  } catch (e) {
+    return null;
+  }
+}
+
+function renderLookupDetail(d) {
+  const c = d.code;
+  const tierLabel = c.tier === 'pro' ? '🏆 Pro' : '基础';
+  const typeMap = { normal: '普通', trial: '试用', invite: '邀请' };
+
+  const bindingHtml = d.binding
+    ? `<table style="width:100%;">
+         <tbody>
+           <tr><th style="width:120px;">设备指纹</th><td><code>${escapeHtml(d.binding.device_fingerprint)}</code></td></tr>
+           <tr><th>绑定时间</th><td>${formatDate(d.binding.bound_at)}</td></tr>
+           <tr><th>最后心跳</th><td>${formatDate(d.binding.last_heartbeat_at)}</td></tr>
+         </tbody>
+       </table>`
+    : '<p style="color:#94a3b8;">当前无绑定设备</p>';
+
+  const logsHtml = d.unbindLogs.length
+    ? `<div class="table-container"><table>
+         <thead><tr><th>时间</th><th>来源</th><th>设备指纹</th><th>IP</th></tr></thead>
+         <tbody>${d.unbindLogs.map(l => `
+           <tr>
+             <td>${formatDate(l.created_at)}</td>
+             <td>${l.source === 'admin' ? '管理员' : '用户自助'}</td>
+             <td><code>${escapeHtml(String(l.device_fingerprint).slice(0, 16))}…</code></td>
+             <td>${escapeHtml(l.ip_address || '-')}</td>
+           </tr>`).join('')}</tbody>
+       </table></div>`
+    : '<p style="color:#94a3b8;">无解绑记录</p>';
+
+  lookupResult.innerHTML = `
+    <div class="card" style="margin-top:0;">
+      <h3>基本信息</h3>
+      <table style="width:100%;">
+        <tbody>
+          <tr><th style="width:120px;">激活码</th><td><code>${escapeHtml(c.code)}</code>（ID ${c.id}）</td></tr>
+          <tr><th>状态</th><td><span class="status status-${c.status}">${renderStatus(c.status)}</span></td></tr>
+          <tr><th>级别 / 类型</th><td><span class="tier-badge tier-${c.tier || 'basic'}">${tierLabel}</span> · ${typeMap[c.type] || c.type || '普通'}</td></tr>
+          <tr><th>时长</th><td>${c.duration_days} 天</td></tr>
+          <tr><th>创建时间</th><td>${formatDate(c.created_at)}</td></tr>
+          <tr><th>激活时间</th><td>${formatDate(c.used_at)}</td></tr>
+          <tr><th>到期时间</th><td>${formatDate(c.expires_at)} &nbsp; ${formatRemaining(d.remainingMs)}</td></tr>
+          <tr><th>最近解绑</th><td>${formatDate(c.last_unbound_at)}${c.last_unbound_at ? '' : '（从未解绑）'}</td></tr>
+        </tbody>
+      </table>
+
+      <h3 style="margin-top:20px;">绑定设备</h3>
+      ${bindingHtml}
+
+      <h3 style="margin-top:20px;">解绑历史</h3>
+      ${logsHtml}
+
+      <div class="toolbar" style="margin-top:20px;display:flex;gap:8px;">
+        <button id="lookupUnbindBtn" class="btn btn-primary btn-sm" ${d.binding ? '' : 'disabled'} data-id="${c.id}">解绑</button>
+        <button id="lookupEditBtn" class="btn btn-secondary btn-sm" data-code="${escapeHtml(c.code)}">改级别 / 天数</button>
+        <button id="lookupRevokeBtn" class="btn btn-danger btn-sm" ${c.status === 'revoked' ? 'disabled' : ''} data-id="${c.id}">吊销</button>
+      </div>
+    </div>
+  `;
+
+  const unbindBtn = document.getElementById('lookupUnbindBtn');
+  if (unbindBtn && d.binding) {
+    unbindBtn.addEventListener('click', async () => {
+      const fp = d.binding.device_fingerprint;
+      if (!confirm(
+        `确定解绑激活码 ${c.code}？\n\n` +
+        `当前设备：${fp.slice(0, 16)}…\n` +
+        `效果与用户自助解绑一致：剩余时长保留，可在新设备重新激活。\n` +
+        `该设备会被立即踢下线。`
+      )) return;
+      try {
+        const res = await apiRequest(`/api/admin/codes/${c.id}/unbind`, { method: 'POST' });
+        alert(res.message);
+        doLookup();
+      } catch (err) {
+        alert('解绑失败: ' + err.message);
+      }
+    });
+  }
+
+  document.getElementById('lookupEditBtn').addEventListener('click', async () => {
+    await editCode(c.code);
+    doLookup();
+  });
+
+  const revokeBtn = document.getElementById('lookupRevokeBtn');
+  if (revokeBtn && c.status !== 'revoked') {
+    revokeBtn.addEventListener('click', async () => {
+      if (!confirm(`确定吊销激活码 ${c.code}？吊销后无法再激活。`)) return;
+      try {
+        const res = await apiRequest(`/api/admin/codes/${c.id}/revoke`, { method: 'POST' });
+        alert(res.message);
+        doLookup();
+        loadStats();
+      } catch (err) {
+        alert('吊销失败: ' + err.message);
+      }
+    });
+  }
+}
+
+async function doLookup() {
+  const code = lookupInput.value.trim();
+  if (!code) {
+    lookupResult.innerHTML = '<p style="color:#94a3b8;">请输入卡密</p>';
+    return;
+  }
+
+  lookupResult.innerHTML = '<p style="color:#94a3b8;">查询中…</p>';
+  const detail = await fetchCodeDetail(code);
+  if (!detail) {
+    lookupResult.innerHTML = `<p style="color:#f87171;">未找到卡密 <code>${escapeHtml(code)}</code></p>`;
+    return;
+  }
+  renderLookupDetail(detail);
+}
+
+if (lookupBtn) lookupBtn.addEventListener('click', doLookup);
+if (lookupInput) {
+  lookupInput.addEventListener('keypress', (e) => {
+    if (e.key === 'Enter') doLookup();
+  });
+}
+if (lookupClearBtn) {
+  lookupClearBtn.addEventListener('click', () => {
+    lookupInput.value = '';
+    lookupResult.innerHTML = '';
   });
 }

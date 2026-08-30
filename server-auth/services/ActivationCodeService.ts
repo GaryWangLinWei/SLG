@@ -378,22 +378,7 @@ export function unbindCode(token: string, deviceFingerprint: string, ip?: string
 
   let deleted = false;
   try {
-    db.transaction(() => {
-      // 同一 better-sqlite3 进程内检查与删除同步执行；WHERE 同时带 code_id 与指纹，
-      // 跨进程竞争下若绑定已被删则 changes=0，按幂等成功处理，不重复写时间/审计。
-      const del = db.prepare('DELETE FROM device_bindings WHERE activation_code_id = ? AND device_fingerprint = ?')
-        .run(codeId, deviceFingerprint);
-      if (del.changes === 0) return;
-      deleted = true;
-      db.prepare('UPDATE activation_codes SET last_unbound_at = ? WHERE id = ?').run(now, codeId);
-      for (const table of ['remote_devices', 'remote_sessions', 'remote_logs', 'remote_codes']) {
-        db.prepare(`DELETE FROM ${table} WHERE device_id = ?`).run(deviceFingerprint);
-      }
-      db.prepare(`
-        INSERT INTO unbind_logs (activation_code_id, device_fingerprint, source, ip_address, created_at)
-        VALUES (?, ?, 'user', ?, ?)
-      `).run(codeId, deviceFingerprint, ip || null, now);
-    })();
+    deleted = performUnbind(codeId, deviceFingerprint, 'user', ip);
   } catch (e) {
     console.error('[unbind] transaction failed:', e);
     return { success: false, code: 'UNBIND_FAILED', error: '解绑失败，请稍后重试', httpStatus: 409 };
@@ -403,6 +388,118 @@ export function unbindCode(token: string, deviceFingerprint: string, ip?: string
     return { success: true, alreadyUnbound: true, lastUnboundAt: codeRow.last_unbound_at, activationCode: codeRow.code };
   }
   return { success: true, lastUnboundAt: now, activationCode: codeRow.code };
+}
+
+/**
+ * 解绑的公共副作用核心，用户自助解绑与管理员解绑共用，保证两条路径效果一致。
+ * 调用方负责各自的前置校验（token/指纹/冷却/试用码等）与解绑后的 WS kick。
+ * 返回 false 表示绑定已不存在（幂等场景），此时不写时间戳也不写审计。
+ */
+function performUnbind(
+  codeId: number,
+  deviceFingerprint: string,
+  source: 'user' | 'admin',
+  ip?: string
+): boolean {
+  const db = getDb();
+  const now = Date.now();
+  let deleted = false;
+
+  db.transaction(() => {
+    // 同一 better-sqlite3 进程内检查与删除同步执行；WHERE 同时带 code_id 与指纹，
+    // 跨进程竞争下若绑定已被删则 changes=0，按幂等成功处理，不重复写时间/审计。
+    const del = db.prepare('DELETE FROM device_bindings WHERE activation_code_id = ? AND device_fingerprint = ?')
+      .run(codeId, deviceFingerprint);
+    if (del.changes === 0) return;
+    deleted = true;
+    db.prepare('UPDATE activation_codes SET last_unbound_at = ? WHERE id = ?').run(now, codeId);
+    for (const table of ['remote_devices', 'remote_sessions', 'remote_logs', 'remote_codes']) {
+      db.prepare(`DELETE FROM ${table} WHERE device_id = ?`).run(deviceFingerprint);
+    }
+    db.prepare(`
+      INSERT INTO unbind_logs (activation_code_id, device_fingerprint, source, ip_address, created_at)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(codeId, deviceFingerprint, source, ip || null, now);
+  })();
+
+  return deleted;
+}
+
+export interface AdminUnbindResult {
+  success: boolean;
+  alreadyUnbound?: boolean;
+  /** 被解绑的设备指纹，供路由层 kick WebSocket */
+  fingerprint?: string;
+  lastUnboundAt?: number;
+  code?: string;
+  error?: string;
+  httpStatus?: number;
+}
+
+/**
+ * 管理员按激活码 id 解绑，数据副作用与用户自助解绑完全一致（共用 performUnbind）。
+ * 有意跳过的用户侧限制：30 天解绑冷却、试用码不可解绑 —— 管理员是人工兜底通道。
+ */
+export function adminUnbindCode(id: number, ip?: string): AdminUnbindResult {
+  const db = getDb();
+  const codeRow = db.prepare('SELECT * FROM activation_codes WHERE id = ?').get(id) as ActivationCode | undefined;
+  if (!codeRow) {
+    return { success: false, code: 'CODE_NOT_FOUND', error: '激活码不存在', httpStatus: 404 };
+  }
+
+  const binding = db.prepare('SELECT device_fingerprint FROM device_bindings WHERE activation_code_id = ? LIMIT 1')
+    .get(id) as { device_fingerprint: string } | undefined;
+  if (!binding) {
+    return { success: true, alreadyUnbound: true, lastUnboundAt: codeRow.last_unbound_at };
+  }
+
+  let deleted = false;
+  try {
+    deleted = performUnbind(id, binding.device_fingerprint, 'admin', ip);
+  } catch (e) {
+    console.error('[adminUnbind] transaction failed:', e);
+    return { success: false, code: 'UNBIND_FAILED', error: '解绑失败，请稍后重试', httpStatus: 409 };
+  }
+
+  if (!deleted) {
+    return { success: true, alreadyUnbound: true, fingerprint: binding.device_fingerprint, lastUnboundAt: codeRow.last_unbound_at };
+  }
+  return { success: true, fingerprint: binding.device_fingerprint, lastUnboundAt: Date.now() };
+}
+
+export interface CodeDetail {
+  code: ActivationCode;
+  binding: { device_fingerprint: string; bound_at?: number; last_heartbeat_at?: number } | null;
+  unbindLogs: { id: number; device_fingerprint: string; source: string; ip_address?: string; created_at: number }[];
+  /** 距到期的剩余毫秒；未激活或已过期均为 0 */
+  remainingMs: number;
+}
+
+/** 按激活码明文查完整详情（含当前绑定与解绑历史）。查不到返回 null。 */
+export function lookupCodeDetail(code: string): CodeDetail | null {
+  const db = getDb();
+  const normalized = (code || '').trim();
+  if (!normalized) return null;
+
+  // 卡密统一按大写存储，查询容忍大小写与首尾空格
+  const codeRow = db.prepare('SELECT * FROM activation_codes WHERE code = ? COLLATE NOCASE')
+    .get(normalized) as ActivationCode | undefined;
+  if (!codeRow) return null;
+
+  const binding = db.prepare(
+    'SELECT device_fingerprint, bound_at, last_heartbeat_at FROM device_bindings WHERE activation_code_id = ? LIMIT 1'
+  ).get(codeRow.id) as CodeDetail['binding'];
+
+  const unbindLogs = db.prepare(
+    'SELECT id, device_fingerprint, source, ip_address, created_at FROM unbind_logs WHERE activation_code_id = ? ORDER BY created_at DESC'
+  ).all(codeRow.id) as CodeDetail['unbindLogs'];
+
+  return {
+    code: codeRow,
+    binding: binding || null,
+    unbindLogs,
+    remainingMs: codeRow.expires_at ? Math.max(0, codeRow.expires_at - Date.now()) : 0,
+  };
 }
 
 export function markCodeRebindable(id: number): { success: boolean; code?: string; error?: string } {
