@@ -490,6 +490,19 @@ async function treatWounded(ctx: PluginContext): Promise<void> {
   await ctx.sleep(1.5);
 }
 
+/**
+ * 体力不足收尾：召回滞留在野外的驻扎部队并治疗伤兵。
+ * 走到这里时 closePopupAndCity 已经把画面切回城内，右侧队伍槽列在城内同样可见，
+ * 因此直接在城内召回，不再切回世界视图。首次攻击就体力不足时没有驻扎队伍，
+ * recallTopGarrison 会记日志跳过，可安全无条件调用。
+ */
+async function finishAfterStaminaInsufficient(ctx: PluginContext): Promise<void> {
+  ctx.log(`  --- 体力不足收尾：召回部队 ---`);
+  await recallTopGarrison(ctx);
+  ctx.log(`  --- 治疗伤兵 ---`);
+  await treatWounded(ctx);
+}
+
 export async function attackBarbarian(
   ctx: PluginContext,
   config: RokConfig,
@@ -548,14 +561,20 @@ export async function attackBarbarian(
 
       const mr = await selectTeamAndMarch(ctx, team, teamPage, usePotion, '[首次]');
       if (mr === 'team_unavailable') { await closeAndCity(ctx); return { result: 'team_unavailable' }; }
-      if (mr === 'stamina_insufficient') { return { result: 'stamina_insufficient' }; }
+      if (mr === 'stamina_insufficient') {
+        await finishAfterStaminaInsufficient(ctx);
+        return { result: 'stamina_insufficient' };
+      }
     } else {
       const r = await searchWithinRange(ctx, startLevel, allowedLevels, true, fortressEnabled);
       if (!r) { await backFromSearchPanel(ctx); return { result: 'not_found' }; }
 
       const gr = await marchFromGarrison(ctx, usePotion);
       if (gr === 'no_march_button') { await closeAndCity(ctx); return { result: 'no_march_button' }; }
-      if (gr === 'stamina_insufficient') { return { result: 'stamina_insufficient' }; }
+      if (gr === 'stamina_insufficient') {
+        await finishAfterStaminaInsufficient(ctx);
+        return { result: 'stamina_insufficient' };
+      }
     }
 
     // 每次攻击后都等待驻扎；末次等待是为了确认部队驻扎后召回
