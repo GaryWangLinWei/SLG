@@ -6,6 +6,7 @@ import { useLicense } from '../contexts/LicenseContext';
 import { DEFAULT_HOME_FEATURES, DEFAULT_COLLECT_RESOURCES_INTERVAL_MINUTES, MIN_COLLECT_RESOURCES_INTERVAL_MINUTES, DEFAULT_AUTO_RECONNECT_INTERVAL_MINUTES, TeamPageChoice, getCollectResourcesIntervalSeconds } from '../../../plugins/rok/homeFeatures';
 import { remoteApi } from '../api/remote';
 import { isComboGemActive } from '../utils/comboGemMode';
+import { TEAM_PAGE_OPTIONS, isTeamPageChoice } from '../home/teamPage';
 
 // Electron 打包后 HTML 走 file://，相对路径 /api 会失败；必须显式指向本地后端
 const IS_ELECTRON = typeof window !== 'undefined' && 'electronAPI' in window;
@@ -140,12 +141,6 @@ function appendLogLines(lines: string[]) {
 }
 
 const LOOP_STATE_KEY = 'loop-state';
-const TEAM_PAGE_OPTIONS: Array<{ value: TeamPageChoice; label: string }> = [
-  { value: 'gather', label: '蓝' },
-  { value: 'attack', label: '红' },
-  { value: 'other', label: '黄' },
-];
-const isTeamPageChoice = (value: unknown): value is TeamPageChoice => value === 'gather' || value === 'attack' || value === 'other';
 const randomBiasedOffset = (min: number, max: number) => {
   const negativeSize = Math.abs(Math.min(0, min));
   const positiveSize = Math.max(0, max);
