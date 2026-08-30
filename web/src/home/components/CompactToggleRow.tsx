@@ -1,0 +1,83 @@
+import { Settings2 } from 'lucide-react';
+import type { HomeFeatures } from '../../../../plugins/rok/homeFeatures';
+import { applyToggle, isFeatureOn, type FeatureDef } from '../featureRegistry';
+import { Toggle } from './Toggle';
+
+/**
+ * 辅助开关的紧凑胶囊。
+ * 这些功能是「设一次就忘」的辅助项，给它们和智能采集宝石同等的视觉面积
+ * 会误导注意力，所以不做卡片。
+ */
+interface CompactToggleRowProps {
+  defs: FeatureDef[];
+  features: HomeFeatures;
+  setFeatures: (next: HomeFeatures) => void;
+  isLocked: (featureId: string) => boolean;
+  onOpenPanel: (def: FeatureDef) => void;
+}
+
+export function CompactToggleRow({
+  defs,
+  features,
+  setFeatures,
+  isLocked,
+  onOpenPanel,
+}: CompactToggleRowProps) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {defs.map(def => {
+        const on = isFeatureOn(def, features);
+        const locked = isLocked(def.id);
+        const disabled = locked || Boolean(def.disabledWhen?.(features));
+        const summary = def.summarize(features);
+
+        return (
+          <div
+            key={def.id}
+            title={def.tooltip ? `${def.tooltip}\n${summary}` : summary}
+            className="flex items-center gap-2 rounded-[var(--radius-full)] border px-3 py-1.5"
+            style={{
+              background: 'var(--bg-surface)',
+              borderColor: on ? 'var(--border-strong)' : 'var(--border-default)',
+            }}
+          >
+            <span
+              className="text-xs font-medium"
+              style={{ color: on ? 'var(--text-primary)' : 'var(--text-muted)' }}
+            >
+              {def.title}
+            </span>
+            {/*
+              断线重连（enabledKey 为 null）刻意不渲染开关，只给齿轮 ——
+              它的开关状态由弹窗里的间隔值表达（填 0 即不重连）。
+              注意：注册表里它有 setEnabled（写默认间隔 / 归零），那是防御性的，
+              避免 applyToggle 静默无操作；但 UI 上不要给它加开关，否则关掉再开会把
+              用户填的间隔重置成默认值，看起来像吞掉了输入。
+            */}
+            {def.enabledKey !== null && (
+              <Toggle
+                on={on}
+                disabled={disabled}
+                label={def.title}
+                onChange={next => setFeatures(applyToggle(def, features, next))}
+              />
+            )}
+            {def.Panel && (
+              <button
+                type="button"
+                title="参数设置"
+                aria-label={`${def.title} 参数设置`}
+                disabled={locked}
+                onClick={() => onOpenPanel(def)}
+                className="transition-colors disabled:cursor-not-allowed"
+                style={{ color: locked ? 'var(--text-disabled)' : 'var(--text-muted)' }}
+              >
+                <Settings2 className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
