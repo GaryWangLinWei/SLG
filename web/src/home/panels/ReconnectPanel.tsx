@@ -13,7 +13,7 @@ import type { PanelProps } from '../types';
 export function ReconnectPanel({ features, setFeatures, disabled }: PanelProps) {
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-2 text-xs text-slate-500">
+      <div className="flex items-center gap-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
         <span className="whitespace-nowrap">断线</span>
         <input
           type="number"
@@ -26,10 +26,10 @@ export function ReconnectPanel({ features, setFeatures, disabled }: PanelProps) 
             ...features,
             autoReconnectIntervalMinutes: Math.max(0, Number(e.target.value) || 0),
           })}
-          className="w-16 px-2 py-1 bg-white border border-slate-200 rounded text-xs"
+          className="w-16 px-2 py-1 border rounded-[var(--radius-sm)] text-xs" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}
         />
         <span className="whitespace-nowrap">分钟后重连</span>
-        <span className="text-xs text-slate-400 whitespace-nowrap">（0表示不重连）</span>
+        <span className="text-xs whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>（0表示不重连）</span>
       </div>
     </div>
   );

@@ -4,7 +4,7 @@ import type { PanelProps } from '../types';
 export function UpgradeBuildingsPanel({ features, setFeatures, disabled, options, syncLoopCompleted }: PanelProps) {
   return (
     <div className="flex flex-col gap-3">
-      <span className="text-xs text-slate-500">升级建筑队列</span>
+      <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>升级建筑队列</span>
       <div className="flex items-center gap-2 flex-wrap">
         {features.selectedBuildings.map((val: string, i: number) => (
           <select key={i} value={val} disabled={disabled}
@@ -14,7 +14,12 @@ export function UpgradeBuildingsPanel({ features, setFeatures, disabled, options
               const nextCompleted = [...features.completedBuildings]; nextCompleted[i] = false;
               setFeatures({ ...features, selectedBuildings: next, completedBuildings: nextCompleted });
             }}
-            className={`px-2 py-1 bg-white rounded text-sm border w-20 ${features.completedBuildings[i] ? 'text-emerald-600 border-emerald-500' : 'border-slate-200'}`}>
+            className="px-2 py-1 rounded-[var(--radius-sm)] text-sm border w-20"
+            style={{
+              background: 'var(--bg-surface)',
+              color: features.completedBuildings[i] ? 'var(--accent)' : 'var(--text-primary)',
+              borderColor: features.completedBuildings[i] ? 'var(--accent)' : 'var(--border-default)',
+            }}>
             <option value="">-</option>
             {options.buildingOptions.map(name => (
               <option key={name} value={name}>{name}</option>
@@ -31,7 +36,7 @@ export function UpgradeBuildingsPanel({ features, setFeatures, disabled, options
               // 已经取自闭包的 features，所以 prev 与该闭包值必然是同一快照。
               setFeatures({ ...features, selectedBuildings: selected, completedBuildings: completed });
             }}
-            className="px-2 py-1 text-xs bg-red-50 hover:bg-red-100 text-red-600 rounded-lg whitespace-nowrap"
+            className="px-2 py-1 text-xs rounded-[var(--radius)] whitespace-nowrap transition-colors" style={{ background: 'var(--bg-subtle)', color: 'var(--danger)' }}
           >
             清除已完成
           </button>

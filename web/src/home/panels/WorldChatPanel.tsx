@@ -17,7 +17,7 @@ export function WorldChatPanel({ features, setFeatures }: PanelProps) {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1.5">
-        <span className="text-xs text-slate-400">消息内容（轮换发送，空消息自动跳过）</span>
+        <span className="text-xs" style={{ color: 'var(--text-muted)' }}>消息内容（轮换发送，空消息自动跳过）</span>
         {MESSAGE_SLOTS.map(i => (
           <input
             key={i}
@@ -31,12 +31,13 @@ export function WorldChatPanel({ features, setFeatures }: PanelProps) {
             placeholder={`消息 ${i + 1}`}
             aria-label={`消息 ${i + 1}`}
             disabled={features.autoWorldChat}
-            className="px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-700 focus:outline-none focus:border-purple-500 disabled:opacity-50"
+            className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs focus:outline-none disabled:opacity-50"
+            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}
           />
         ))}
       </div>
       <div className="flex items-center gap-2">
-        <span className="text-xs text-slate-400 whitespace-nowrap">间隔（秒）</span>
+        <span className="text-xs whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>间隔（秒）</span>
         <input
           type="number"
           value={features.worldChatInterval}
@@ -44,7 +45,8 @@ export function WorldChatPanel({ features, setFeatures }: PanelProps) {
           disabled={features.autoWorldChat}
           min={15}
           aria-label="喊话间隔（秒）"
-          className="w-20 px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-700 focus:outline-none focus:border-purple-500 disabled:opacity-50"
+          className="w-20 px-2 py-1 border rounded-[var(--radius-sm)] text-xs focus:outline-none disabled:opacity-50"
+          style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}
         />
       </div>
     </div>

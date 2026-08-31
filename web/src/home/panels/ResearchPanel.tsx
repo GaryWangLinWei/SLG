@@ -5,7 +5,7 @@ import type { PanelProps } from '../types';
 export function ResearchPanel({ features, setFeatures, options, syncLoopCompleted }: PanelProps) {
   return (
     <div className="flex flex-col gap-3">
-      <span className="text-xs text-slate-500">研究科技队列</span>
+      <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>研究科技队列</span>
       <div className="flex items-center gap-2 flex-wrap">
         {features.selectedTechs.map((val: string, i: number) => (
           <TechSelect key={i} value={val}
@@ -29,7 +29,7 @@ export function ResearchPanel({ features, setFeatures, options, syncLoopComplete
               // 已经取自闭包的 features，所以 prev 与该闭包值必然是同一快照。
               setFeatures({ ...features, selectedTechs: selected, completedTechs: completed });
             }}
-            className="px-2 py-1 text-xs bg-red-50 hover:bg-red-100 text-red-600 rounded-lg whitespace-nowrap"
+            className="px-2 py-1 text-xs rounded-[var(--radius)] whitespace-nowrap transition-colors" style={{ background: 'var(--bg-subtle)', color: 'var(--danger)' }}
           >
             清除已完成
           </button>

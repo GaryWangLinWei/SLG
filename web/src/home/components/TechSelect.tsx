@@ -32,21 +32,30 @@ export function TechSelect({ value, onChange, excludeValues, economicTechs, mili
     <div ref={ref} className="relative">
       <button
         onClick={() => { setOpen(!open); setActiveTab(null); }}
-        className={`px-2 py-1 bg-gray-50 rounded text-sm border w-24 text-left truncate flex items-center justify-between ${completed ? 'text-green-600 border-green-500' : 'border-gray-300'}`}
+        className="px-2 py-1 rounded-[var(--radius-sm)] text-sm border w-24 text-left truncate flex items-center justify-between"
+        style={{
+          background: 'var(--bg-subtle)',
+          color: completed ? 'var(--accent)' : 'var(--text-primary)',
+          borderColor: completed ? 'var(--accent)' : 'var(--border-strong)',
+        }}
       >
         <span className="truncate flex items-center gap-1">
           {completed && value && <Check className="h-3.5 w-3.5 flex-shrink-0" />}
-          <span className="truncate">{value || <span className="text-gray-400">-</span>}</span>
+          <span className="truncate">{value || <span style={{ color: 'var(--text-muted)' }}>-</span>}</span>
         </span>
         {value && (
-          <span className="ml-1 text-gray-400 hover:text-gray-700 flex-shrink-0" onClick={(e) => { e.stopPropagation(); onChange(''); }}>×</span>
+          <span className="ml-1 flex-shrink-0" style={{ color: 'var(--text-muted)' }} onClick={(e) => { e.stopPropagation(); onChange(''); }}>×</span>
         )}
       </button>
       {open && (
-        <div className="absolute z-20 mt-1 w-48 bg-white border border-gray-300 rounded shadow-lg max-h-80 overflow-y-auto">
+        <div
+          className="absolute z-20 mt-1 w-48 border rounded-[var(--radius)] shadow-lg max-h-80 overflow-y-auto"
+          style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)' }}
+        >
           <button
             onClick={() => setActiveTab(activeTab === 'economic' ? null : 'economic')}
-            className="w-full text-left px-3 py-1.5 text-xs font-bold text-gray-700 hover:bg-blue-50 border-b border-gray-200 sticky top-0 bg-white"
+            className="w-full text-left px-3 py-1.5 text-xs font-bold border-b sticky top-0"
+            style={{ color: 'var(--text-primary)', borderColor: 'var(--border-default)', background: 'var(--bg-surface)' }}
           >
             {activeTab === 'economic' ? '▼' : '▶'} 经济科技
           </button>
@@ -54,12 +63,14 @@ export function TechSelect({ value, onChange, excludeValues, economicTechs, mili
             <button
               key={name}
               onClick={() => { onChange(name); setOpen(false); setActiveTab(null); }}
-              className={`w-full text-left px-5 py-1 text-sm hover:bg-blue-50 ${name === value ? 'text-blue-600' : ''}`}
+              className="w-full text-left px-5 py-1 text-sm"
+              style={{ color: name === value ? 'var(--text-primary)' : 'var(--text-secondary)', fontWeight: name === value ? 600 : 400 }}
             >{name}</button>
           ))}
           <button
             onClick={() => setActiveTab(activeTab === 'military' ? null : 'military')}
-            className="w-full text-left px-3 py-1.5 text-xs font-bold text-gray-700 hover:bg-blue-50 border-b border-gray-200 sticky top-0 bg-white"
+            className="w-full text-left px-3 py-1.5 text-xs font-bold border-b sticky top-0"
+            style={{ color: 'var(--text-primary)', borderColor: 'var(--border-default)', background: 'var(--bg-surface)' }}
           >
             {activeTab === 'military' ? '▼' : '▶'} 军事科技
           </button>
@@ -67,7 +78,8 @@ export function TechSelect({ value, onChange, excludeValues, economicTechs, mili
             <button
               key={name}
               onClick={() => { onChange(name); setOpen(false); setActiveTab(null); }}
-              className={`w-full text-left px-5 py-1 text-sm hover:bg-blue-50 ${name === value ? 'text-blue-600' : ''}`}
+              className="w-full text-left px-5 py-1 text-sm"
+              style={{ color: name === value ? 'var(--text-primary)' : 'var(--text-secondary)', fontWeight: name === value ? 600 : 400 }}
             >{name}</button>
           ))}
         </div>

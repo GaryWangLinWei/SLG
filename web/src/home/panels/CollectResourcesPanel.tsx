@@ -5,7 +5,7 @@ export function CollectResourcesPanel({ features, setFeatures, disabled }: Panel
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
-        <span className="text-xs text-slate-500 whitespace-nowrap">收集间隔</span>
+        <span className="text-xs whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>收集间隔</span>
         <div className="flex items-center gap-2">
           <input
             type="number"
@@ -17,9 +17,9 @@ export function CollectResourcesPanel({ features, setFeatures, disabled }: Panel
               ...features,
               collectResourcesIntervalMinutes: Math.max(MIN_COLLECT_RESOURCES_INTERVAL_MINUTES, Number(e.target.value) || MIN_COLLECT_RESOURCES_INTERVAL_MINUTES),
             })}
-            className="w-16 px-2 py-1 bg-white border border-slate-200 rounded text-xs"
+            className="w-16 px-2 py-1 border rounded-[var(--radius-sm)] text-xs" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}
           />
-          <span className="text-xs text-slate-400">分钟</span>
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>分钟</span>
         </div>
       </div>
     </div>
