@@ -3495,3 +3495,35 @@ grep -o 'hover\:bg-\[var(--bg-hover)\]:hover{[^}]*}' web/dist/assets/*.css
 ```
 
 注意 Tailwind 用反斜杠转义选择器里的 `:[]()`，而 shell 会吃掉反斜杠——**用临时脚本文件而不是内联 `node -e`**，否则会得到假的 MISSING（我和实施 agent 各自都在这上面浪费了三次尝试）。
+
+---
+
+## 附：最终评审列出的后续项（按优先级）
+
+阶段 7 的代码质量评审（Part A 视觉扫除 + Part B 跨 14 文件一致性审查）结论是 **APPROVED、无阻塞项**：零处三元反转、三条例外完好、语义映射正确、两处布局归一化属于扫除本身的职责范围。以下是它列出的后续项。
+
+**前三项在交付前处理**（已作为独立提交完成，见分支历史）：
+
+1. **`ResearchPanel` 完全没接 `disabled`** —— 全部 13 个面板里唯一的功能性不对称。喊话模式压制时，升级建筑的队列置灰而研究科技照样可编辑，两者一个齿轮之隔、形态相同、行为相反。`TechSelect` 本身没有 `disabled` prop，所以要新增而非仅透传。
+2. **`JoinRallyPanel:50-66` 的两个勾选框没有 `<input>`** —— `<label onClick>` + 自绘方框，键盘到不了、辅助技术读不到选中态。从旧 JSX 忠实照抄而来（既有问题非本次引入），但已是 15 个勾选框站点里唯一的异类。
+3. **四个控件焦点不可见** —— 彩色 `focus:border-emerald-500` 被正确当装饰删除，但没有替代物，只剩 `focus:outline-none`。
+
+**推迟的后续项**（不影响正确性，各自独立开任务）：
+
+4. **统一「自己功能关闭时是否置灰」的策略。** 现在有三种做法并存：包裹层自守（`BarbarianPanel:18`、`DonateAlliancePanel:12`、`JoinRallyPanel:10`）、逐控件守（`ProduceMaterialPanel:20`、`GemGatherPanel` 14 处）、完全不守（`RallyFort`、`GatherResources`、`TrainTroops`、`Research`、`UpgradeBuildings`、`CollectResources`、`Reconnect`）。用户会注意到有些面板在功能关闭时自己变灰、有些不变。
+
+   评审建议**提到 `ParamModal`**——它在第 86 行已经算了 `disabled`，把 `!isOn` 折进去一次即可覆盖全部 13 个面板，同时删掉所有 per-panel 守卫（也顺带消掉下面第 9 项的死条件）。这是跨 13 面板的行为变更，所以单独做。
+
+5. **`ProduceMaterialPanel:3` 本地重新声明了联合类型** `type MaterialType = 'leather' | 'iron' | 'ebony' | 'bone'`，而 `BarbarianPanel:5` / `RallyFortPanel:6` 正确地用 `HomeFeatures['...']` 派生。本地副本会在有人新增材料的那天静默分叉，而第 20 行的 `as MaterialType` 会把它藏住。改成 `HomeFeatures['produceMaterialType']`。
+
+6. **`const TEAM_NUMBERS = [1,2,3,4,5]` 在三个文件里逐字重复**（`Barbarian:7`、`JoinRally:5`、`RallyFort:8`）。`TEAM_PAGE_OPTIONS` 已经抽到 `../teamPage` 了，这个同类常量没抽。挪到它旁边。（宝石的 `[1..7]` 是不同范围，可一并导出或保留内联。）
+
+7. **禁用态滑块的填充色对比度不足。** `.is-disabled > .fill` 现在是 `--border-strong` `#d4d4d8`，坐在 `--border-default` `#e4e4e7` 的轨道上，约 1.06:1——能看出滑块被禁用，但**读不出它停在哪个值**。改成 `--text-muted` `#a1a1aa` 既明确是灰色又可读。
+
+8. **`syncLoopCompleted` 的判别式拆成两个回调。** 现在是 `(kind: 'buildings' | 'techs', completed) => void`，两个调用点都静态已知自己是哪个，判别式没有收益，而在 techs 面板里写 `syncLoopCompleted('buildings', ...)` **类型检查照样通过**、静默写错进度记录。评审也提出更好的形状：第三个「有完成度」的功能出现时，应改为每个面板只拿到自己那一个的回调。
+
+9. **给 `PanelFeatures` 的两个额外字段加归属说明。** `types.ts:16-19` 已经解释了持久化剥离，但没说**谁可以写**。未来面板写 `completedBuildings` 不会崩、也不会报错，只是重载后消失——这种「设置不生效」的 bug 比崩溃更难查。加一句：这两个字段是调度层拥有的会话状态，除升级建筑/研究科技外的面板不得写入。
+
+10. **勾选框几何归一化。** 15 个站点有三种圆角两种尺寸：`w-4 h-4 rounded`（4px）×11、`w-[18px] h-[18px] rounded-[var(--radius-sm)]`（6px）×3、`w-[16px] h-[16px] rounded-[4px]` ×1。那条例外只豁免**颜色**不豁免几何，所以「统一圆角」本该覆盖它们。归一到 `w-4 h-4 rounded-[var(--radius-sm)]`。
+
+**明确不需要动作的三项**（评审结论）：`PanelProps` 保持六个显式字段（阈值：8 个字段、或出现第二层转发时再收成对象）；`applyToggle` 的两处 `as T` 保留（断言是成立的，`FeatureDef` 泛型化在数组元素上反而更糟）；`clearCompleted.ts` 保持独立（若将来要挪，去处是已有的 `web/src/utils/`，不要在 `home/` 下另建一个共享模块——`normalizeIntervals` / `toSwitchMeta` 是更自然的下一批抽取对象，归宿是 `utils/accountSwitchPlan.ts`）。
