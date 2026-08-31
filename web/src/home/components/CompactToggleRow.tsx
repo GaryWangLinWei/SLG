@@ -1,5 +1,5 @@
 import { Settings2 } from 'lucide-react';
-import type { HomeFeatures } from '../../../../plugins/rok/homeFeatures';
+import type { PanelFeatures } from '../types';
 import { applyToggle, isFeatureOn, type FeatureDef } from '../featureRegistry';
 import { Toggle } from './Toggle';
 
@@ -10,8 +10,8 @@ import { Toggle } from './Toggle';
  */
 interface CompactToggleRowProps {
   defs: FeatureDef[];
-  features: HomeFeatures;
-  setFeatures: (next: HomeFeatures) => void;
+  features: PanelFeatures;
+  setFeatures: (next: PanelFeatures) => void;
   isLocked: (featureId: string) => boolean;
   onOpenPanel: (def: FeatureDef) => void;
 }

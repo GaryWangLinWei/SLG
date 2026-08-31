@@ -1,0 +1,42 @@
+import { clearCompleted } from '../clearCompleted';
+import type { PanelProps } from '../types';
+
+export function UpgradeBuildingsPanel({ features, setFeatures, disabled, options, syncLoopCompleted }: PanelProps) {
+  return (
+    <div className="flex flex-col gap-3">
+      <span className="text-xs text-slate-500">升级建筑队列</span>
+      <div className="flex items-center gap-2 flex-wrap">
+        {features.selectedBuildings.map((val: string, i: number) => (
+          <select key={i} value={val} disabled={disabled}
+            aria-label={`升级建筑 ${i + 1}`}
+            onChange={(e) => {
+              const next = [...features.selectedBuildings]; next[i] = e.target.value;
+              const nextCompleted = [...features.completedBuildings]; nextCompleted[i] = false;
+              setFeatures({ ...features, selectedBuildings: next, completedBuildings: nextCompleted });
+            }}
+            className={`px-2 py-1 bg-white rounded text-sm border w-20 ${features.completedBuildings[i] ? 'text-emerald-600 border-emerald-500' : 'border-slate-200'}`}>
+            <option value="">-</option>
+            {options.buildingOptions.map(name => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+          </select>
+        ))}
+        {features.completedBuildings.some(Boolean) && (
+          <button
+            onClick={(e) => {
+              e.preventDefault();
+              const { selected, completed } = clearCompleted(features.selectedBuildings, features.completedBuildings);
+              syncLoopCompleted('buildings', completed);
+              // 原代码用 setFeatures(prev => ...)；这里换成值形式。等价：clearCompleted 的入参
+              // 已经取自闭包的 features，所以 prev 与该闭包值必然是同一快照。
+              setFeatures({ ...features, selectedBuildings: selected, completedBuildings: completed });
+            }}
+            className="px-2 py-1 text-xs bg-red-50 hover:bg-red-100 text-red-600 rounded-lg whitespace-nowrap"
+          >
+            清除已完成
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

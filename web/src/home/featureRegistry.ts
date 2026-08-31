@@ -27,6 +27,8 @@ import { JoinRallyPanel } from './panels/JoinRallyPanel';
 import { BarbarianPanel } from './panels/BarbarianPanel';
 import { TrainTroopsPanel } from './panels/TrainTroopsPanel';
 import { ProduceMaterialPanel } from './panels/ProduceMaterialPanel';
+import { UpgradeBuildingsPanel } from './panels/UpgradeBuildingsPanel';
+import { ResearchPanel } from './panels/ResearchPanel';
 
 /** HomeFeatures 中所有布尔字段的键名，编译期约束 enabledKey 不会写错 */
 export type BooleanFeatureKey = {
@@ -177,6 +179,7 @@ export const FEATURES: FeatureDef[] = [
     title: '自动升级建筑',
     enabledKey: 'upgradeBuildings',
     summarize: summarizeUpgradeBuildings,
+    Panel: UpgradeBuildingsPanel,
     disabledWhen: suppressedByWorldChat,
   },
   {
@@ -185,6 +188,7 @@ export const FEATURES: FeatureDef[] = [
     title: '自动研究科技',
     enabledKey: 'autoResearch',
     summarize: summarizeResearch,
+    Panel: ResearchPanel,
     disabledWhen: suppressedByWorldChat,
   },
   {
@@ -334,11 +338,17 @@ export function featuresOfGroup(groupId: FeatureGroupId): FeatureDef[] {
   return FEATURES.filter(d => d.group === groupId);
 }
 
-/** 应用某个功能的开关。有 setEnabled 就用它，否则按 enabledKey 写单字段。 */
-export function applyToggle(def: FeatureDef, f: HomeFeatures, on: boolean): HomeFeatures {
-  if (def.setEnabled) return def.setEnabled(f, on);
+/**
+ * 应用某个功能的开关。有 setEnabled 就用它，否则按 enabledKey 写单字段。
+ *
+ * 泛型是为了保型：调用方传进来的可能是 PanelFeatures（比 HomeFeatures 多两个
+ * 会话内字段），返回值必须保持同一类型，否则赋回 setFeatures 会丢字段。
+ * 运行时靠对象展开，额外字段本来就会被保留，所以下面两处断言是安全的。
+ */
+export function applyToggle<T extends HomeFeatures>(def: FeatureDef, f: T, on: boolean): T {
+  if (def.setEnabled) return def.setEnabled(f, on) as T;
   if (def.enabledKey === null) return f;
-  return { ...f, [def.enabledKey]: on };
+  return { ...f, [def.enabledKey]: on } as T;
 }
 
 /** 读取某个功能当前是否开启。有 isOn 就用它，否则读 enabledKey。 */

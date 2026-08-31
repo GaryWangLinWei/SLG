@@ -1,5 +1,5 @@
 import { Settings2 } from 'lucide-react';
-import type { HomeFeatures } from '../../../../plugins/rok/homeFeatures';
+import type { PanelFeatures } from '../types';
 import { applyToggle, isFeatureOn, type FeatureDef } from '../featureRegistry';
 import { Toggle } from './Toggle';
 
@@ -10,8 +10,8 @@ import { Toggle } from './Toggle';
  */
 interface FeatureCardProps {
   def: FeatureDef;
-  features: HomeFeatures;
-  setFeatures: (next: HomeFeatures) => void;
+  features: PanelFeatures;
+  setFeatures: (next: PanelFeatures) => void;
   /** PRO 锁定 */
   locked: boolean;
   onOpenPanel: (def: FeatureDef) => void;

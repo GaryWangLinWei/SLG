@@ -1,0 +1,40 @@
+import { clearCompleted } from '../clearCompleted';
+import { TechSelect } from '../components/TechSelect';
+import type { PanelProps } from '../types';
+
+export function ResearchPanel({ features, setFeatures, options, syncLoopCompleted }: PanelProps) {
+  return (
+    <div className="flex flex-col gap-3">
+      <span className="text-xs text-slate-500">研究科技队列</span>
+      <div className="flex items-center gap-2 flex-wrap">
+        {features.selectedTechs.map((val: string, i: number) => (
+          <TechSelect key={i} value={val}
+            onChange={(v) => {
+              const next = [...features.selectedTechs]; next[i] = v;
+              const nextCompleted = [...features.completedTechs]; nextCompleted[i] = false;
+              setFeatures({ ...features, selectedTechs: next, completedTechs: nextCompleted });
+            }}
+            excludeValues={[]}
+            economicTechs={options.economicTechs}
+            militaryTechs={options.militaryTechs}
+            completed={features.completedTechs[i]}
+          />
+        ))}
+        {features.completedTechs.some(Boolean) && (
+          <button
+            onClick={() => {
+              const { selected, completed } = clearCompleted(features.selectedTechs, features.completedTechs);
+              syncLoopCompleted('techs', completed);
+              // 原代码用 setFeatures(prev => ...)；这里换成值形式。等价：clearCompleted 的入参
+              // 已经取自闭包的 features，所以 prev 与该闭包值必然是同一快照。
+              setFeatures({ ...features, selectedTechs: selected, completedTechs: completed });
+            }}
+            className="px-2 py-1 text-xs bg-red-50 hover:bg-red-100 text-red-600 rounded-lg whitespace-nowrap"
+          >
+            清除已完成
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

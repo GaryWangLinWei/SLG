@@ -1,5 +1,5 @@
 import { Gem, Swords, Hammer, Users, Settings2, Megaphone, type LucideIcon } from 'lucide-react';
-import type { HomeFeatures } from '../../../../plugins/rok/homeFeatures';
+import type { PanelFeatures } from '../types';
 import {
   FEATURE_GROUPS,
   featuresOfGroup,
@@ -21,8 +21,8 @@ const GROUP_ICONS: Record<GroupIconName, LucideIcon> = {
 };
 
 interface FeatureGridProps {
-  features: HomeFeatures;
-  setFeatures: (next: HomeFeatures) => void;
+  features: PanelFeatures;
+  setFeatures: (next: PanelFeatures) => void;
   isLocked: (featureId: string) => boolean;
   onOpenPanel: (def: FeatureDef) => void;
 }
@@ -55,8 +55,8 @@ function CardGrid({
 }: {
   defs: FeatureDef[];
   cols: string;
-  features: HomeFeatures;
-  setFeatures: (next: HomeFeatures) => void;
+  features: PanelFeatures;
+  setFeatures: (next: PanelFeatures) => void;
   isLocked: (featureId: string) => boolean;
   onOpenPanel: (def: FeatureDef) => void;
 }) {

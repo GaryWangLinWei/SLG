@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
-import type { HomeFeatures } from '../../../../plugins/rok/homeFeatures';
 import { isFeatureOn, type FeatureDef } from '../featureRegistry';
+import type { PanelFeatures, PanelOptions } from '../types';
 
 /**
  * 参数居中弹窗。宽 672px，超高时内部滚动。
@@ -12,14 +12,18 @@ import { isFeatureOn, type FeatureDef } from '../featureRegistry';
  */
 interface ParamModalProps {
   def: FeatureDef | null;
-  features: HomeFeatures;
-  setFeatures: (next: HomeFeatures) => void;
+  features: PanelFeatures;
+  setFeatures: (next: PanelFeatures) => void;
   /** 透传给面板，供其内部子选项做 PRO 判定 */
   isLocked: (featureId: string) => boolean;
+  /** 透传给面板的下拉选项数据 */
+  options: PanelOptions;
+  /** 透传给面板：把「清除已完成」结果写回调度层的模块级进度记录 */
+  syncLoopCompleted: (kind: 'buildings' | 'techs', completed: boolean[]) => void;
   onClose: () => void;
 }
 
-export function ParamModal({ def, features, setFeatures, isLocked, onClose }: ParamModalProps) {
+export function ParamModal({ def, features, setFeatures, isLocked, options, syncLoopCompleted, onClose }: ParamModalProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -79,7 +83,7 @@ export function ParamModal({ def, features, setFeatures, isLocked, onClose }: Pa
         </div>
 
         <div className="overflow-y-auto px-5 py-4">
-          <Panel features={features} setFeatures={setFeatures} disabled={disabled} isLocked={isLocked} />
+          <Panel features={features} setFeatures={setFeatures} disabled={disabled} isLocked={isLocked} options={options} syncLoopCompleted={syncLoopCompleted} />
         </div>
 
         <div
