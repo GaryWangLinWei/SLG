@@ -2,17 +2,25 @@ import { useState, useEffect, useRef } from 'react';
 import { Check } from 'lucide-react';
 
 // 从 Home.tsx 原样搬迁，逻辑未改。
-export function TechSelect({ value, onChange, excludeValues, economicTechs, militaryTechs, completed }: {
+export function TechSelect({ value, onChange, excludeValues, economicTechs, militaryTechs, completed, disabled = false }: {
   value: string;
   onChange: (v: string) => void;
   excludeValues: string[];
   economicTechs: string[];
   militaryTechs: string[];
   completed?: boolean;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'economic' | 'military' | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+
+  // 变成禁用态时立刻收起已展开的下拉，避免留下一个可点击的浮层。
+  useEffect(() => {
+    if (!disabled) return;
+    setOpen(false);
+    setActiveTab(null);
+  }, [disabled]);
 
   useEffect(() => {
     if (!open) return;
@@ -31,8 +39,9 @@ export function TechSelect({ value, onChange, excludeValues, economicTechs, mili
   return (
     <div ref={ref} className="relative">
       <button
-        onClick={() => { setOpen(!open); setActiveTab(null); }}
-        className="px-2 py-1 rounded-[var(--radius-sm)] text-sm border w-24 text-left truncate flex items-center justify-between"
+        disabled={disabled}
+        onClick={() => { if (disabled) return; setOpen(!open); setActiveTab(null); }}
+        className="px-2 py-1 rounded-[var(--radius-sm)] text-sm border w-24 text-left truncate flex items-center justify-between disabled:opacity-50 disabled:cursor-not-allowed"
         style={{
           background: 'var(--bg-subtle)',
           color: completed ? 'var(--accent)' : 'var(--text-primary)',
@@ -45,12 +54,12 @@ export function TechSelect({ value, onChange, excludeValues, economicTechs, mili
         </span>
         {value && (
           <span
-            className="ml-1 flex-shrink-0 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
-            onClick={(e) => { e.stopPropagation(); onChange(''); }}
+            className={`ml-1 flex-shrink-0 text-[var(--text-muted)] transition-colors${disabled ? '' : ' hover:text-[var(--text-primary)]'}`}
+            onClick={(e) => { if (disabled) return; e.stopPropagation(); onChange(''); }}
           >×</span>
         )}
       </button>
-      {open && (
+      {open && !disabled && (
         <div
           className="absolute z-20 mt-1 w-48 border rounded-[var(--radius)] shadow-lg max-h-80 overflow-y-auto"
           style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)' }}
