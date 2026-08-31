@@ -8,6 +8,9 @@
   --bg-surface: #ffffff;
   --bg-subtle: #f4f4f5;
 
+  /* 可交互行/项的悬停填充。列表行的 hover 是定位反馈而非装饰，不能省 */
+  --bg-hover: #f4f4f5;
+
   /* 边框 */
   --border-default: #e4e4e7;
   --border-strong: #d4d4d8;

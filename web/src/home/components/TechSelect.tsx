@@ -44,7 +44,10 @@ export function TechSelect({ value, onChange, excludeValues, economicTechs, mili
           <span className="truncate">{value || <span style={{ color: 'var(--text-muted)' }}>-</span>}</span>
         </span>
         {value && (
-          <span className="ml-1 flex-shrink-0" style={{ color: 'var(--text-muted)' }} onClick={(e) => { e.stopPropagation(); onChange(''); }}>×</span>
+          <span
+            className="ml-1 flex-shrink-0 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
+            onClick={(e) => { e.stopPropagation(); onChange(''); }}
+          >×</span>
         )}
       </button>
       {open && (
@@ -54,8 +57,8 @@ export function TechSelect({ value, onChange, excludeValues, economicTechs, mili
         >
           <button
             onClick={() => setActiveTab(activeTab === 'economic' ? null : 'economic')}
-            className="w-full text-left px-3 py-1.5 text-xs font-bold border-b sticky top-0"
-            style={{ color: 'var(--text-primary)', borderColor: 'var(--border-default)', background: 'var(--bg-surface)' }}
+            className="w-full text-left px-3 py-1.5 text-xs font-bold border-b sticky top-0 bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] transition-colors"
+            style={{ color: 'var(--text-primary)', borderColor: 'var(--border-default)' }}
           >
             {activeTab === 'economic' ? '▼' : '▶'} 经济科技
           </button>
@@ -63,14 +66,14 @@ export function TechSelect({ value, onChange, excludeValues, economicTechs, mili
             <button
               key={name}
               onClick={() => { onChange(name); setOpen(false); setActiveTab(null); }}
-              className="w-full text-left px-5 py-1 text-sm"
+              className="w-full text-left px-5 py-1 text-sm hover:bg-[var(--bg-hover)] transition-colors"
               style={{ color: name === value ? 'var(--text-primary)' : 'var(--text-secondary)', fontWeight: name === value ? 600 : 400 }}
             >{name}</button>
           ))}
           <button
             onClick={() => setActiveTab(activeTab === 'military' ? null : 'military')}
-            className="w-full text-left px-3 py-1.5 text-xs font-bold border-b sticky top-0"
-            style={{ color: 'var(--text-primary)', borderColor: 'var(--border-default)', background: 'var(--bg-surface)' }}
+            className="w-full text-left px-3 py-1.5 text-xs font-bold border-b sticky top-0 bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] transition-colors"
+            style={{ color: 'var(--text-primary)', borderColor: 'var(--border-default)' }}
           >
             {activeTab === 'military' ? '▼' : '▶'} 军事科技
           </button>
@@ -78,7 +81,7 @@ export function TechSelect({ value, onChange, excludeValues, economicTechs, mili
             <button
               key={name}
               onClick={() => { onChange(name); setOpen(false); setActiveTab(null); }}
-              className="w-full text-left px-5 py-1 text-sm"
+              className="w-full text-left px-5 py-1 text-sm hover:bg-[var(--bg-hover)] transition-colors"
               style={{ color: name === value ? 'var(--text-primary)' : 'var(--text-secondary)', fontWeight: name === value ? 600 : 400 }}
             >{name}</button>
           ))}
