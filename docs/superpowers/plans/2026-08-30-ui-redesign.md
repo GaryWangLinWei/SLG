@@ -3467,3 +3467,31 @@ Task 6 的代码质量评审提了两个可选建议，都被明确驳回，记�
 顺带印证了 Task 6 定下的 `setEnabled` 覆盖机制真的在承重：它是唯一「一个开关写两个字段」的特例，若当初被简化成写一个字段，这次比对就会显示 `autoShieldEnabled` 丢失。
 
 **注意 `comm` 的坑**：两个输入都必须已排序，否则它会输出一堆假阳性并在末尾才提示 `input is not in sorted order`。第一次比对就是这么错的——追加构建的文件只在显示时排了序，没写回。
+
+---
+
+## 附：样式约定的一个静默陷阱（Task 20 发现）
+
+本次重构的约定是「颜色走内联 `style={{}}`，布局走 Tailwind 类」。这个约定与**同一属性上的状态变体不兼容**：
+
+**内联 `style` 的优先级高于所有 class，包括 `:hover`。** 如果一个元素的 `background` 是内联 `style` 设的，再给它加 `hover:bg-[…]`：
+
+- 编译通过
+- 构建通过
+- `tsc` 通过
+- 163 个测试全绿
+- **hover 完全不生效**
+
+Task 20 恢复下拉行 hover 时踩到这个：三个元素的基础色是内联 `style`，必须把 `background` / `color` 从 `style` 挪回 class（`bg-[var(--bg-surface)]` / `text-[var(--text-muted)]`），hover 才能赢。
+
+**规则**：一个元素若需要 `hover:` / `focus:` / `peer-checked:` 等变体作用于某个属性，那个属性的基础值也必须用 class 表达，不能用内联 `style`。两者作用于**不同**属性时没有冲突——例如 `Toggle.tsx:22-25` 用内联 `style` 设 `background`、用 `peer-focus-visible:ring-*` 设 ring（本质是 `box-shadow`），这是安全的。
+
+**已审计**：`web/src/home/**/*.tsx` 全库只有 6 处状态变体，无一处与内联 `style` 冲突。审计脚本的逻辑是「同一行里既有状态变体又有涉及 `background`/`color`/`borderColor` 的内联 `style`」。
+
+**验证 hover 是否真的生效，不能靠构建通过**，要去产物 CSS 里确认规则存在：
+
+```bash
+grep -o 'hover\:bg-\[var(--bg-hover)\]:hover{[^}]*}' web/dist/assets/*.css
+```
+
+注意 Tailwind 用反斜杠转义选择器里的 `:[]()`，而 shell 会吃掉反斜杠——**用临时脚本文件而不是内联 `node -e`**，否则会得到假的 MISSING（我和实施 agent 各自都在这上面浪费了三次尝试）。
