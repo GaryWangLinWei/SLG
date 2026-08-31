@@ -3286,6 +3286,38 @@ cd /d/SLG && git add web/ && git commit -m "fix(home): 验收清单发现的问�
 
 ---
 
+## 附：Task 14 发现的既有问题与一项 Task 18 必办
+
+搬迁升级建筑 / 研究科技面板时发现的。前两项照抄现状、不修；第三项**必须在 Task 18 处理**，否则会静默丢功能。
+
+**1. `excludeValues={[]}` 让跨槽位去重形同虚设。**
+`Home.tsx` 的科技槽位给 `TechSelect` 传的是空数组，而 `TechSelect` 内部实现了 `isExcluded` 逻辑——也就是说「同一个科技不能在多个槽位重复选」这个能力写了但没接上。既有 bug，不是迁移引入。面板照抄 `[]`。
+
+**2. 喊话模式不会置灰科技槽位。** `TechSelect` 没有 `disabled` prop，原 JSX 里科技槽位也从未被 `features.autoWorldChat` 禁用（只有建筑的 `<select>` 被禁用）。既有不一致，照抄。
+
+**3.（Task 18 必办）研究科技主开关上有一个开启前校验，会随旧 JSX 一起消失。**
+
+原 JSX 的自动研究科技开关带这个守卫：
+
+```ts
+if (e.target.checked && !buildingOptions.includes('学院')) alert(...)
+```
+
+即「城里没有学院就不让开启自动研究」。开关现在归 `FeatureCard` 管，而 `FeatureCard` 没有任何「开启前校验」的机制，所以这个守卫在面板里无处安放——**Task 18 删掉 `Home.tsx` 的旧 JSX 时它会静默消失**，症状是用户在没有学院的号上开了自动研究，然后循环一直找不到学院。
+
+Task 18 需要给 `FeatureDef` 加一个可选的开启前校验钩子，例如：
+
+```ts
+  /** 开启前校验。返回字符串表示拒绝并展示该提示，返回 null 表示放行。 */
+  canEnable?: (f: HomeFeatures, options: PanelOptions) => string | null;
+```
+
+由 `FeatureCard` / `CompactToggleRow` 在 `applyToggle` 之前调用。`autoResearch` 条目填上「`buildingOptions` 不含『学院』则拒绝」。**注意这需要卡片能拿到 `options`**，目前 `FeatureCard` 的 props 里没有——要么加，要么把校验结果由 `Home.tsx` 预先算好传下来。
+
+搬迁时还确认了一件事：`completedBuildings` / `completedTechs` **不是 `HomeFeatures` 的字段**，只存在于 `useHomeLoop` 的局部 `DEFAULT_FEATURES`，且在持久化前被 `featuresToPersist` 刻意剥掉。这解释了之前两轮评审报过的 `setFeatures((prev: typeof DEFAULT_FEATURES) => …)` 那个「奇怪标注」——它不是笔误而是必需的。Task 14 因此在 `types.ts` 引入了 `PanelFeatures = HomeFeatures & { completedBuildings; completedTechs }`，并把四个组件的 props 与 `applyToggle` 一并对齐，顺带排掉了一个 Task 18 必炸的 `strictFunctionTypes` 变型不匹配。
+
+---
+
 ## 附：Task 11 评审提出的待办（等运行时验证通过后再应用）
 
 这三项来自阶段 4 的代码质量评审，**不是**既有问题，而是这次搬迁在接缝处**新引入**的风险。刻意推迟到用户完成模拟器手动验证之后再动手，避免在用户盯着控制台排查报错时改动同一批文件。
