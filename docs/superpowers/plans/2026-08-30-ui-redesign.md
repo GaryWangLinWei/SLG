@@ -3502,11 +3502,15 @@ grep -o 'hover\:bg-\[var(--bg-hover)\]:hover{[^}]*}' web/dist/assets/*.css
 
 阶段 7 的代码质量评审（Part A 视觉扫除 + Part B 跨 14 文件一致性审查）结论是 **APPROVED、无阻塞项**：零处三元反转、三条例外完好、语义映射正确、两处布局归一化属于扫除本身的职责范围。以下是它列出的后续项。
 
-**前三项在交付前处理**（已作为独立提交完成，见分支历史）：
+**前三项在交付前处理**，已完成，各一个提交：
 
-1. **`ResearchPanel` 完全没接 `disabled`** —— 全部 13 个面板里唯一的功能性不对称。喊话模式压制时，升级建筑的队列置灰而研究科技照样可编辑，两者一个齿轮之隔、形态相同、行为相反。`TechSelect` 本身没有 `disabled` prop，所以要新增而非仅透传。
-2. **`JoinRallyPanel:50-66` 的两个勾选框没有 `<input>`** —— `<label onClick>` + 自绘方框，键盘到不了、辅助技术读不到选中态。从旧 JSX 忠实照抄而来（既有问题非本次引入），但已是 15 个勾选框站点里唯一的异类。
-3. **四个控件焦点不可见** —— 彩色 `focus:border-emerald-500` 被正确当装饰删除，但没有替代物，只剩 `focus:outline-none`。
+- `e580708` **`ResearchPanel` 接 `disabled` + `TechSelect` 新增 `disabled` prop** —— 全部 13 个面板里唯一的功能性不对称。喊话模式压制时，升级建筑的队列置灰而研究科技照样可编辑，两者一个齿轮之隔、形态相同、行为相反。`TechSelect` 本身没有 `disabled` prop，所以是新增而非仅透传。实现上有个陷阱：`TechSelect` 内部持有开关状态，只 gate 渲染会让 `open` 保持 `true`、等 `disabled` 翻回来时静默重开，所以加了 `useEffect(..., [disabled])` 做 `setOpen(false)`。
+- `e4e5a17` **`JoinRallyPanel` 城寨/洛哈补真实 `<input>`** —— 原为 `<label onClick>` + 自绘方框，键盘到不了、辅助技术读不到选中态。从旧 JSX 忠实照抄而来（既有问题非本次引入），但已是唯一异类。陷阱是**双触发**：label 内加 input 后必须同时删掉 label 的 `onClick`，否则一次点击切换两次、表现为「点了没反应」。
+- `89a8d3b` **补 `focus-visible` 环** —— 彩色 `focus:border-emerald-500` 被正确当装饰删除但无替代物。**实际受影响的是 11 个控件而非评审点名的 4 个**（评审是采样）：另外七个在 `WorldChatPanel:34,48` 和 `GemGatherPanel:98,104,133,149,170`。统一用 `focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]`，选 `ring-2` 是因为这些控件本身有 1px `--border-default` 边框、而 `--border-strong` 是邻近灰，1px 环只像边框变粗；且 `AccountScheduleBar:209` 是 `bg-transparent` 无边框，1px 更易看漏。
+- `483c693` **`UpgradeBuildingsPanel` 清除按钮补同样的禁用守卫** —— 修 `ResearchPanel` 时守住了它的按钮却留下姊妹面板同一按钮没守，等于把不对称换了个方向。注意早返回放在已有的 `e.preventDefault()` **之后**：那个调用是防表单提交，禁用时也不该让副作用溢出。
+
+**顺带纠正了两个数字**：`sr-only peer` 站点是 **16 个**（原有 14 而非先前记的 15）；差额来自三个「有 `sr-only` 无 `peer`」的输入（`AccountScheduleBar:135`、`GemGatherPanel:34`、`RunControlBar:203`），已列入下面第 11 项。
+
 
 **推迟的后续项**（不影响正确性，各自独立开任务）：
 
@@ -3525,5 +3529,9 @@ grep -o 'hover\:bg-\[var(--bg-hover)\]:hover{[^}]*}' web/dist/assets/*.css
 9. **给 `PanelFeatures` 的两个额外字段加归属说明。** `types.ts:16-19` 已经解释了持久化剥离，但没说**谁可以写**。未来面板写 `completedBuildings` 不会崩、也不会报错，只是重载后消失——这种「设置不生效」的 bug 比崩溃更难查。加一句：这两个字段是调度层拥有的会话状态，除升级建筑/研究科技外的面板不得写入。
 
 10. **勾选框几何归一化。** 15 个站点有三种圆角两种尺寸：`w-4 h-4 rounded`（4px）×11、`w-[18px] h-[18px] rounded-[var(--radius-sm)]`（6px）×3、`w-[16px] h-[16px] rounded-[4px]` ×1。那条例外只豁免**颜色**不豁免几何，所以「统一圆角」本该覆盖它们。归一到 `w-4 h-4 rounded-[var(--radius-sm)]`。
+
+11. **三个「有 `sr-only` 无 `peer`」的输入**（`AccountScheduleBar:135`、`GemGatherPanel:34`、`RunControlBar:203`）。约定漂移，都不算坏——但缺 `peer` 意味着它们无法用 `peer-checked:` / `peer-focus-visible:` 表达状态，只能靠 React 侧的条件类名。统一加上 `peer` 并检查是否有可以简化的条件表达式。
+
+12. **`AccountScheduleBar:104` 是 `<span role="img">` 挂 `onClick` 打开 URL。** 它根本不可键盘聚焦，所以补焦点环也没用——这是语义问题，应改成 `<button>`。属于重构，单独做。
 
 **明确不需要动作的三项**（评审结论）：`PanelProps` 保持六个显式字段（阈值：8 个字段、或出现第二层转发时再收成对象）；`applyToggle` 的两处 `as T` 保留（断言是成立的，`FeatureDef` 泛型化在数组元素上反而更糟）；`clearCompleted.ts` 保持独立（若将来要挪，去处是已有的 `web/src/utils/`，不要在 `home/` 下另建一个共享模块——`normalizeIntervals` / `toSwitchMeta` 是更自然的下一批抽取对象，归宿是 `utils/accountSwitchPlan.ts`）。
