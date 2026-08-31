@@ -3295,24 +3295,35 @@ cd /d/SLG && git add web/ && git commit -m "fix(home): 验收清单发现的问�
 
 **2. 喊话模式不会置灰科技槽位。** `TechSelect` 没有 `disabled` prop，原 JSX 里科技槽位也从未被 `features.autoWorldChat` 禁用（只有建筑的 `<select>` 被禁用）。既有不一致，照抄。
 
-**3.（Task 18 必办）研究科技主开关上有一个开启前校验，会随旧 JSX 一起消失。**
+**3.（Task 18 必办）四个功能的开启前校验会随旧 JSX 一起消失。**
 
-原 JSX 的自动研究科技开关带这个守卫：
+原 JSX 在四个功能的主开关上带了「前置条件不满足就拒绝开启」的守卫，而开关现在归 `FeatureCard` 管，`FeatureCard` 没有任何开启前校验机制。**Task 18 删掉 `Home.tsx` 旧 JSX 时这四个守卫会静默消失。**
 
-```ts
-if (e.target.checked && !buildingOptions.includes('学院')) alert(...)
-```
+| 功能 | 守卫 | 缺失后的表现 |
+|---|---|---|
+| `autoResearch` 自动研究科技 | `!buildingOptions.includes('学院')` → alert 并拒绝 | 循环一直找不到学院 |
+| `autoExplore` 迷雾探索 | 未标记斥候营地位置 → `alert('请在坐标配置页标记斥候营地位置')` 并拒绝 | 循环跳过并打 `⚠️ 未标记斥候营地位置` 日志（`useHomeLoop.ts:1617`） |
+| `autoCaveExplore` 山洞探索 | 同上 | 同上（`useHomeLoop.ts:1668`） |
+| `produceMaterial` 生产装备材料 | 未标记铁匠铺位置 → alert 并拒绝 | 循环跳过并打日志（`useHomeLoop.ts:1862`） |
 
-即「城里没有学院就不让开启自动研究」。开关现在归 `FeatureCard` 管，而 `FeatureCard` 没有任何「开启前校验」的机制，所以这个守卫在面板里无处安放——**Task 18 删掉 `Home.tsx` 的旧 JSX 时它会静默消失**，症状是用户在没有学院的号上开了自动研究，然后循环一直找不到学院。
+注意后三个**功能上并未失守**——循环层自己会跳过并打日志。丢的是**开启那一刻的即时反馈**：用户勾了开关、看起来生效了，实际要等到运行后翻日志才知道没配前置条件。第一个（学院）连日志兜底都没有。
 
-Task 18 需要给 `FeatureDef` 加一个可选的开启前校验钩子，例如：
+这四个实例说明这不是孤例而是一个模式，所以钩子是必需的而非可选。给 `FeatureDef` 加：
+
 
 ```ts
   /** 开启前校验。返回字符串表示拒绝并展示该提示，返回 null 表示放行。 */
   canEnable?: (f: HomeFeatures, options: PanelOptions) => string | null;
 ```
 
-由 `FeatureCard` / `CompactToggleRow` 在 `applyToggle` 之前调用。`autoResearch` 条目填上「`buildingOptions` 不含『学院』则拒绝」。**注意这需要卡片能拿到 `options`**，目前 `FeatureCard` 的 props 里没有——要么加，要么把校验结果由 `Home.tsx` 预先算好传下来。
+由 `FeatureCard` / `CompactToggleRow` 在 `applyToggle` 之前调用，返回非 null 就弹提示并拒绝。四个条目各自填上自己的判据。
+
+**注意两个连带约束**：
+
+- 卡片拿不到 `options`（`FeatureCard` 的 props 里没有）。要么给它加，要么让 `Home.tsx` 预先算好每个功能的校验结果传下来。
+- 斥候营地 / 铁匠铺的标记状态**不在 `options` 里**，它来自坐标配置（`buildingPositions`）。所以 `canEnable` 的第二个参数可能需要比 `PanelOptions` 更宽，或者干脆改成由 `Home.tsx` 计算、只把结果（`string | null`）传给卡片。**后者更简单，且不用再加宽任何契约**——建议走这条。
+
+**4. `独立模式` 徽章无处安放。** `Home.tsx:1326` 那个 `features.autoWorldChat && <span>独立模式</span>` 紫色胶囊在 `web/src/home/` 下不存在——面板里没有（正确，它是状态不是控件），`FeatureCard` / `FeatureGrid` 里也没有。`FeatureGrid.tsx:132` 用文字表达了同样的状态（「喊话模式已开启，其他功能已暂停」），所以功能上不丢，但那个胶囊会在 Task 18 静默消失。Task 18 时做一个明确的保留或放弃决定，别让它默认消失。
 
 搬迁时还确认了一件事：`completedBuildings` / `completedTechs` **不是 `HomeFeatures` 的字段**，只存在于 `useHomeLoop` 的局部 `DEFAULT_FEATURES`，且在持久化前被 `featuresToPersist` 刻意剥掉。这解释了之前两轮评审报过的 `setFeatures((prev: typeof DEFAULT_FEATURES) => …)` 那个「奇怪标注」——它不是笔误而是必需的。Task 14 因此在 `types.ts` 引入了 `PanelFeatures = HomeFeatures & { completedBuildings; completedTechs }`，并把四个组件的 props 与 `applyToggle` 一并对齐，顺带排掉了一个 Task 18 必炸的 `strictFunctionTypes` 变型不匹配。
 
