@@ -1,6 +1,6 @@
 import { Settings2 } from 'lucide-react';
 import type { PanelFeatures, PanelOptions } from '../types';
-import { applyToggle, isFeatureOn, type FeatureDef } from '../featureRegistry';
+import { applyToggle, blockedReason, isFeatureOn, type FeatureDef } from '../featureRegistry';
 import { Toggle } from './Toggle';
 
 /**
@@ -44,12 +44,10 @@ export function FeatureCard({ def, features, setFeatures, options, locked, onOpe
    * 用 alert 是延续旧 JSX 的行为，不在这里另造一套内联错误 UI。
    */
   const handleToggle = (next: boolean) => {
-    if (next) {
-      const reason = def.canEnable?.(features, options);
-      if (reason) {
-        alert(reason);
-        return;
-      }
+    const reason = blockedReason(def, features, options, next);
+    if (reason) {
+      alert(reason);
+      return;
     }
     setFeatures(applyToggle(def, features, next));
   };

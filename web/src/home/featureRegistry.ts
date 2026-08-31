@@ -379,6 +379,25 @@ export function applyToggle<T extends HomeFeatures>(def: FeatureDef, f: T, on: b
   return { ...f, [def.enabledKey]: on } as T;
 }
 
+/**
+ * 切换开关前的拦截判定：返回提示字符串表示拒绝，null 表示放行。
+ *
+ * 抽成纯函数是因为「只在开启时校验、关闭永不拦」这个方向性原本只写在
+ * FeatureCard / CompactToggleRow 的 if (next) 里，而组件没有测试——
+ * 评审实测把那个包裹去掉后 103 个测试全绿。方向性搬到这里就能被钉住。
+ *
+ * 关闭永不拦的理由：前置建筑后来被取消标记时，用户必须仍然能关掉这个功能。
+ */
+export function blockedReason(
+  def: FeatureDef,
+  f: HomeFeatures,
+  options: PanelOptions,
+  next: boolean,
+): string | null {
+  if (!next) return null;
+  return def.canEnable?.(f, options) ?? null;
+}
+
 /** 读取某个功能当前是否开启。有 isOn 就用它，否则读 enabledKey。 */
 export function isFeatureOn(def: FeatureDef, f: HomeFeatures): boolean {
   if (def.isOn) return def.isOn(f);

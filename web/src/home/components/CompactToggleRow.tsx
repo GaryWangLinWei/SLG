@@ -1,6 +1,6 @@
 import { Settings2 } from 'lucide-react';
 import type { PanelFeatures, PanelOptions } from '../types';
-import { applyToggle, isFeatureOn, type FeatureDef } from '../featureRegistry';
+import { applyToggle, blockedReason, isFeatureOn, type FeatureDef } from '../featureRegistry';
 import { Toggle } from './Toggle';
 
 /**
@@ -35,12 +35,10 @@ export function CompactToggleRow({
         const summary = def.summarize(features);
         /** 开启前跑 canEnable 前置校验（关闭永不拦截），与 FeatureCard 一致 */
         const handleToggle = (next: boolean) => {
-          if (next) {
-            const reason = def.canEnable?.(features, options);
-            if (reason) {
-              alert(reason);
-              return;
-            }
+          const reason = blockedReason(def, features, options, next);
+          if (reason) {
+            alert(reason);
+            return;
           }
           setFeatures(applyToggle(def, features, next));
         };

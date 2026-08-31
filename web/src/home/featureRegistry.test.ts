@@ -6,6 +6,7 @@ import {
 } from '../../../plugins/rok/homeFeatures';
 import {
   applyToggle,
+  blockedReason,
   FEATURE_GROUPS,
   FEATURES,
   isFeatureOn,
@@ -245,5 +246,41 @@ describe('开启前置校验 canEnable', () => {
   it('只有这五个功能定义了 canEnable', () => {
     const withGuard = FEATURES.filter(d => d.canEnable).map(d => d.id).sort();
     expect(withGuard).toEqual([...cases.map(c => c.id), 'trainTroops'].sort());
+  });
+});
+
+/**
+ * blockedReason 把「只在开启时校验、关闭永不拦」的方向性从组件里搬进纯函数。
+ * 上面那组用例直接调 canEnable，证明了五个谓词本身，但对方向性一无所知——
+ * 评审实测删掉组件里的 if (next) 包裹，103 个测试全绿。这一组就是补上的屏障。
+ */
+describe('blockedReason', () => {
+  const opts = (buildingOptions: string[]): PanelOptions => ({
+    buildingOptions,
+    economicTechs: [],
+    militaryTechs: [],
+  });
+
+  it('关闭时永不拦截，即使前置建筑已不存在', () => {
+    // 这条是核心：前置建筑被取消标记后，用户必须仍能关掉功能，
+    // 否则会被困在一个开着但跑不动的功能上。
+    expect(blockedReason(defOf('autoResearch'), f(), opts([]), false)).toBeNull();
+    expect(blockedReason(defOf('trainTroops'), f(), opts([]), false)).toBeNull();
+  });
+
+  it('开启时前置建筑缺失则拦截并给出提示', () => {
+    expect(blockedReason(defOf('autoResearch'), f(), opts([]), true))
+      .toBe('请在坐标配置页标记学院位置');
+  });
+
+  it('开启时前置建筑齐全则放行', () => {
+    expect(blockedReason(defOf('autoResearch'), f(), opts(['学院']), true)).toBeNull();
+  });
+
+  it('没有 canEnable 的功能两个方向都放行', () => {
+    const def = defOf('helpTeammates');
+    expect(def.canEnable).toBeUndefined();
+    expect(blockedReason(def, f(), opts([]), true)).toBeNull();
+    expect(blockedReason(def, f(), opts([]), false)).toBeNull();
   });
 });
