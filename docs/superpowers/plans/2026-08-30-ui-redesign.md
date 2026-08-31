@@ -3347,12 +3347,23 @@ cd /d/SLG && git add web/ && git commit -m "fix(home): 验收清单发现的问�
   canEnable?: (f: HomeFeatures, options: PanelOptions) => string | null;
 ```
 
-由 `FeatureCard` / `CompactToggleRow` 在 `applyToggle` 之前调用，返回非 null 就弹提示并拒绝。四个条目各自填上自己的判据。
+由 `FeatureCard` / `CompactToggleRow` 在 `applyToggle` 之前调用，返回非 null 就弹提示并拒绝。
 
-**注意两个连带约束**：
+**四个校验读的是同一个东西**（已核实源码）：全部是 `buildingOptions.includes('X')`，而 `buildingOptions` 正是 `PanelOptions` 的字段。所以签名 `(f, options)` 完全够用，四条各写一行即可：
 
-- 卡片拿不到 `options`（`FeatureCard` 的 props 里没有）。要么给它加，要么让 `Home.tsx` 预先算好每个功能的校验结果传下来。
-- 斥候营地 / 铁匠铺的标记状态**不在 `options` 里**，它来自坐标配置（`buildingPositions`）。所以 `canEnable` 的第二个参数可能需要比 `PanelOptions` 更宽，或者干脆改成由 `Home.tsx` 计算、只把结果（`string | null`）传给卡片。**后者更简单，且不用再加宽任何契约**——建议走这条。
+| 条目 | 判据 | 提示 |
+|---|---|---|
+| `autoResearch` | `!options.buildingOptions.includes('学院')` | `请在坐标配置页标记学院位置` |
+| `autoExplore` | `!options.buildingOptions.includes('斥候营地')` | `请在坐标配置页标记斥候营地位置` |
+| `autoCaveExplore` | 同上 | 同上 |
+| `produceMaterial` | `!options.buildingOptions.includes('铁匠铺')` | `请在坐标配置页标记铁匠铺位置` |
+
+**连带改动**：`FeatureCard` 和 `CompactToggleRow` 需要拿到 `options` 才能调 `canEnable`，所以 `FeatureGrid` 也要多一个 `options` prop 往下传。这是三个文件各加一个 prop。
+
+把规则放在注册表（而不是让 `Home.tsx` 算好传结果）是因为「开启前置条件」属于功能元数据，注册表就是功能元数据的单一事实来源。提示的呈现沿用源码的 `alert()`，不要自己发明内联错误 UI。
+
+> 更正：本节此前写着「斥候营地/铁匠铺的标记状态不在 `options` 里、来自 `buildingPositions`，建议改由 `Home.tsx` 算好只传结果」。那是错的——四个校验都只读 `buildingOptions`。
+
 
 **4. `独立模式` 徽章无处安放。** `Home.tsx:1326` 那个 `features.autoWorldChat && <span>独立模式</span>` 紫色胶囊在 `web/src/home/` 下不存在——面板里没有（正确，它是状态不是控件），`FeatureCard` / `FeatureGrid` 里也没有。`FeatureGrid.tsx:132` 用文字表达了同样的状态（「喊话模式已开启，其他功能已暂停」），所以功能上不丢，但那个胶囊会在 Task 18 静默消失。Task 18 时做一个明确的保留或放弃决定，别让它默认消失。
 
