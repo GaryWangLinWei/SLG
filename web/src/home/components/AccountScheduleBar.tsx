@@ -114,7 +114,7 @@ export function AccountScheduleBar({
               value={features.switchMode}
               onChange={(e) => setFeatures({ ...features, switchMode: e.target.value as 'per-round' | 'per-time' | 'fort-mode' | 'combo-gem' })}
               disabled={locked}
-              className="text-xs border rounded-[var(--radius)] px-2 py-1 font-medium focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
+              className="text-xs border rounded-[var(--radius)] px-2 py-1 font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)] disabled:opacity-50 disabled:cursor-not-allowed"
               style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}
             >
               <option value="per-time">按时间轮换</option>
@@ -206,7 +206,7 @@ export function AccountScheduleBar({
                             setFeatures({ ...features, switchProfileIds: next });
                             if (v && v !== activeConfigName) handleConfigSwitch(v);
                           }}
-                          className="text-sm font-bold bg-transparent w-full h-[26px] focus:outline-none"
+                          className="text-sm font-bold bg-transparent w-full h-[26px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
                           style={{ color: 'var(--text-primary)' }}
                         >
                           <option value="">-- 不选择 --</option>

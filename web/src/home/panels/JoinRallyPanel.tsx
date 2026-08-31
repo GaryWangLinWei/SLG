@@ -28,7 +28,7 @@ export function JoinRallyPanel({ features, setFeatures, disabled }: PanelProps) 
             value={features.joinRallyTeam}
             onChange={(e) => setFeatures({ ...features, joinRallyTeam: Number(e.target.value) })}
             disabled={features.joinRallyUseDefaultTeam}
-            className={`px-2 py-1 border rounded-[var(--radius-sm)] text-xs focus:outline-none ${features.joinRallyUseDefaultTeam ? 'opacity-50 cursor-not-allowed' : ''}`}
+            className={`px-2 py-1 border rounded-[var(--radius-sm)] text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)] ${features.joinRallyUseDefaultTeam ? 'opacity-50 cursor-not-allowed' : ''}`}
             style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)', width: '50px' }}>
             {TEAM_NUMBERS.map(n => <option key={n} value={n}>{n}</option>)}
           </select>
@@ -97,7 +97,7 @@ export function JoinRallyPanel({ features, setFeatures, disabled }: PanelProps) 
             onChange={(e) => setFeatures({ ...features, joinRallyMaxDistance: Math.max(1, Number(e.target.value)) })}
             min={1}
             max={200}
-            className="w-16 px-2 py-1 border rounded-[var(--radius-sm)] text-xs focus:outline-none"
+            className="w-16 px-2 py-1 border rounded-[var(--radius-sm)] text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
             style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}
           />
           <span className="text-xs ml-1" style={{ color: 'var(--text-muted)' }}>公里</span>

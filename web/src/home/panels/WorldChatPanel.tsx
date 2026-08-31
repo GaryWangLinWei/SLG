@@ -31,7 +31,7 @@ export function WorldChatPanel({ features, setFeatures }: PanelProps) {
             placeholder={`消息 ${i + 1}`}
             aria-label={`消息 ${i + 1}`}
             disabled={features.autoWorldChat}
-            className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs focus:outline-none disabled:opacity-50"
+            className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)] disabled:opacity-50"
             style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}
           />
         ))}
@@ -45,7 +45,7 @@ export function WorldChatPanel({ features, setFeatures }: PanelProps) {
           disabled={features.autoWorldChat}
           min={15}
           aria-label="喊话间隔（秒）"
-          className="w-20 px-2 py-1 border rounded-[var(--radius-sm)] text-xs focus:outline-none disabled:opacity-50"
+          className="w-20 px-2 py-1 border rounded-[var(--radius-sm)] text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)] disabled:opacity-50"
           style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}
         />
       </div>

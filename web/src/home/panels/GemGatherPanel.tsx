@@ -95,13 +95,13 @@ export function GemGatherPanel({ features, setFeatures, disabled, isLocked }: Pa
               onChange={(e) => setFeatures({ ...features, gemGatherActiveHours: Number(e.target.value) })}
               disabled={!features.gemGatherEnabled}
               min={1} max={24}
-              className="w-12 px-1 py-0.5 border rounded-[var(--radius-sm)] text-xs text-center focus:outline-none disabled:opacity-50" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
+              className="w-12 px-1 py-0.5 border rounded-[var(--radius-sm)] text-xs text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)] disabled:opacity-50" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
             <span className="text-xs" style={{ color: 'var(--text-muted)' }}>h，休息</span>
             <input type="number" value={features.gemGatherRestHours ?? 1}
               onChange={(e) => setFeatures({ ...features, gemGatherRestHours: Number(e.target.value) })}
               disabled={!features.gemGatherEnabled}
               min={1} max={24}
-              className="w-12 px-1 py-0.5 border rounded-[var(--radius-sm)] text-xs text-center focus:outline-none disabled:opacity-50" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
+              className="w-12 px-1 py-0.5 border rounded-[var(--radius-sm)] text-xs text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)] disabled:opacity-50" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
             <span className="text-xs" style={{ color: 'var(--text-muted)' }}>h</span>
           </div>
         </div>
@@ -130,7 +130,7 @@ export function GemGatherPanel({ features, setFeatures, disabled, isLocked }: Pa
                   onChange={(e) => setFeatures({ ...features, gemGatherMaxDistance: Number(e.target.value) })}
                   disabled={!features.gemGatherEnabled}
                   min={1} max={9999}
-                  className="w-16 px-1 py-0.5 border rounded-[var(--radius-sm)] text-xs text-center focus:outline-none disabled:opacity-50" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
+                  className="w-16 px-1 py-0.5 border rounded-[var(--radius-sm)] text-xs text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)] disabled:opacity-50" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
                 <span className="text-xs w-8" style={{ color: 'var(--text-muted)' }}>公里</span>
               </div>
             </div>
@@ -146,7 +146,7 @@ export function GemGatherPanel({ features, setFeatures, disabled, isLocked }: Pa
                   onChange={(e) => setFeatures({ ...features, gemGatherExtraSwipePauseSec: Math.min(5, Math.max(0, Number(e.target.value) || 0)) })}
                   disabled={!features.gemGatherEnabled}
                   min={0} max={5} step={0.5}
-                  className="w-16 px-1 py-0.5 border rounded-[var(--radius-sm)] text-xs text-center focus:outline-none disabled:opacity-50" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
+                  className="w-16 px-1 py-0.5 border rounded-[var(--radius-sm)] text-xs text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)] disabled:opacity-50" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
                 <span className="text-xs w-8" style={{ color: 'var(--text-muted)' }}>秒</span>
               </div>
             </div>
@@ -167,7 +167,7 @@ export function GemGatherPanel({ features, setFeatures, disabled, isLocked }: Pa
                     <input type="number" min={0} max={100} value={w[key]}
                       disabled={!features.gemGatherEnabled}
                       onChange={(e) => setFeatures({ ...features, gemSearchWeights: { ...w, [key]: Math.max(0, Number(e.target.value) || 0) } })}
-                      className="w-12 px-1 py-0.5 border rounded-[var(--radius-sm)] text-xs text-center focus:outline-none disabled:opacity-50" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
+                      className="w-12 px-1 py-0.5 border rounded-[var(--radius-sm)] text-xs text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)] disabled:opacity-50" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
                   </label>
                 );
                 return (
