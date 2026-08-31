@@ -49,8 +49,11 @@ export function JoinRallyPanel({ features, setFeatures, disabled }: PanelProps) 
           <div className="flex items-center gap-4">
             <label
               className={`flex items-center gap-1.5 ${!features.joinRallyEnabled ? 'opacity-50 pointer-events-none' : 'cursor-pointer'}`}
-              onClick={() => features.joinRallyEnabled && setFeatures({ ...features, joinRallyTargetFort: !features.joinRallyTargetFort })}
             >
+              <input type="checkbox" checked={features.joinRallyTargetFort}
+                disabled={!features.joinRallyEnabled}
+                onChange={(e) => setFeatures({ ...features, joinRallyTargetFort: e.target.checked })}
+                className="sr-only peer" />
               <span className={`w-4 h-4 rounded border-2 flex items-center justify-center flex-shrink-0 transition-colors ${features.joinRallyTargetFort ? 'bg-amber-500 border-amber-500' : 'bg-white border-[var(--border-strong)]'}`}>
                 {features.joinRallyTargetFort && <svg className="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" /></svg>}
               </span>
@@ -58,8 +61,11 @@ export function JoinRallyPanel({ features, setFeatures, disabled }: PanelProps) 
             </label>
             <label
               className={`flex items-center gap-1.5 ${!features.joinRallyEnabled ? 'opacity-50 pointer-events-none' : 'cursor-pointer'}`}
-              onClick={() => features.joinRallyEnabled && setFeatures({ ...features, joinRallyTargetLohar: !features.joinRallyTargetLohar })}
             >
+              <input type="checkbox" checked={features.joinRallyTargetLohar}
+                disabled={!features.joinRallyEnabled}
+                onChange={(e) => setFeatures({ ...features, joinRallyTargetLohar: e.target.checked })}
+                className="sr-only peer" />
               <span className={`w-4 h-4 rounded border-2 flex items-center justify-center flex-shrink-0 transition-colors ${features.joinRallyTargetLohar ? 'bg-amber-500 border-amber-500' : 'bg-white border-[var(--border-strong)]'}`}>
                 {features.joinRallyTargetLohar && <svg className="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" /></svg>}
               </span>
