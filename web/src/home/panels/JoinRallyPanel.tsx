@@ -10,6 +10,7 @@ export function JoinRallyPanel({ features, setFeatures, disabled }: PanelProps) 
       <div className={`space-y-2 ${features.joinRallyEnabled && !disabled ? '' : 'opacity-50 pointer-events-none'}`}>
         <label className="flex items-center gap-1.5 cursor-pointer">
           <input type="checkbox" checked={features.joinRallyUseDefaultTeam}
+            disabled={disabled || !features.joinRallyEnabled}
             onChange={(e) => setFeatures({ ...features, joinRallyUseDefaultTeam: e.target.checked })}
             className="sr-only peer" />
           <span className={`w-4 h-4 rounded border-2 flex items-center justify-center flex-shrink-0 transition-colors ${features.joinRallyUseDefaultTeam ? 'bg-amber-500 border-amber-500' : 'bg-white border-[var(--border-strong)]'}`}>
@@ -27,7 +28,7 @@ export function JoinRallyPanel({ features, setFeatures, disabled }: PanelProps) 
           <select
             value={features.joinRallyTeam}
             onChange={(e) => setFeatures({ ...features, joinRallyTeam: Number(e.target.value) })}
-            disabled={features.joinRallyUseDefaultTeam}
+            disabled={disabled || !features.joinRallyEnabled || features.joinRallyUseDefaultTeam}
             className={`px-2 py-1 border rounded-[var(--radius-sm)] text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)] ${features.joinRallyUseDefaultTeam ? 'opacity-50 cursor-not-allowed' : ''}`}
             style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)', width: '50px' }}>
             {TEAM_NUMBERS.map(n => <option key={n} value={n}>{n}</option>)}
@@ -51,7 +52,7 @@ export function JoinRallyPanel({ features, setFeatures, disabled }: PanelProps) 
               className={`flex items-center gap-1.5 ${!features.joinRallyEnabled ? 'opacity-50 pointer-events-none' : 'cursor-pointer'}`}
             >
               <input type="checkbox" checked={features.joinRallyTargetFort}
-                disabled={!features.joinRallyEnabled}
+                disabled={disabled || !features.joinRallyEnabled}
                 onChange={(e) => setFeatures({ ...features, joinRallyTargetFort: e.target.checked })}
                 className="sr-only peer" />
               <span className={`w-4 h-4 rounded border-2 flex items-center justify-center flex-shrink-0 transition-colors ${features.joinRallyTargetFort ? 'bg-amber-500 border-amber-500' : 'bg-white border-[var(--border-strong)]'}`}>
@@ -63,7 +64,7 @@ export function JoinRallyPanel({ features, setFeatures, disabled }: PanelProps) 
               className={`flex items-center gap-1.5 ${!features.joinRallyEnabled ? 'opacity-50 pointer-events-none' : 'cursor-pointer'}`}
             >
               <input type="checkbox" checked={features.joinRallyTargetLohar}
-                disabled={!features.joinRallyEnabled}
+                disabled={disabled || !features.joinRallyEnabled}
                 onChange={(e) => setFeatures({ ...features, joinRallyTargetLohar: e.target.checked })}
                 className="sr-only peer" />
               <span className={`w-4 h-4 rounded border-2 flex items-center justify-center flex-shrink-0 transition-colors ${features.joinRallyTargetLohar ? 'bg-amber-500 border-amber-500' : 'bg-white border-[var(--border-strong)]'}`}>
@@ -74,7 +75,7 @@ export function JoinRallyPanel({ features, setFeatures, disabled }: PanelProps) 
             <label className={`flex items-center gap-1.5 ml-2 ${disabled ? 'opacity-50 pointer-events-none' : 'cursor-pointer'}`}
               title="体力不足时自动使用体力药水补充；未勾选则跳过本轮">
               <input type="checkbox" checked={features.joinRallyUsePotion}
-                disabled={disabled}
+                disabled={disabled || !features.joinRallyEnabled}
                 onChange={(e) => setFeatures({ ...features, joinRallyUsePotion: e.target.checked })}
                 className="sr-only peer" />
               <span className="text-xs whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>体力不足使用药水</span>
@@ -95,6 +96,7 @@ export function JoinRallyPanel({ features, setFeatures, disabled }: PanelProps) 
             type="number"
             value={features.joinRallyMaxDistance}
             onChange={(e) => setFeatures({ ...features, joinRallyMaxDistance: Math.max(1, Number(e.target.value)) })}
+            disabled={disabled || !features.joinRallyEnabled}
             min={1}
             max={200}
             className="w-16 px-2 py-1 border rounded-[var(--radius-sm)] text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
