@@ -48,13 +48,27 @@ cd web && npm run dev
 # 前端类型检查 + 构建。VITE_APP_EDITION 必须给，否则 vite.config.ts 直接 throw
 cd web && VITE_APP_EDITION=main npm run build
 
-# 前端单元测试（vitest）
+# 前端单元测试（vitest）—— 只覆盖 vitest.config.ts include 列出的 7 个文件
 cd web && npx vitest run
 cd web && npx vitest run src/home/summaries.test.ts
+
+# web/src/utils/ 下的 5 个测试走的是**根 jest**，不是 vitest。只跑 vitest 会漏掉 56 个用例
+npx jest web/src/utils --runInBand
 
 # Windows 上清理残留 node 进程
 # PowerShell: Get-Process node -ErrorAction SilentlyContinue | Stop-Process -Force
 ```
+
+**前端测试分属两个 runner，别只跑一半。** 项目里 12 个 web 侧测试文件是这样分的：
+
+| Runner | 覆盖 | 用例数 |
+|---|---|---|
+| vitest（`web/` 下） | `web/vitest.config.ts` 的 `include` **显式列表** | 93 |
+| 根 jest | `jest.config.js` 的 `roots` 含 `web/src/utils`，`testMatch: **/*.test.ts` | 56 |
+
+也就是说 `web/src/utils/runningControlView.test.ts` 之类**不在 vitest 白名单里、但并非孤儿**——它由根 jest 跑。反过来，`web/src/home/` 下的测试不在 jest 的 roots 里，只有 vitest 跑。
+
+真实总数是 **149**。本计划各任务里的 `npx vitest run` 只验证前 93 个；改动涉及 `web/src/utils/` 时必须另外跑 `npx jest web/src/utils`。**不要**跑根目录的全量 `npm test`——它含 ONNX / 图像识别测试，会处理 `temp/` 里的真实截图，很慢。
 
 注意：根目录的 `npm run lint` 指向已不存在的 `src/**/*.ts`，**不是**有效的 lint 命令，不要用它来声称 lint 通过。
 
@@ -3209,10 +3223,15 @@ cd /d/SLG && git add web/ && git commit -m "style(home): 清除 emoji，面板�
 ```bash
 cd /d/SLG/web && VITE_APP_EDITION=main npm run build
 cd /d/SLG/web && npx vitest run
+cd /d/SLG && npx jest web/src/utils --runInBand
 cd /d/SLG && npx tsc --noEmit
 ```
 
-三条都必须干净。注意：**不要**跑根目录的 `npm run lint`，它指向不存在的 `src/**/*.ts`，跑了也不说明任何问题。
+四条都必须干净。预期 vitest **93** 通过、jest **56** 通过，合计 149。
+
+**第三条不能省。** `web/src/utils/` 下的 5 个测试（`accountSwitchPlan` / `exclusiveOperation` / `loopGeneration` / `runningControlView` / `runningIntent`）不在 `vitest.config.ts` 的 include 列表里，它们由**根 jest** 跑（`jest.config.js` 的 `roots` 含 `web/src/utils`）。只跑 vitest 会漏掉 56 个用例，而其中 `runningControlView` 正是新的运行控制条依赖的模块。
+
+注意：**不要**跑根目录的 `npm run lint`（指向不存在的 `src/**/*.ts`），也**不要**跑全量 `npm test`（含 ONNX / 图像识别测试，会处理 `temp/` 里的真实截图，很慢）。
 
 - [ ] **Step 2: 启动应用**
 
