@@ -229,9 +229,21 @@ describe('开启前置校验 canEnable', () => {
     });
   }
 
+  /**
+   * 自动训练兵种单列一条：它是五个守卫里唯一「要求多个建筑全部标记」且
+   * 文案随缺失项变化的。中间那个断言钉住「只列缺失项」——
+   * 如果实现退化成固定文案，它和第一个断言不可能同时通过。
+   */
+  it('自动训练兵种要求四个建筑全部标记，且只提示缺失的那几个', () => {
+    const def = defOf('trainTroops');
+    expect(def.canEnable?.(f(), opts([]))).toBe('请在坐标配置页标记兵营、马厩、靶场、攻城武器厂位置');
+    expect(def.canEnable?.(f(), opts(['兵营', '马厩']))).toBe('请在坐标配置页标记靶场、攻城武器厂位置');
+    expect(def.canEnable?.(f(), opts(['兵营', '马厩', '靶场', '攻城武器厂']))).toBeNull();
+  });
+
   /** 多一个 canEnable 就意味着多一处开关拦截，必须是有意添加而不是复制粘贴带进来的 */
-  it('只有这四个功能定义了 canEnable', () => {
+  it('只有这五个功能定义了 canEnable', () => {
     const withGuard = FEATURES.filter(d => d.canEnable).map(d => d.id).sort();
-    expect(withGuard).toEqual(cases.map(c => c.id).sort());
+    expect(withGuard).toEqual([...cases.map(c => c.id), 'trainTroops'].sort());
   });
 });

@@ -110,6 +110,9 @@ export interface FeatureDef {
 /** 被自动喊话压制的功能：原 JSX 里写的是 disabled={features.autoWorldChat} */
 const suppressedByWorldChat = (f: HomeFeatures) => f.autoWorldChat;
 
+/** 自动训练兵种要求这四个建筑全部标记，缺一不可 */
+const TRAIN_BUILDINGS = ['兵营', '马厩', '靶场', '攻城武器厂'];
+
 export const FEATURES: FeatureDef[] = [
   // ── 资源采集 ──
   {
@@ -181,6 +184,11 @@ export const FEATURES: FeatureDef[] = [
     summarize: summarizeTrainTroops,
     Panel: TrainTroopsPanel,
     disabledWhen: suppressedByWorldChat,
+    // 与另外四个 canEnable 不同：要求四个建筑全部标记，且文案只列缺失的那几个
+    canEnable: (_f, options) => {
+      const missing = TRAIN_BUILDINGS.filter(b => !options.buildingOptions.includes(b));
+      return missing.length > 0 ? `请在坐标配置页标记${missing.join('、')}位置` : null;
+    },
   },
   {
     id: 'upgradeBuildings',
