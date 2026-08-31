@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react';
 import type { HomeFeatures } from '../../../plugins/rok/homeFeatures';
-import type { PanelProps } from './types';
+import type { PanelProps, PanelOptions } from './types';
 import { DEFAULT_AUTO_RECONNECT_INTERVAL_MINUTES } from '../../../plugins/rok/homeFeatures';
 import {
   summarizeGemGather,
@@ -99,6 +99,12 @@ export interface FeatureDef {
   proOnly?: boolean;
   /** 鼠标悬停提示，沿用原 JSX 的 title 文案 */
   tooltip?: string;
+  /**
+   * 开启前校验。返回提示字符串表示拒绝开启，返回 null 表示放行。
+   * 原本写在旧 JSX 的开关 onChange 里，卡片接管开关后必须在这里重建，
+   * 否则用户会勾上一个前置条件没配的功能，然后只能靠翻日志才发现没生效。
+   */
+  canEnable?: (f: HomeFeatures, options: PanelOptions) => string | null;
 }
 
 /** 被自动喊话压制的功能：原 JSX 里写的是 disabled={features.autoWorldChat} */
@@ -193,6 +199,8 @@ export const FEATURES: FeatureDef[] = [
     summarize: summarizeResearch,
     Panel: ResearchPanel,
     disabledWhen: suppressedByWorldChat,
+    canEnable: (_f, options) =>
+      options.buildingOptions.includes('学院') ? null : '请在坐标配置页标记学院位置',
   },
   {
     id: 'produceMaterial',
@@ -202,6 +210,8 @@ export const FEATURES: FeatureDef[] = [
     summarize: summarizeProduceMaterial,
     Panel: ProduceMaterialPanel,
     disabledWhen: suppressedByWorldChat,
+    canEnable: (_f, options) =>
+      options.buildingOptions.includes('铁匠铺') ? null : '请在坐标配置页标记铁匠铺位置',
   },
 
   // ── 联盟功能 ──
@@ -241,6 +251,8 @@ export const FEATURES: FeatureDef[] = [
     enabledKey: 'autoExplore',
     summarize: summarizeNoConfig,
     disabledWhen: suppressedByWorldChat,
+    canEnable: (_f, options) =>
+      options.buildingOptions.includes('斥候营地') ? null : '请在坐标配置页标记斥候营地位置',
   },
   {
     id: 'autoCaveExplore',
@@ -249,6 +261,8 @@ export const FEATURES: FeatureDef[] = [
     enabledKey: 'autoCaveExplore',
     summarize: summarizeNoConfig,
     disabledWhen: suppressedByWorldChat,
+    canEnable: (_f, options) =>
+      options.buildingOptions.includes('斥候营地') ? null : '请在坐标配置页标记斥候营地位置',
   },
   {
     id: 'autoShield',

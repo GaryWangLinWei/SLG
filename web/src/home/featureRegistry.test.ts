@@ -13,6 +13,7 @@ import {
   PRO_CARD_IDS,
   PRO_FEATURE_IDS,
 } from './featureRegistry';
+import type { PanelOptions } from './types';
 
 /** 按 id 取注册表条目；取不到直接抛，避免用例悄悄跳过 */
 const defOf = (id: string) => {
@@ -196,5 +197,41 @@ describe('isFeatureOn', () => {
       expect(typeof def.Panel, `${def.id} 的 Panel 不是函数（可能是循环依赖导致求值为 undefined）`)
         .toBe('function');
     }
+  });
+});
+
+/**
+ * canEnable 是从旧 JSX 开关 onChange 里搬过来的前置条件校验。
+ * 它只在「开启」方向生效，关闭永远不能被拦住——否则用户会被卡在一个开着的
+ * 功能上关不掉。文案必须与旧 JSX 的 alert 逐字一致。
+ */
+describe('开启前置校验 canEnable', () => {
+  const opts = (buildingOptions: string[]): PanelOptions => ({
+    buildingOptions,
+    economicTechs: [],
+    militaryTechs: [],
+  });
+
+  const cases: Array<{ id: string; building: string; message: string }> = [
+    { id: 'autoResearch', building: '学院', message: '请在坐标配置页标记学院位置' },
+    { id: 'autoExplore', building: '斥候营地', message: '请在坐标配置页标记斥候营地位置' },
+    { id: 'autoCaveExplore', building: '斥候营地', message: '请在坐标配置页标记斥候营地位置' },
+    { id: 'produceMaterial', building: '铁匠铺', message: '请在坐标配置页标记铁匠铺位置' },
+  ];
+
+  for (const c of cases) {
+    it(`${c.id} 缺少${c.building}时拒绝开启并给出原文案`, () => {
+      expect(defOf(c.id).canEnable?.(f(), opts([]))).toBe(c.message);
+    });
+
+    it(`${c.id} 已标记${c.building}时放行`, () => {
+      expect(defOf(c.id).canEnable?.(f(), opts([c.building]))).toBeNull();
+    });
+  }
+
+  /** 多一个 canEnable 就意味着多一处开关拦截，必须是有意添加而不是复制粘贴带进来的 */
+  it('只有这四个功能定义了 canEnable', () => {
+    const withGuard = FEATURES.filter(d => d.canEnable).map(d => d.id).sort();
+    expect(withGuard).toEqual(cases.map(c => c.id).sort());
   });
 });

@@ -1,5 +1,5 @@
 import { Settings2 } from 'lucide-react';
-import type { PanelFeatures } from '../types';
+import type { PanelFeatures, PanelOptions } from '../types';
 import { applyToggle, isFeatureOn, type FeatureDef } from '../featureRegistry';
 import { Toggle } from './Toggle';
 
@@ -12,6 +12,8 @@ interface FeatureCardProps {
   def: FeatureDef;
   features: PanelFeatures;
   setFeatures: (next: PanelFeatures) => void;
+  /** canEnable 校验用（读 buildingOptions） */
+  options: PanelOptions;
   /** PRO 锁定 */
   locked: boolean;
   onOpenPanel: (def: FeatureDef) => void;
@@ -32,10 +34,25 @@ function ProBadge() {
   );
 }
 
-export function FeatureCard({ def, features, setFeatures, locked, onOpenPanel }: FeatureCardProps) {
+export function FeatureCard({ def, features, setFeatures, options, locked, onOpenPanel }: FeatureCardProps) {
   const on = isFeatureOn(def, features);
   const disabled = locked || Boolean(def.disabledWhen?.(features));
   const summary = def.summarize(features);
+
+  /**
+   * 开启前跑 canEnable 前置校验（关闭永不拦截）。
+   * 用 alert 是延续旧 JSX 的行为，不在这里另造一套内联错误 UI。
+   */
+  const handleToggle = (next: boolean) => {
+    if (next) {
+      const reason = def.canEnable?.(features, options);
+      if (reason) {
+        alert(reason);
+        return;
+      }
+    }
+    setFeatures(applyToggle(def, features, next));
+  };
 
   return (
     <div
@@ -74,7 +91,7 @@ export function FeatureCard({ def, features, setFeatures, locked, onOpenPanel }:
               on={on}
               disabled={disabled}
               label={def.title}
-              onChange={next => setFeatures(applyToggle(def, features, next))}
+              onChange={next => handleToggle(next)}
             />
           )}
         </span>

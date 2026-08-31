@@ -1,5 +1,5 @@
 import { Gem, Swords, Hammer, Users, Settings2, Megaphone, type LucideIcon } from 'lucide-react';
-import type { PanelFeatures } from '../types';
+import type { PanelFeatures, PanelOptions } from '../types';
 import {
   FEATURE_GROUPS,
   featuresOfGroup,
@@ -23,6 +23,8 @@ const GROUP_ICONS: Record<GroupIconName, LucideIcon> = {
 interface FeatureGridProps {
   features: PanelFeatures;
   setFeatures: (next: PanelFeatures) => void;
+  /** 透传给卡片：canEnable 校验需要读 buildingOptions */
+  options: PanelOptions;
   isLocked: (featureId: string) => boolean;
   onOpenPanel: (def: FeatureDef) => void;
 }
@@ -50,6 +52,7 @@ function CardGrid({
   cols,
   features,
   setFeatures,
+  options,
   isLocked,
   onOpenPanel,
 }: {
@@ -57,6 +60,7 @@ function CardGrid({
   cols: string;
   features: PanelFeatures;
   setFeatures: (next: PanelFeatures) => void;
+  options: PanelOptions;
   isLocked: (featureId: string) => boolean;
   onOpenPanel: (def: FeatureDef) => void;
 }) {
@@ -68,6 +72,7 @@ function CardGrid({
           def={def}
           features={features}
           setFeatures={setFeatures}
+          options={options}
           locked={isLocked(def.id)}
           onOpenPanel={onOpenPanel}
         />
@@ -76,7 +81,7 @@ function CardGrid({
   );
 }
 
-export function FeatureGrid({ features, setFeatures, isLocked, onOpenPanel }: FeatureGridProps) {
+export function FeatureGrid({ features, setFeatures, options, isLocked, onOpenPanel }: FeatureGridProps) {
   return (
     <div className="flex flex-col gap-5">
       {FEATURE_GROUPS.map(group => {
@@ -92,6 +97,7 @@ export function FeatureGrid({ features, setFeatures, isLocked, onOpenPanel }: Fe
                 defs={defs}
                 features={features}
                 setFeatures={setFeatures}
+                options={options}
                 isLocked={isLocked}
                 onOpenPanel={onOpenPanel}
               />
@@ -103,6 +109,7 @@ export function FeatureGrid({ features, setFeatures, isLocked, onOpenPanel }: Fe
                 cols="min-[900px]:grid-cols-2 min-[1200px]:grid-cols-3 min-[1600px]:grid-cols-4"
                 features={features}
                 setFeatures={setFeatures}
+                options={options}
                 isLocked={isLocked}
                 onOpenPanel={onOpenPanel}
               />
@@ -121,6 +128,7 @@ export function FeatureGrid({ features, setFeatures, isLocked, onOpenPanel }: Fe
                   cols="min-[900px]:grid-cols-2"
                   features={features}
                   setFeatures={setFeatures}
+                  options={options}
                   isLocked={isLocked}
                   onOpenPanel={onOpenPanel}
                 />

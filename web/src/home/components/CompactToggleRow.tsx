@@ -1,5 +1,5 @@
 import { Settings2 } from 'lucide-react';
-import type { PanelFeatures } from '../types';
+import type { PanelFeatures, PanelOptions } from '../types';
 import { applyToggle, isFeatureOn, type FeatureDef } from '../featureRegistry';
 import { Toggle } from './Toggle';
 
@@ -12,6 +12,8 @@ interface CompactToggleRowProps {
   defs: FeatureDef[];
   features: PanelFeatures;
   setFeatures: (next: PanelFeatures) => void;
+  /** canEnable 校验用（读 buildingOptions） */
+  options: PanelOptions;
   isLocked: (featureId: string) => boolean;
   onOpenPanel: (def: FeatureDef) => void;
 }
@@ -20,6 +22,7 @@ export function CompactToggleRow({
   defs,
   features,
   setFeatures,
+  options,
   isLocked,
   onOpenPanel,
 }: CompactToggleRowProps) {
@@ -30,6 +33,17 @@ export function CompactToggleRow({
         const locked = isLocked(def.id);
         const disabled = locked || Boolean(def.disabledWhen?.(features));
         const summary = def.summarize(features);
+        /** 开启前跑 canEnable 前置校验（关闭永不拦截），与 FeatureCard 一致 */
+        const handleToggle = (next: boolean) => {
+          if (next) {
+            const reason = def.canEnable?.(features, options);
+            if (reason) {
+              alert(reason);
+              return;
+            }
+          }
+          setFeatures(applyToggle(def, features, next));
+        };
 
         return (
           <div
@@ -59,7 +73,7 @@ export function CompactToggleRow({
                 on={on}
                 disabled={disabled}
                 label={def.title}
-                onChange={next => setFeatures(applyToggle(def, features, next))}
+                onChange={next => handleToggle(next)}
               />
             )}
             {def.Panel && (
