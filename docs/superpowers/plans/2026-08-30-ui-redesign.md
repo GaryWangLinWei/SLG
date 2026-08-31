@@ -3515,6 +3515,10 @@ grep -o 'hover\:bg-\[var(--bg-hover)\]:hover{[^}]*}' web/dist/assets/*.css
 
   **这条值得记住的教训**：`pointer-events-none` 只拦指针不拦键盘，所以它不能单独用来表达「禁用」。给一个原本键盘不可达的控件补上表单元素时，要同时检查所有压制路径是否都覆盖了键盘。
 
+  **已全库量化，无需开后续任务**：`web/src` 下共 15 处 `pointer-events-none`，逐一核对后**没有第二处存在同样的洞**。`JoinRallyPanel` 的七个 `disabled` 表达式现已全部含 `disabled ||`（`:31`/`:40` 逐字相同的三元组，其余五个逐字相同的二元组）；`Config.tsx:499` 那处是地图坐标标记点（红点 + 名称气泡，纯装饰不可交互），不是禁用包裹。
+
+  粗筛脚本有个坑值得记：用 `indexOf('>')` 找标签结束会被箭头函数 `e =>` 里的 `>` 提前截断，从而看不到后面的 `disabled`，产生假阳性。这类扫描的结论必须逐条人工确认再下判断。
+
 **顺带纠正了两个数字**：`sr-only peer` 站点是 **16 个**（原有 14 而非先前记的 15）；差额来自三个「有 `sr-only` 无 `peer`」的输入（`AccountScheduleBar:135`、`GemGatherPanel:34`、`RunControlBar:203`），已列入下面第 11 项。
 
 
