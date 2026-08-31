@@ -17,7 +17,7 @@ interface RunningControlState {
   runningIntent: boolean;
 }
 
-interface RunningControlView {
+export interface RunningControlView {
   bannerText: '状态读取中' | '启动中' | '停止中' | '运行中' | '准备就绪';
   action: RunningControlAction;
   disabled: boolean;
