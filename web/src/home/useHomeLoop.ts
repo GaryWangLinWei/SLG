@@ -194,18 +194,6 @@ function clearLoopState() {
   try { sessionStorage.removeItem(LOOP_STATE_KEY); } catch {}
 }
 
-export function clearCompleted(
-  selected: string[],
-  completed: boolean[]
-): { selected: string[]; completed: boolean[] } {
-  // Keep only uncompleted non-empty items
-  const remaining = selected.filter((_, i) => !completed[i] && selected[i] !== '');
-  // Pad to 5 slots
-  const newSelected = [...remaining, ...Array(5 - remaining.length).fill('')] as string[];
-  const newCompleted = newSelected.map(() => false) as boolean[];
-  return { selected: newSelected, completed: newCompleted };
-}
-
 // 开发期多实例守卫的存活实例计数；递减必须放在 effect cleanup 里，
 // 否则 StrictMode 的「挂载-卸载-再挂载」会让计数虚高、误报。
 let mountedInstances = 0;

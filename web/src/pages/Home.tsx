@@ -2,7 +2,8 @@ import { Fragment } from 'react';
 import { Link } from 'react-router-dom';
 import { MIN_COLLECT_RESOURCES_INTERVAL_MINUTES, TeamPageChoice } from '../../../plugins/rok/homeFeatures';
 import { TEAM_PAGE_OPTIONS } from '../home/teamPage';
-import { useHomeLoop, MAX_SWITCH_SLOTS, clearCompleted, setLoopCompletedBuildings, setLoopCompletedTechs } from '../home/useHomeLoop';
+import { useHomeLoop, MAX_SWITCH_SLOTS, setLoopCompletedBuildings, setLoopCompletedTechs } from '../home/useHomeLoop';
+import { clearCompleted } from '../home/clearCompleted';
 import { deriveProfileKinds, validateSwitchProfiles } from '../utils/accountSwitchPlan';
 import { TechSelect } from '../home/components/TechSelect';
 
