@@ -29,6 +29,9 @@ import { TrainTroopsPanel } from './panels/TrainTroopsPanel';
 import { ProduceMaterialPanel } from './panels/ProduceMaterialPanel';
 import { UpgradeBuildingsPanel } from './panels/UpgradeBuildingsPanel';
 import { ResearchPanel } from './panels/ResearchPanel';
+import { DonateAlliancePanel } from './panels/DonateAlliancePanel';
+import { ReconnectPanel } from './panels/ReconnectPanel';
+import { WorldChatPanel } from './panels/WorldChatPanel';
 
 /** HomeFeatures 中所有布尔字段的键名，编译期约束 enabledKey 不会写错 */
 export type BooleanFeatureKey = {
@@ -226,6 +229,7 @@ export const FEATURES: FeatureDef[] = [
     title: '联盟科技捐献',
     enabledKey: 'donateAllianceTechEnabled',
     summarize: summarizeDonateTech,
+    Panel: DonateAlliancePanel,
     disabledWhen: suppressedByWorldChat,
   },
 
@@ -267,6 +271,7 @@ export const FEATURES: FeatureDef[] = [
       autoReconnectIntervalMinutes: on ? DEFAULT_AUTO_RECONNECT_INTERVAL_MINUTES : 0,
     }),
     summarize: summarizeReconnect,
+    Panel: ReconnectPanel,
     disabledWhen: suppressedByWorldChat,
   },
 
@@ -277,6 +282,7 @@ export const FEATURES: FeatureDef[] = [
     title: '自动喊话',
     enabledKey: 'autoWorldChat',
     summarize: summarizeWorldChat,
+    Panel: WorldChatPanel,
     tooltip: '开启后其他所有功能暂停',
   },
 ];
