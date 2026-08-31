@@ -3507,7 +3507,13 @@ grep -o 'hover\:bg-\[var(--bg-hover)\]:hover{[^}]*}' web/dist/assets/*.css
 - `e580708` **`ResearchPanel` 接 `disabled` + `TechSelect` 新增 `disabled` prop** —— 全部 13 个面板里唯一的功能性不对称。喊话模式压制时，升级建筑的队列置灰而研究科技照样可编辑，两者一个齿轮之隔、形态相同、行为相反。`TechSelect` 本身没有 `disabled` prop，所以是新增而非仅透传。实现上有个陷阱：`TechSelect` 内部持有开关状态，只 gate 渲染会让 `open` 保持 `true`、等 `disabled` 翻回来时静默重开，所以加了 `useEffect(..., [disabled])` 做 `setOpen(false)`。
 - `e4e5a17` **`JoinRallyPanel` 城寨/洛哈补真实 `<input>`** —— 原为 `<label onClick>` + 自绘方框，键盘到不了、辅助技术读不到选中态。从旧 JSX 忠实照抄而来（既有问题非本次引入），但已是唯一异类。陷阱是**双触发**：label 内加 input 后必须同时删掉 label 的 `onClick`，否则一次点击切换两次、表现为「点了没反应」。
 - `89a8d3b` **补 `focus-visible` 环** —— 彩色 `focus:border-emerald-500` 被正确当装饰删除但无替代物。**实际受影响的是 11 个控件而非评审点名的 4 个**（评审是采样）：另外七个在 `WorldChatPanel:34,48` 和 `GemGatherPanel:98,104,133,149,170`。统一用 `focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]`，选 `ring-2` 是因为这些控件本身有 1px `--border-default` 边框、而 `--border-strong` 是邻近灰，1px 环只像边框变粗；且 `AccountScheduleBar:209` 是 `bg-transparent` 无边框，1px 更易看漏。
-- `483c693` **`UpgradeBuildingsPanel` 清除按钮补同样的禁用守卫** —— 修 `ResearchPanel` 时守住了它的按钮却留下姊妹面板同一按钮没守，等于把不对称换了个方向。注意早返回放在已有的 `e.preventDefault()` **之后**：那个调用是防表单提交，禁用时也不该让副作用溢出。
+- `483c693` **`UpgradeBuildingsPanel` 清除按钮补同样的禁用守卫** —— 修 `ResearchPanel` 时守住了它的按钮却留下姊妹面板同一按钮没守，等于把不对称换了个方向。
+
+  关于其中 `e.preventDefault()` 与早返回的顺序：**它无关紧要，别当成承重的。** 实施时的理由是「`preventDefault` 防表单提交、禁用时也不该让副作用溢出」，但这个说法站不住——`disabled` 的按钮根本不派发 click 事件，所以处理器里两句都不会执行。`if (disabled) return` 是纵深防御而非活守卫。防御本身没错，只是不该被描述成有意义的排序。
+
+- **`e4e5a17` 引入的新洞已在后续提交补上**：那两个新 input 只守了 `!features.joinRallyEnabled`，没守面板级 `disabled`；而外层包裹用的 `pointer-events-none` **不拦键盘**。修复前它们没有表单元素、键盘到不了，所以这个洞是随无障碍修复一起新可达的——喊话模式压制该功能时，Tab + Space 仍能切换字段。同面板 `:12`、`:94` 有同类既有洞，一并补齐（正确形态见同文件 `:39`：`disabled={disabled || !features.joinRallyEnabled}`）。
+
+  **这条值得记住的教训**：`pointer-events-none` 只拦指针不拦键盘，所以它不能单独用来表达「禁用」。给一个原本键盘不可达的控件补上表单元素时，要同时检查所有压制路径是否都覆盖了键盘。
 
 **顺带纠正了两个数字**：`sr-only peer` 站点是 **16 个**（原有 14 而非先前记的 15）；差额来自三个「有 `sr-only` 无 `peer`」的输入（`AccountScheduleBar:135`、`GemGatherPanel:34`、`RunControlBar:203`），已列入下面第 11 项。
 
