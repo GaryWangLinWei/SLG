@@ -28,15 +28,17 @@ export function UpgradeBuildingsPanel({ features, setFeatures, disabled, options
         ))}
         {features.completedBuildings.some(Boolean) && (
           <button
+            disabled={disabled}
             onClick={(e) => {
               e.preventDefault();
+              if (disabled) return;
               const { selected, completed } = clearCompleted(features.selectedBuildings, features.completedBuildings);
               syncLoopCompleted('buildings', completed);
               // 原代码用 setFeatures(prev => ...)；这里换成值形式。等价：clearCompleted 的入参
               // 已经取自闭包的 features，所以 prev 与该闭包值必然是同一快照。
               setFeatures({ ...features, selectedBuildings: selected, completedBuildings: completed });
             }}
-            className="px-2 py-1 text-xs rounded-[var(--radius)] whitespace-nowrap transition-colors" style={{ background: 'var(--bg-subtle)', color: 'var(--danger)' }}
+            className="px-2 py-1 text-xs rounded-[var(--radius)] whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed" style={{ background: 'var(--bg-subtle)', color: 'var(--danger)' }}
           >
             清除已完成
           </button>
