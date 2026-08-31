@@ -4,8 +4,6 @@ const TRAIN_TIERS = [1, 2, 3, 4, 5];
 
 const TRAIN_BUILDINGS = ['兵营', '马厩', '靶场', '攻城武器厂'] as const;
 
-const BUILDING_ICONS: Record<string, string> = { 兵营: '⚔️', 马厩: '🐴', 靶场: '🎯', 攻城武器厂: '⚙️' };
-
 export function TrainTroopsPanel({ features, setFeatures, disabled }: PanelProps) {
   return (
     <div className="flex flex-col gap-3">
@@ -17,7 +15,7 @@ export function TrainTroopsPanel({ features, setFeatures, disabled }: PanelProps
           const promoteDisabled = disabled || tier <= 1;
           return (
           <div key={building} className="flex items-center gap-2">
-            <span className="text-xs text-slate-500 w-20 whitespace-nowrap">{BUILDING_ICONS[building]} {building}</span>
+            <span className="text-xs text-slate-500 w-20 whitespace-nowrap">{building}</span>
             <select value={tier} disabled={disabled} onChange={(e) => {
               const next = { ...features.trainTasks as Record<string, number>, [building]: Number(e.target.value) };
               setFeatures({ ...features, trainTasks: next });

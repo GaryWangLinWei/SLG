@@ -10,7 +10,7 @@ const MESSAGE_SLOTS = [0, 1, 2];
  * 注册表里也没给它 disabledWhen。控件上的 disabled 读的是 features.autoWorldChat
  * 本身（喊话跑起来之后不允许改消息 / 间隔），与原 JSX 语义一致。
  *
- * 「⚠ 喊话模式已开启，其他功能已暂停」这句提示不在这里——FeatureGrid 已经为独占
+ * 「喊话模式已开启，其他功能已暂停」这句提示不在这里——FeatureGrid 已经为独占
  * 分组统一渲染了，抄进来会重复。
  */
 export function WorldChatPanel({ features, setFeatures }: PanelProps) {

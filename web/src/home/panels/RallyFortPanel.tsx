@@ -1,3 +1,4 @@
+import { Check } from 'lucide-react';
 import type { HomeFeatures, TeamPageChoice } from '../../../../plugins/rok/homeFeatures';
 import { TEAM_PAGE_OPTIONS } from '../teamPage';
 import type { PanelProps } from '../types';
@@ -81,7 +82,7 @@ export function RallyFortPanel({ features, setFeatures, disabled }: PanelProps) 
             className="sr-only peer" />
           <span className={`w-[16px] h-[16px] rounded-[4px] border-2 flex items-center justify-center text-[11px] leading-none ${
             features.rallyFortMarauder ? 'bg-amber-500 border-amber-500 text-white' : 'bg-white border-slate-300 text-transparent'
-          }`}>✓</span>
+          }`}>{features.rallyFortMarauder && <Check className="h-3 w-3" />}</span>
           劫掠者城寨
         </label>
       </div>

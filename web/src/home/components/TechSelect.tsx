@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { Check } from 'lucide-react';
 
 // 从 Home.tsx 原样搬迁，逻辑未改。
 export function TechSelect({ value, onChange, excludeValues, economicTechs, militaryTechs, completed }: {
@@ -33,7 +34,10 @@ export function TechSelect({ value, onChange, excludeValues, economicTechs, mili
         onClick={() => { setOpen(!open); setActiveTab(null); }}
         className={`px-2 py-1 bg-gray-50 rounded text-sm border w-24 text-left truncate flex items-center justify-between ${completed ? 'text-green-600 border-green-500' : 'border-gray-300'}`}
       >
-        <span className="truncate">{completed && value ? `✅ ${value}` : (value || <span className="text-gray-400">-</span>)}</span>
+        <span className="truncate flex items-center gap-1">
+          {completed && value && <Check className="h-3.5 w-3.5 flex-shrink-0" />}
+          <span className="truncate">{value || <span className="text-gray-400">-</span>}</span>
+        </span>
         {value && (
           <span className="ml-1 text-gray-400 hover:text-gray-700 flex-shrink-0" onClick={(e) => { e.stopPropagation(); onChange(''); }}>×</span>
         )}

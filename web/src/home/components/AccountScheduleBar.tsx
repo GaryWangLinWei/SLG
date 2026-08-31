@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import { Info } from 'lucide-react';
+import { AlertTriangle, Info } from 'lucide-react';
 import type { PanelFeatures } from '../types';
 import { deriveProfileKinds, validateSwitchProfiles } from '../../utils/accountSwitchPlan';
 import type { ProfileSwitchMeta } from '../../utils/accountSwitchPlan';
@@ -59,7 +59,6 @@ export function AccountScheduleBar({
           onClick={() => setExpanded(true)}
           className="w-full px-4 py-3 flex items-center gap-2 text-left hover:bg-amber-100/40 transition-colors rounded-xl"
         >
-          <span className={`w-7 h-7 rounded-lg flex items-center justify-center text-white text-sm shadow ${locked ? 'bg-amber-300' : 'bg-amber-400'}`}>🔀</span>
           <span className="flex items-center gap-1.5 font-semibold text-sm text-slate-800">
             <span>账号调度：{features.autoSwitchAccount && !locked ? '开启' : '关闭'}</span>
             <span
@@ -81,7 +80,6 @@ export function AccountScheduleBar({
         <div className="p-4">
           {/* 头部 */}
           <div className="flex items-center gap-3 mb-3">
-            <span className={`w-8 h-8 rounded-lg flex items-center justify-center text-white text-base shadow ${locked ? 'bg-amber-300' : 'bg-amber-400'}`}>🔀</span>
             <div>
               <div className="flex items-center gap-1.5">
                 <h3 className="font-bold text-sm text-slate-800">账号调度</h3>
@@ -236,7 +234,12 @@ export function AccountScheduleBar({
               if (x.reason === 'invalid-starred-index') return `${x.profileName}: 星标序号必须是 ≥1 的整数`;
               return `${x.profileName}: 星标序号与同账号其它方案重复`;
             });
-            return <p className="mt-1 text-xs text-rose-600">⚠️ {texts.join('；')}</p>;
+            return (
+              <p className="mt-1 text-xs text-rose-600 flex items-center gap-1">
+                <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />
+                <span>{texts.join('；')}</span>
+              </p>
+            );
           })()}
         </div>
       )}

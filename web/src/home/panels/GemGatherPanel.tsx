@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Check } from 'lucide-react';
 import type { TeamPageChoice } from '../../../../plugins/rok/homeFeatures';
 import { TEAM_PAGE_OPTIONS } from '../teamPage';
 import type { PanelProps } from '../types';
@@ -190,7 +191,7 @@ export function GemGatherPanel({ features, setFeatures, disabled, isLocked }: Pa
                   className="sr-only peer" />
                 <span className={`w-[18px] h-[18px] rounded-[5px] border-2 flex items-center justify-center text-[11px] ${
                   (features.gemGatherHumanSwipe ?? true) ? 'bg-amber-500 border-amber-500 text-white' : 'bg-white border-slate-300 text-transparent'
-                }`}>✓</span>
+                }`}>{(features.gemGatherHumanSwipe ?? true) && <Check className="h-3 w-3" />}</span>
                 拟人滑动
               </label>
               <span className="text-xs text-slate-400">勾选后出现卡住或者变慢请取消勾选</span>
@@ -225,7 +226,7 @@ export function GemGatherPanel({ features, setFeatures, disabled, isLocked }: Pa
                   className="sr-only peer" />
                 <span className={`w-[18px] h-[18px] rounded-[5px] border-2 flex items-center justify-center text-[11px] ${
                   features.gemGatherSharedOnly ? 'bg-rose-500 border-rose-500 text-white' : 'bg-white border-slate-300 text-transparent'
-                }`}>✓</span>
+                }`}>{features.gemGatherSharedOnly && <Check className="h-3 w-3" />}</span>
                 采集分享矿(大号用)
               </label>
               <span className="text-xs text-slate-400">不搜矿，只采集小号分享的矿</span>
@@ -245,7 +246,7 @@ export function GemGatherPanel({ features, setFeatures, disabled, isLocked }: Pa
                   className="sr-only peer" />
                 <span className={`w-[18px] h-[18px] rounded-[5px] border-2 flex items-center justify-center text-[11px] ${
                   features.shareGemEnabled ? 'bg-rose-500 border-rose-500 text-white' : 'bg-white border-slate-300 text-transparent'
-                }`}>✓</span>
+                }`}>{features.shareGemEnabled && <Check className="h-3 w-3" />}</span>
                 分享宝石矿(小号用)
               </label>
               <span className="text-xs text-slate-400">不采集，只分享宝石矿给大号</span>
