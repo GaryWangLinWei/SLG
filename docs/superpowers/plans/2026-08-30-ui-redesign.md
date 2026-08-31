@@ -3450,3 +3450,20 @@ Task 6 的代码质量评审提了两个可选建议，都被明确驳回，记�
 
 另外 `PanelProps` 比设计文档多了一个 `isLocked` 字段，原因写在 Task 12 Step 2：宝石面板里的 `shareGem` 是受 PRO 限制的**子选项**，它的锁定判定不在卡片层。
 
+
+---
+
+## 附：Task 18 的字段覆盖核实（编排者亲自做的）
+
+删掉 1470 行旧 JSX 后最该回答的问题是：**旧 UI 能写的配置字段，新 UI 是不是都还能写。** 这个用机械方法核实过了，不依赖任何 agent 的自报。
+
+方法：从 `df1128e^:web/src/pages/Home.tsx` 提取所有 `setFeatures({ ...features|prev, X:` 的目标字段，与 `web/src/home/` 下面板/组件的同类写法、加上注册表的 `enabledKey` 和 `setEnabled` 路径，做集合比对。
+
+结论：
+
+- 旧 UI 可写的 **70** 个字段，新 UI **全部覆盖，零丢失**
+- 新 UI 多出 `attackDetectEnabled`——自动开盾用 `setEnabled` 同时写 `attackDetectEnabled` 与 `autoShieldEnabled`，旧文件里的写法没被 grep 模式命中而已，不是新增能力
+
+顺带印证了 Task 6 定下的 `setEnabled` 覆盖机制真的在承重：它是唯一「一个开关写两个字段」的特例，若当初被简化成写一个字段，这次比对就会显示 `autoShieldEnabled` 丢失。
+
+**注意 `comm` 的坑**：两个输入都必须已排序，否则它会输出一堆假阳性并在末尾才提示 `input is not in sorted order`。第一次比对就是这么错的——追加构建的文件只在显示时排了序，没写回。
