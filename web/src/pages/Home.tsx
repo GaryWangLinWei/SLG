@@ -57,6 +57,8 @@ export function HomePage() {
           deviceConnected={loop.deviceConnected}
           deviceLoading={loop.deviceLoading}
           activeConfigName={loop.activeConfigName}
+          configNames={loop.configNames}
+          onConfigSwitch={loop.handleConfigSwitch}
           gemStatus={formatGemStatus({
             enabled: loop.features.gemGatherEnabled,
             initialCount: loop.gemInitialCount,

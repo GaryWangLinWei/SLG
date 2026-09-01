@@ -14,6 +14,10 @@ interface RunControlBarProps {
   deviceConnected: boolean;
   deviceLoading: boolean;
   activeConfigName: string;
+  /** 可切换的配置方案名，为空时「身份」退化为只读文字 */
+  configNames: string[];
+  /** 切换当前配置方案；运行中禁用（切号循环依赖 activeConfigName） */
+  onConfigSwitch: (name: string) => void;
   /** 宝石运行时状态文案，无内容时为 null */
   gemStatus: string | null;
   features: PanelFeatures;
@@ -45,6 +49,8 @@ export function RunControlBar({
   deviceConnected,
   deviceLoading,
   activeConfigName,
+  configNames,
+  onConfigSwitch,
   gemStatus,
   features,
   setFeatures,
@@ -168,9 +174,29 @@ export function RunControlBar({
         {activeConfigName && (
           <>
             <Separator />
-            <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-              身份 {activeConfigName}
-            </span>
+            {configNames.length > 0 ? (
+              <label className="flex items-center gap-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                身份
+                <select
+                  value={activeConfigName}
+                  onChange={(e) => {
+                    if (e.target.value !== activeConfigName) onConfigSwitch(e.target.value);
+                  }}
+                  disabled={running}
+                  title={running ? '运行中无法切换配置，请先停止' : undefined}
+                  className="rounded-[var(--radius-sm)] border px-1.5 py-0.5 text-xs bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)] disabled:opacity-50 disabled:cursor-not-allowed"
+                  style={{ borderColor: 'var(--border)' }}
+                >
+                  {configNames.map((n) => (
+                    <option key={n} value={n}>{n}</option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                身份 {activeConfigName}
+              </span>
+            )}
           </>
         )}
 
