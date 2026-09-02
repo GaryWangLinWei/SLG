@@ -14,8 +14,8 @@ interface LogPanelProps {
 export function LogPanel({ logs, containerRef }: LogPanelProps) {
   return (
     <div
-      className="mt-5 rounded-[var(--radius)] border p-4"
-      style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)' }}
+      className="rounded-[var(--radius)] border p-4"
+      style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', boxShadow: 'var(--card-shadow)' }}
     >
       <div className="mb-3 flex items-center justify-between">
         <div className="flex items-center gap-2">
@@ -25,7 +25,7 @@ export function LogPanel({ logs, containerRef }: LogPanelProps) {
           </h3>
         </div>
         <Link to="/tasks" className="text-xs" style={{ color: 'var(--text-muted)' }}>
-          调试
+          任务日志
         </Link>
       </div>
       <div

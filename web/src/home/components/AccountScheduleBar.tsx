@@ -1,8 +1,9 @@
 import { Fragment } from 'react';
-import { AlertTriangle, Info } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronRight, Info } from 'lucide-react';
 import type { PanelFeatures } from '../types';
 import { deriveProfileKinds, validateSwitchProfiles } from '../../utils/accountSwitchPlan';
 import type { ProfileSwitchMeta } from '../../utils/accountSwitchPlan';
+import { openExternalUrl } from '../../utils/openExternalUrl';
 
 /**
  * 账号调度条：不是 18 个功能卡之一，而是运行控制栏与功能网格之间的独立一层。
@@ -46,24 +47,31 @@ export function AccountScheduleBar({
 }: AccountScheduleBarProps) {
   return (
     <div
-      className={`mb-4 relative rounded-[var(--radius)] border ${locked ? 'border-dashed' : ''}`}
+      className={`relative rounded-[var(--radius)] border ${locked ? 'border-dashed' : ''}`}
       style={{
-        background: locked ? 'var(--warning-bg)' : 'var(--bg-surface)',
+        background: locked ? 'var(--bg-subtle)' : 'var(--bg-surface)',
         borderColor: locked
-          ? 'var(--warning-border)'
+          ? 'var(--border-default)'
           : features.autoSwitchAccount
-            ? 'var(--border-strong)'
+            ? 'var(--accent)'
             : 'var(--border-default)',
+        boxShadow: locked
+          ? undefined
+          : features.autoSwitchAccount
+            ? 'var(--card-shadow), 0 0 0 1px var(--accent-soft), 0 0 12px var(--accent-soft)'
+            : 'var(--card-shadow)',
       }}
     >
       {locked && (
-        <span
-          className="absolute -top-1.5 right-3 z-10 flex items-center gap-1 rounded-[var(--radius-full)] px-2 py-0.5 text-[11px] font-bold"
-          style={{ background: 'var(--warning)', color: '#fff' }}
+        <button
+          type="button"
+          onClick={() => openExternalUrl('https://slgbot.com')}
+          className="absolute -top-1.5 right-3 z-10 flex items-center gap-1 rounded-[var(--radius-full)] px-2 py-0.5 text-[11px] font-bold transition-colors hover:opacity-90"
+          style={{ background: 'var(--action)', color: 'var(--action-text)' }}
           title="升级到 Pro 解锁"
         >
-          PRO
-        </span>
+          PRO ↗
+        </button>
       )}
       {!expanded ? (
         <button
@@ -73,21 +81,30 @@ export function AccountScheduleBar({
         >
           <span className="flex items-center gap-1.5 font-semibold text-sm" style={{ color: 'var(--text-primary)' }}>
             <span>账号调度：{features.autoSwitchAccount && !locked ? '开启' : '关闭'}</span>
+            {/* 外层是 button，嵌套 button 非法；用 role+tabIndex 换取键盘可达性 */}
             <span
-              role="img"
+              role="button"
+              tabIndex={0}
               aria-label="账号调度说明"
               title="在两个账号配置方案之间自动切换。按时间轮换：到达设定时长后切号；按轮次轮换：完成设定轮数后切号；寨子模式：根据城寨任务结果切号；组合采集：小号分享宝石矿、大号采集分享矿。连体号：在同一游戏账号的主号与连体角色间切换（配置页把类型设为&quot;连体号&quot;并填主号编号）；触发时机仍由上方模式决定。"
               className="inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-[var(--radius-full)] text-[10px] font-bold leading-none transition-colors"
               style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
               onClick={(e) => {
                 e.stopPropagation();
-                window.open('https://slgbot.com#qa-account-schedule-modes', '_blank', 'noopener,noreferrer');
+                openExternalUrl('https://slgbot.com#qa-account-schedule-modes');
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  openExternalUrl('https://slgbot.com#qa-account-schedule-modes');
+                }
               }}
             >
               ?
             </span>
           </span>
-          <span className="ml-auto text-2xl leading-none" style={{ color: 'var(--text-muted)' }}>▸</span>
+          <ChevronRight className="ml-auto h-5 w-5" style={{ color: 'var(--text-muted)' }} />
         </button>
       ) : (
         <div className="p-4">
@@ -96,16 +113,16 @@ export function AccountScheduleBar({
             <div>
               <div className="flex items-center gap-1.5">
                 <h3 className="font-bold text-sm" style={{ color: 'var(--text-primary)' }}>账号调度</h3>
-                <span
-                  role="img"
+                <button
+                  type="button"
                   aria-label="账号调度说明"
                   title="在两个账号配置方案之间自动切换。按时间轮换：到达设定时长后切号；按轮次轮换：完成设定轮数后切号；寨子模式：根据城寨任务结果切号；组合采集：小号分享宝石矿、大号采集分享矿。连体号：在同一游戏账号的主号与连体角色间切换（配置页把类型设为&quot;连体号&quot;并填主号编号）；触发时机仍由上方模式决定。"
-                  onClick={() => window.open('https://slgbot.com#qa-account-schedule-modes', '_blank', 'noopener,noreferrer')}
-                  className="inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-[var(--radius-full)] text-[10px] font-bold leading-none transition-colors"
+                  onClick={() => openExternalUrl('https://slgbot.com#qa-account-schedule-modes')}
+                  className="inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-[var(--radius-full)] text-[10px] font-bold leading-none transition-colors hover:opacity-70"
                   style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
                 >
                   ?
-                </span>
+                </button>
               </div>
               <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>请先在坐标配置页中添加账号，填入账号编号</p>
             </div>
@@ -144,14 +161,17 @@ export function AccountScheduleBar({
             <button
               type="button"
               onClick={() => setExpanded(false)}
-              className="px-1 text-2xl leading-none"
+              className="px-1"
               style={{ color: 'var(--text-muted)' }}
               title="收起"
-            >▾</button>
+              aria-label="收起账号调度"
+            >
+              <ChevronDown className="h-5 w-5" />
+            </button>
           </div>
 
           {/* Profile 横向队列 */}
-          <div className="rounded-[var(--radius)] p-3" style={{ background: 'var(--bg-subtle)' }}>
+          <div className="rounded-[var(--radius)] p-3">
             <div className="flex items-center gap-2 flex-wrap">
               {(() => {
                 const ids: string[] = (features.switchProfileIds || []).slice(0, maxSwitchSlots);
@@ -263,7 +283,7 @@ export function AccountScheduleBar({
             </div>
           </div>
 
-          <p className="mt-2 text-xs flex items-center gap-1" style={{ color: 'var(--text-secondary)' }}><Info className="h-3.5 w-3.5" /><span>切号后自动加载对应方案的全部功能设置 · 共 {maxSwitchSlots} 个身份参与轮换{maxSwitchSlots > 2 && <span style={{ color: 'var(--text-muted)' }}>（开发模式）</span>}</span></p>
+          <p className="mt-2 text-xs flex items-center gap-1" style={{ color: 'var(--text-secondary)' }}><Info className="h-3.5 w-3.5" /><span>切号后自动加载对应方案的全部功能设置 · 共 {maxSwitchSlots} 个身份参与轮换{maxSwitchSlots > 2 && import.meta.env.DEV && <span style={{ color: 'var(--text-muted)' }}>（开发模式）</span>}</span></p>
           {(() => {
             const issues = validateSwitchProfiles(toSwitchMeta((features.switchProfileIds || []).slice(0, maxSwitchSlots)));
             if (issues.length === 0) return null;

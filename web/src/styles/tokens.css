@@ -1,55 +1,87 @@
 /* web/src/styles/tokens.css
- * 克制中性风格的设计 token。
- * 组件一律引用变量，不要在组件里写死颜色——将来加深色主题只需在此新增一套变量值。
+ * 「战旗指挥官」浅色版设计 token：暖白底 + 战旗金（行动/品牌）+ 翠绿（运行态）。
+ * 组件一律引用变量，不要在组件里写死颜色——调整主题只需在此改值。
+ *
+ * 文字对比度按 WCAG 2.2 AA 校验（正文 4.5:1）：
+ *   text-secondary 6.6:1 · text-muted 4.9:1 · text-disabled 2.9:1（仅装饰性占位）
  */
 :root {
-  /* 背景层级：页面 → 卡片 → 输入框 */
-  --bg-page: #fafafa;
+  /* 背景层级：页面 → 卡片 → 输入框（更高明度，减少灰蒙感） */
+  --bg-page: #f8f9fc;
   --bg-surface: #ffffff;
-  --bg-subtle: #f4f4f5;
+  --bg-subtle: #f5f7fb;
 
   /* 可交互行/项的悬停填充。列表行的 hover 是定位反馈而非装饰，不能省 */
-  --bg-hover: #f4f4f5;
+  --bg-hover: #f2f5fa;
 
-  /* 边框 */
-  --border-default: #e4e4e7;
-  --border-strong: #d4d4d8;
+  /* 边框：更浅更淡，减少灰线的存在感 */
+  --border-default: #e8ecf3;
+  --border-strong: #d5dcea;
 
-  /* 文字层级 */
-  --text-primary: #18181b;
-  --text-secondary: #71717a;
-  --text-muted: #a1a1aa;
-  --text-disabled: #c4c4c8;
+  /* 文字层级：主文字更深更蓝更精神，次级文字提对比 */
+  --text-primary: #141d31;
+  --text-secondary: #4b5a73;
+  --text-muted: #5f6f8a;
+  --text-disabled: #98a3b8;
 
-  /* 强调色：仅用于「运行中」状态点与开关开启态 */
-  --accent: #16a34a;
-  --accent-soft: rgba(22, 163, 74, 0.15);
+  /* 卡片浮起感：极轻的柔投影，让白卡片从底色上「亮」出来 */
+  --card-shadow: 0 1px 3px rgba(20, 29, 49, 0.05), 0 4px 14px rgba(20, 29, 49, 0.05);
 
-  /* 主按钮：近黑色，不用渐变 */
-  --action: #18181b;
-  --action-hover: #27272a;
+  /* 强调色阶梯（翠绿）。--accent 保留为 500 档别名，旧引用不用改 */
+  --accent-50: #e8f5ee;
+  --accent-100: #c8e8d4;
+  --accent-200: #95d5ad;
+  --accent-500: #12a150;
+  --accent-600: #0e8a45;
+  --accent-700: #0a6e36;
+  --accent: var(--accent-500);
+  --accent-soft: rgba(18, 161, 80, 0.12);
+
+  /* 开关关闭态轨道：比 border-strong 深，保证与白卡有可辨的边界 */
+  --toggle-off: #a5b3c9;
+  --toggle-off-border: #8b9ab5;
+
+  /* 主按钮：深蓝黑底白字，微渐变 + 顶部内高光 + 投影，弱化「贴黑块」感 */
+  --action: linear-gradient(180deg, #2b3852 0%, #1e2738 100%);
+  --action-hover: linear-gradient(180deg, #37455f 0%, #28334c 100%);
+  --action-border: #121826;
   --action-text: #ffffff;
+  --action-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 2px 8px rgba(27, 35, 52, 0.28);
+
+  /* 金色（PRO 徽章）：淡金 tint chip — 与基础版徽章（accent-soft + accent）同构，
+   * 唯一区别是色相换成金。平面化，不用渐变/投影，冷调体系里不抢戏。 */
+  --gold: #faf1de;
+  --gold-hover: #f5e8cc;
+  --gold-border: #e3c896;
+  --gold-text: #7a5410;          /* 对 #faf1de 约 6.7:1，AA 达标 */
+  --gold-text-shadow: none;
+  --gold-shadow: none;
 
   /* 危险 / 警示 */
   --danger: #dc2626;
   --warning: #d97706;
-  --warning-bg: #fffbeb;
-  --warning-border: #fcd34d;
+  --warning-bg: #fdf6e7;
+  --warning-border: #f0cf82;
 
   /* 独占模式区（自动喊话）用的区分色 */
-  --exclusive-bg: #fdf4ff;
-  --exclusive-border: #e9d5ff;
+  --exclusive-bg: #f7f3ff;
+  --exclusive-border: #e3d6fb;
 
-  /* 日志区（深色） */
-  --log-bg: #1e293b;
-  --log-text: #94a3b8;
+  /* 日志区（深色面板：浅色页面上的「仪表舱」，与浅底形成对比锚点） */
+  --log-bg: #1b2333;
+  --log-text: #a8b4c8;
 
-  /* 圆角统一 8px；仅开关/状态点用全圆 */
-  --radius: 8px;
+  /* 圆角统一 10px；仅开关/状态点用全圆 */
+  --radius: 10px;
   --radius-sm: 6px;
   --radius-full: 9999px;
 
-  /* 间距 */
-  --gap-card: 10px;
-  --gap-section: 20px;
+  /* 间距：卡片间距从 10px 提到 16px，给 3 列网格留呼吸感 */
+  --gap-card: 16px;
+  --gap-section: 24px;
+
+  /* 弹窗遮罩：近黑半透明，与文字主色同源 */
+  --overlay: rgba(24, 30, 45, 0.45);
 }

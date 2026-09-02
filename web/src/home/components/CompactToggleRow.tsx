@@ -2,6 +2,7 @@ import { Settings2 } from 'lucide-react';
 import type { PanelFeatures, PanelOptions } from '../types';
 import { applyToggle, blockedReason, isFeatureOn, type FeatureDef } from '../featureRegistry';
 import { Toggle } from './Toggle';
+import { toast } from '../../components/Toast';
 
 /**
  * 辅助开关的紧凑胶囊。
@@ -33,11 +34,11 @@ export function CompactToggleRow({
         const locked = isLocked(def.id);
         const disabled = locked || Boolean(def.disabledWhen?.(features));
         const summary = def.summarize(features);
-        /** 开启前跑 canEnable 前置校验（关闭永不拦截），与 FeatureCard 一致 */
+        /** 开启前跑 canEnable 前置校验（关闭永不拦截），与 FeatureCard 一致；失败走非阻塞 toast */
         const handleToggle = (next: boolean) => {
           const reason = blockedReason(def, features, options, next);
           if (reason) {
-            alert(reason);
+            toast.warning(reason);
             return;
           }
           setFeatures(applyToggle(def, features, next));

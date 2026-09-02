@@ -11,6 +11,8 @@ import { AccountProvider } from './contexts/AccountContext';
 import { LicenseProvider, useLicense } from './contexts/LicenseContext';
 import { editionCapabilities } from './edition';
 import { UnbindMenu } from './components/UnbindMenu';
+import { ToastHost } from './components/Toast';
+import { openExternalUrl } from './utils/openExternalUrl';
 
 function RemainingTime({ expiresAt, trustedNow }: { expiresAt: number; trustedNow?: number }) {
   // 以服务端可信时间为基准，用浏览器单调时钟 performance.now() 推进倒计时，
@@ -37,14 +39,20 @@ function RemainingTime({ expiresAt, trustedNow }: { expiresAt: number; trustedNo
   const h = Math.floor((ms % 86_400_000) / 3_600_000);
   const m = Math.floor((ms % 3_600_000) / 60_000);
 
-  if (ms <= 0) return <span className="text-sm text-red-400">已到期</span>;
+  if (ms <= 0) return <span className="text-sm" style={{ color: 'var(--danger)' }}>已到期</span>;
 
-  const parts = [];
-  if (d > 0) parts.push(`${d}天`);
-  if (h > 0 || d > 0) parts.push(`${h}小时`);
-  parts.push(`${m}分钟`);
+  // 顶栏空间有限：>1 天只显示天数（悬停 title 看精确值），最后一天才降级到小时/分钟
+  const full = `${d}天${h}小时${m}分钟`;
+  let compact: string;
+  if (d > 0) compact = `剩余 ${d} 天`;
+  else if (h > 0) compact = `剩余 ${h} 小时`;
+  else compact = `剩余 ${m} 分钟`;
 
-  return <span className="text-sm text-slate-500">剩余: {parts.join('')}</span>;
+  return (
+    <span className="text-sm" style={{ color: 'var(--text-secondary)' }} title={`到期倒计时：${full}`}>
+      {compact}
+    </span>
+  );
 }
 
 function RenewButton() {
@@ -98,19 +106,27 @@ function RenewButton() {
           onChange={e => setCode(e.target.value)}
           placeholder="输入激活码"
           disabled={mode === 'loading'}
-          className="px-2 py-0.5 text-sm bg-white border border-slate-300 rounded text-slate-800 w-32 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+          className="px-2 py-0.5 text-sm border rounded w-32 focus:outline-none focus:border-[var(--accent)] focus:ring-1 focus:ring-[var(--accent)]"
+          style={{
+            background: 'var(--bg-surface)',
+            borderColor: 'var(--border-strong)',
+            color: 'var(--text-primary)',
+          }}
         />
         <button type="submit" disabled={mode === 'loading'}
-          className="text-sm text-emerald-600 hover:text-emerald-500 px-1 py-0.5 rounded hover:bg-slate-100 disabled:opacity-50">
+          className="nav-link text-sm px-1 py-0.5 rounded disabled:opacity-50"
+          style={{ color: 'var(--accent)' }}>
           {mode === 'loading' ? '...' : '确认'}
         </button>
         <button type="button" onClick={() => { setMode('idle'); setCode(''); }}
-          className="text-sm text-slate-500 hover:text-red-500 px-1 py-0.5 rounded hover:bg-slate-100">
+          className="nav-link text-sm px-1 py-0.5 rounded"
+          style={{ color: 'var(--text-secondary)' }}>
           取消
         </button>
         {editionCapabilities.showPurchaseEntry && (
           <a href="https://pay.ldxp.cn/shop/LVBXLAH4" target="_blank" rel="noopener noreferrer"
-            className="text-xs text-slate-400 hover:text-emerald-600 ml-2">
+            className="text-xs ml-2 hover:underline"
+            style={{ color: 'var(--text-muted)' }}>
             购买
           </a>
         )}
@@ -121,9 +137,10 @@ function RenewButton() {
   if (mode === 'msg') {
     return (
       <span className="flex items-center gap-1" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-        <span className={`text-sm ${msgOk ? 'text-green-400' : 'text-red-400'}`}>{msg}</span>
+        <span className={`text-sm ${msgOk ? '' : ''}`} style={{ color: msgOk ? 'var(--accent)' : 'var(--danger)' }}>{msg}</span>
         <button onClick={() => { setMode('idle'); setCode(''); }}
-          className="text-sm text-slate-500 hover:text-emerald-600 px-1 py-0.5 rounded hover:bg-slate-100">
+          className="nav-link text-sm px-1 py-0.5 rounded"
+          style={{ color: 'var(--text-secondary)' }}>
           关闭
         </button>
       </span>
@@ -133,8 +150,8 @@ function RenewButton() {
   return (
     <button
       onClick={() => setMode('input')}
-      className="text-sm text-emerald-600 hover:text-emerald-500 px-2 py-1 rounded hover:bg-slate-100"
-      style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+      className="nav-link text-sm px-2 py-1 rounded"
+      style={{ color: 'var(--accent)', WebkitAppRegion: 'no-drag' } as React.CSSProperties}
     >
       续费
     </button>
@@ -168,83 +185,83 @@ function NavBar() {
   }, []);
 
   const linkClass = (path: string) =>
-    `px-3 py-1.5 rounded text-sm transition-colors ${
-      location.pathname === path
-        ? 'bg-emerald-100 text-emerald-500 font-medium'
-        : 'text-slate-500 hover:text-emerald-600 hover:bg-slate-100'
+    `nav-link px-3 py-1.5 rounded text-sm ${
+      location.pathname === path ? 'font-medium' : ''
     }`;
+  const linkStyle = (path: string): React.CSSProperties =>
+    location.pathname === path
+      ? { background: 'var(--accent-soft)', color: 'var(--accent)', WebkitAppRegion: 'no-drag' } as React.CSSProperties
+      : { color: 'var(--text-secondary)', WebkitAppRegion: 'no-drag' } as React.CSSProperties;
 
   return (
     <>
-      <nav className="bg-white px-6 py-0 h-14 border-b border-slate-200 shadow-sm shrink-0 flex items-center" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
-      <div className="flex gap-4 items-center w-full">
-        <Link to="/" className="flex items-center gap-2.5 font-bold text-base text-slate-800" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-          <span className="w-8 h-8 rounded-[10px] flex items-center justify-center overflow-hidden"><img src="./icon.png" alt="ROK助手" className="w-full h-full object-cover rounded-[10px]" /></span>
-          ROK助手
-        </Link>
-        <Link to="/" className={linkClass('/')} style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>首页</Link>
-        <Link to="/config" className={linkClass('/config')} style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>坐标配置</Link>
-        <Link to="/tasks" className={linkClass('/tasks')} style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>任务日志</Link>
-
-        <button
-          onClick={() => {
-            if (isElectron && window.electronAPI?.openExternal) {
-              window.electronAPI.openExternal('https://slgbot.com');
-            } else {
-              window.open('https://slgbot.com', '_blank');
-            }
-          }}
-          className="text-sm text-slate-500 hover:text-emerald-600 px-3 py-1.5 rounded hover:bg-slate-100"
-          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-        >
-          帮助
-        </button>
+      <nav className="px-6 py-0 h-14 border-b shrink-0 flex items-center" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', WebkitAppRegion: 'drag' } as React.CSSProperties}>
+        <div className="flex gap-4 items-center w-full">
+          <Link to="/" className="flex items-center gap-2.5 font-bold text-base" style={{ color: 'var(--text-primary)', WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+            <span className="w-8 h-8 rounded-[10px] flex items-center justify-center overflow-hidden"><img src="./icon.png" alt="ROK助手" className="w-full h-full object-cover rounded-[10px]" /></span>
+            ROK助手
+          </Link>
+          {/* 导航组：组内紧排（gap-1.5），与 Logo 间保持 gap-4 区隔 */}
+          <div className="flex gap-1.5 items-center">
+            <Link to="/" className={linkClass('/')} style={linkStyle('/')}>首页</Link>
+            <Link to="/config" className={linkClass('/config')} style={linkStyle('/config')}>坐标配置</Link>
+            <Link to="/tasks" className={linkClass('/tasks')} style={linkStyle('/tasks')}>任务日志</Link>
+          </div>
 
         <div className="flex-1" />
 
-        {/* License status */}
+        {/* License status：徽章（含邀请/解绑弹窗）+ 剩余天数 + 同步 + 续费 */}
         {status?.activated && status.expiresAt && (
           <>
-            <UnbindMenu expiresAt={status.expiresAt} trustedNow={status.trustedNow} />
+            <UnbindMenu
+              expiresAt={status.expiresAt}
+              trustedNow={status.trustedNow}
+              onOpenInvite={() => { loadInviteCode(); setShowInvite(true); }}
+            />
             <RemainingTime expiresAt={status.expiresAt} trustedNow={status.trustedNow} />
-            <button
-              onClick={() => syncStatus()}
-              className="w-6 h-6 flex items-center justify-center rounded hover:bg-slate-100 transition-colors"
-              style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-              title="同步授权状态"
-            >
-              <svg className="w-3.5 h-3.5 text-slate-400 hover:text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <button
+          onClick={() => syncStatus()}
+          className="w-6 h-6 flex items-center justify-center rounded transition-colors hover:opacity-70"
+          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+          title="同步授权状态"
+          aria-label="同步授权状态"
+        >
+              <svg className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
               </svg>
             </button>
             {editionCapabilities.showRenewEntry && <RenewButton />}
-            {status?.activated && (
-              <button
-                onClick={() => { loadInviteCode(); setShowInvite(true); }}
-                className="text-sm text-amber-600 hover:text-amber-500 px-3 py-1.5 rounded hover:bg-amber-50 transition-colors"
-                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-              >
-                邀请好友
-              </button>
-            )}
           </>
         )}
+
+        {/* 帮助：外链文档站，图标入口（低频工具操作，不占导航位） */}
+        <button
+          onClick={() => openExternalUrl('https://slgbot.com')}
+          className="w-6 h-6 flex items-center justify-center rounded transition-colors hover:opacity-70"
+          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+          title="帮助文档（slgbot.com）"
+          aria-label="帮助文档"
+        >
+          <svg className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+        </button>
 
         {/* Electron controls */}
         {isElectron && (
           <>
             <button
               onClick={() => window.electronAPI!.minimizeWindow()}
-              className="text-sm text-slate-500 hover:text-slate-700 w-8 h-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 flex items-center justify-center leading-none transition-colors"
-              style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+              className="text-sm w-8 h-8 rounded-lg border flex items-center justify-center leading-none transition-colors hover:opacity-80"
+              style={{ color: 'var(--text-secondary)', borderColor: 'var(--border-default)', background: 'var(--bg-surface)', WebkitAppRegion: 'no-drag' } as React.CSSProperties}
               title="最小化"
             >
               &#x2212;
             </button>
             <button
               onClick={() => window.electronAPI!.closeApp()}
-              className="text-sm text-slate-500 hover:text-red-500 w-8 h-8 rounded-lg border border-slate-200 bg-white hover:bg-red-50 flex items-center justify-center leading-none transition-colors"
-              style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+              className="text-sm w-8 h-8 rounded-lg border flex items-center justify-center leading-none transition-colors hover:opacity-80"
+              style={{ color: 'var(--danger)', borderColor: 'var(--border-default)', background: 'var(--bg-surface)', WebkitAppRegion: 'no-drag' } as React.CSSProperties}
               title="退出"
             >
               &#x00d7;
@@ -252,28 +269,30 @@ function NavBar() {
           </>
         )}
         {appVersion && (
-          <span className="text-xs text-slate-400 ml-1">v{appVersion}</span>
+          <span className="text-xs ml-1" style={{ color: 'var(--text-muted)' }}>v{appVersion}</span>
         )}
       </div>
     </nav>
       {showInvite && (
-        <div className="fixed inset-0 bg-black/30 flex items-center justify-center z-50" onClick={() => setShowInvite(false)}>
-          <div className="bg-white rounded-2xl shadow-2xl p-8 max-w-sm w-full mx-4" onClick={e => e.stopPropagation()}>
-            <h2 className="text-xl font-bold text-slate-800 mb-2">邀请好友</h2>
-            <p className="text-sm text-slate-500 mb-1">你和好友各获得 3 天免费使用</p>
-            <p className="text-xs text-slate-400 mb-4">每个邀请码最多可使用 5 次</p>
+        <div className="fixed inset-0 flex items-center justify-center z-50" style={{ background: 'var(--overlay)' }} onClick={() => setShowInvite(false)}>
+          <div className="rounded-2xl shadow-2xl p-8 max-w-sm w-full mx-4" style={{ background: 'var(--bg-surface)' }} onClick={e => e.stopPropagation()}>
+            <h2 className="text-xl font-bold mb-2" style={{ color: 'var(--text-primary)' }}>邀请好友</h2>
+            <p className="text-sm mb-1" style={{ color: 'var(--text-secondary)' }}>你和好友各获得 3 天免费使用</p>
+            <p className="text-xs mb-4" style={{ color: 'var(--text-muted)' }}>每个邀请码最多可使用 5 次</p>
             <div className="flex items-center gap-2 mb-4">
-              <input readOnly value={myInviteCode || '加载中...'} className="flex-1 px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl font-mono text-sm text-slate-700" />
+              <input readOnly value={myInviteCode || '加载中...'} className="flex-1 px-4 py-3 border rounded-xl font-mono text-sm"
+                style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
               <button
                 onClick={() => { navigator.clipboard.writeText(myInviteCode); setCopyText('已复制'); setTimeout(() => setCopyText('复制'), 2000); }}
-                className="px-4 py-3 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-sm font-medium transition-colors whitespace-nowrap"
+                className="btn-primary px-4 py-3 rounded-xl text-sm font-semibold whitespace-nowrap"
               >
                 {copyText}
               </button>
             </div>
             <button
               onClick={() => setShowInvite(false)}
-              className="w-full py-2 bg-slate-100 hover:bg-slate-200 rounded-xl text-sm text-slate-600 transition-colors"
+              className="w-full py-2 rounded-xl text-sm transition-colors hover:opacity-80"
+              style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
             >
               关闭
             </button>
@@ -295,11 +314,11 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-slate-100 text-slate-800 flex items-center justify-center">
-          <div className="bg-red-900 p-8 rounded-lg max-w-lg">
+      <div className="min-h-screen flex items-center justify-center" style={{ color: 'var(--text-primary)' }}>
+        <div className="p-8 rounded-lg max-w-lg" style={{ background: 'var(--log-bg)' }}>
             <h1 className="text-xl font-bold mb-4">React 渲染错误</h1>
             <pre className="text-sm whitespace-pre-wrap">{this.state.error?.message}</pre>
-            <pre className="text-xs mt-2 text-gray-400 whitespace-pre-wrap">{this.state.error?.stack}</pre>
+            <pre className="text-xs mt-2 whitespace-pre-wrap" style={{ color: 'var(--log-text)' }}>{this.state.error?.stack}</pre>
           </div>
         </div>
       );
@@ -315,10 +334,10 @@ function LicenseGate({ children }: { children: React.ReactNode }) {
   // 如果是激活操作中的 loading，让 ActivationPage 自己处理，避免卸载组件导致状态丢失
   if (loading && !status) {
     return (
-      <div className="min-h-screen bg-blue-50 flex items-center justify-center">
+      <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
-          <div className="w-12 h-12 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-          <p className="text-slate-500">加载中...</p>
+          <div className="w-12 h-12 border-4 border-t-transparent rounded-full animate-spin mx-auto mb-4" style={{ borderColor: 'var(--accent)', borderTopColor: 'transparent' }} />
+          <p style={{ color: 'var(--text-secondary)' }}>加载中...</p>
         </div>
       </div>
     );
@@ -364,17 +383,17 @@ function UpdateNotesModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl shadow-2xl w-[90%] max-w-md p-6">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center backdrop-blur-sm" style={{ background: 'var(--overlay)' }}>
+      <div className="rounded-2xl shadow-2xl w-[90%] max-w-md p-6" style={{ background: 'var(--bg-surface)' }}>
         <div className="flex items-center gap-2 mb-4">
           <span className="text-2xl">🎉</span>
-          <h2 className="text-lg font-bold text-slate-800">已更新到 v{info.version}</h2>
+          <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>已更新到 v{info.version}</h2>
         </div>
-        <div className="text-sm text-slate-700 leading-relaxed mb-5 max-h-[50vh] overflow-y-auto">
-          <p className="text-xs text-slate-500 mb-2">本次更新内容：</p>
+        <div className="text-sm leading-relaxed mb-5 max-h-[50vh] overflow-y-auto" style={{ color: 'var(--text-primary)' }}>
+          <p className="text-xs mb-2" style={{ color: 'var(--text-secondary)' }}>本次更新内容：</p>
           <ul className="space-y-2">
             {lines.map((line, i) => (
-              <li key={i} className="text-slate-700">
+              <li key={i} style={{ color: 'var(--text-primary)' }}>
                 {line.startsWith('•') || line.startsWith('-') ? line : `• ${line}`}
               </li>
             ))}
@@ -382,7 +401,7 @@ function UpdateNotesModal() {
         </div>
         <button
           onClick={handleClose}
-          className="w-full py-2.5 bg-emerald-500 text-white rounded-lg font-medium hover:bg-emerald-600 transition-colors"
+          className="btn-primary w-full py-2.5 rounded-lg font-semibold hover:opacity-100"
         >
           知道了
         </button>
@@ -423,31 +442,31 @@ function UpdateUI() {
   return (
     <>
       {updateStatus.status === 'downloading' && (
-        <div className="fixed top-0 left-0 right-0 z-50 bg-slate-800 border-b border-slate-700 px-4 py-2.5">
+        <div className="fixed top-0 left-0 right-0 z-50 border-b px-4 py-2.5" style={{ background: 'var(--log-bg)', borderColor: 'var(--border-strong)' }}>
           <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs text-slate-300 font-medium">
+            <span className="text-xs font-medium" style={{ color: 'var(--log-text)' }}>
               {updateStatus.version ? `v${updateStatus.version}` : '更新'} 下载中...
             </span>
-            <span className="text-xs text-emerald-400 font-bold tabular-nums">
+            <span className="text-xs font-bold tabular-nums" style={{ color: 'var(--accent)' }}>
               {updateStatus.progress || 0}%
             </span>
           </div>
-          <div className="w-full h-2 bg-slate-700 rounded-full overflow-hidden">
+          <div className="w-full h-2 rounded-full overflow-hidden" style={{ background: 'var(--border-strong)' }}>
             <div
-              className="h-full bg-gradient-to-r from-emerald-500 to-emerald-400 rounded-full transition-all duration-300 ease-out"
-              style={{ width: `${updateStatus.progress || 0}%` }}
+              className="h-full rounded-full transition-all duration-300 ease-out"
+              style={{ width: `${updateStatus.progress || 0}%`, background: 'var(--accent)' }}
             />
           </div>
         </div>
       )}
       {updateStatus.status === 'downloaded' && (
-        <div className="fixed top-0 left-0 right-0 z-50 bg-emerald-50 border-b border-emerald-300 px-6 py-2 flex items-center justify-between">
-          <span className="text-sm text-emerald-700">
+        <div className="fixed top-0 left-0 right-0 z-50 border-b px-6 py-2 flex items-center justify-between" style={{ background: 'var(--accent-soft)', borderColor: 'var(--border-default)' }}>
+          <span className="text-sm" style={{ color: 'var(--text-primary)' }}>
             v{updateStatus.version} 已就绪，重启后生效
           </span>
           <button
             onClick={() => window.electronAPI?.installUpdate()}
-            className="px-4 py-1 bg-emerald-500 text-white rounded-full text-sm font-medium hover:bg-emerald-600 transition-colors"
+            className="btn-primary px-4 py-1 rounded-full text-sm font-semibold hover:opacity-100"
           >
             重启安装
           </button>
@@ -475,7 +494,8 @@ function AppContent() {
         element={
           <LicenseGate>
             <AccountProvider>
-              <div className="h-screen bg-slate-100 text-slate-800 flex flex-col">
+              {/* 根容器不设背景：body 上有氛围渐变（顶部绿光+右下金光），纯色会把它盖住 */}
+              <div className="h-screen flex flex-col" style={{ color: 'var(--text-primary)' }}>
                 <NavBar />
                 <div className="flex-1 overflow-y-auto">
                   <Routes>
@@ -501,6 +521,7 @@ function App() {
         <LicenseProvider>
           <UpdateUI />
           <UpdateNotesModal />
+          <ToastHost />
           <AppContent />
         </LicenseProvider>
       </Router>

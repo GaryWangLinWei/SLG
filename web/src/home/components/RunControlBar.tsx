@@ -33,8 +33,8 @@ interface RunControlBarProps {
 const SECONDARY_CONTROL_CLASS =
   'flex items-center gap-1.5 rounded-[var(--radius-sm)] border px-2.5 py-1.5 text-xs transition-colors';
 
-/** 主操作按钮共用样式 */
-const ACTION_CLASS = 'rounded-[var(--radius-sm)] px-5 py-1.5 text-sm font-medium transition-colors';
+/** 主操作按钮共用样式：深蓝灰「指令」按钮（中性深色，不与翠绿运行态/红色停止冲突） */
+const ACTION_CLASS = 'btn-primary rounded-[var(--radius-sm)] px-6 py-2 text-sm font-bold';
 
 function Separator() {
   return (
@@ -70,8 +70,7 @@ export function RunControlBar({
             type="button"
             onClick={onConnect}
             disabled={deviceLoading}
-            className={`${ACTION_CLASS} disabled:opacity-50`}
-            style={{ background: 'var(--action)', color: 'var(--action-text)' }}
+            className={`${ACTION_CLASS} disabled:cursor-not-allowed`}
           >
             {deviceLoading ? '连接中...' : '连接设备'}
           </button>
@@ -92,8 +91,7 @@ export function RunControlBar({
           <button
             type="button"
             disabled
-            className={`${ACTION_CLASS} cursor-not-allowed opacity-60`}
-            style={{ background: 'var(--action)', color: 'var(--action-text)' }}
+            className={`${ACTION_CLASS} cursor-not-allowed`}
           >
             状态读取中...
           </button>
@@ -103,8 +101,7 @@ export function RunControlBar({
           <button
             type="button"
             disabled
-            className={`${ACTION_CLASS} cursor-not-allowed opacity-60`}
-            style={{ background: 'var(--action)', color: 'var(--action-text)' }}
+            className={`${ACTION_CLASS} cursor-not-allowed`}
           >
             启动中...
           </button>
@@ -126,7 +123,6 @@ export function RunControlBar({
             type="button"
             onClick={onStart}
             className={ACTION_CLASS}
-            style={{ background: 'var(--action)', color: 'var(--action-text)' }}
           >
             开始运行
           </button>
@@ -151,16 +147,13 @@ export function RunControlBar({
 
   return (
     <div
-      className="sticky top-0 z-30 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius)] border px-4 py-3"
-      style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)' }}
+      className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius)] border px-4 py-3"
+      style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', boxShadow: 'var(--card-shadow)' }}
     >
       <div className="flex flex-wrap items-center gap-2.5">
         <span
-          className="h-2 w-2 flex-shrink-0 rounded-[var(--radius-full)]"
-          style={{
-            background: running ? 'var(--accent)' : 'var(--text-muted)',
-            boxShadow: running ? '0 0 0 3px var(--accent-soft)' : undefined,
-          }}
+          className={`h-2 w-2 flex-shrink-0 rounded-[var(--radius-full)] ${running ? 'status-live' : ''}`}
+          style={{ background: running ? undefined : 'var(--text-muted)' }}
         />
         <span className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
           {view.bannerText}
@@ -185,7 +178,7 @@ export function RunControlBar({
                   disabled={running}
                   title={running ? '运行中无法切换配置，请先停止' : undefined}
                   className="rounded-[var(--radius-sm)] border px-1.5 py-0.5 text-xs bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)] disabled:opacity-50 disabled:cursor-not-allowed"
-                  style={{ borderColor: 'var(--border)' }}
+                  style={{ borderColor: 'var(--border-default)' }}
                 >
                   {configNames.map((n) => (
                     <option key={n} value={n}>{n}</option>
@@ -204,8 +197,8 @@ export function RunControlBar({
           <>
             <Separator />
             <span
-              className="text-xs"
-              style={{ color: 'var(--text-secondary)' }}
+              className="text-xs font-medium"
+              style={{ color: 'var(--accent)' }}
               title="已采集数量每 5 分钟更新"
             >
               {gemStatus}
@@ -215,25 +208,30 @@ export function RunControlBar({
       </div>
 
       <div className="flex items-center gap-2">
-        {deviceConnected && (
-          <label
-            className={`${SECONDARY_CONTROL_CLASS} cursor-pointer`}
-            title="开启后每天 02:00 自动强制关闭游戏，05:00 自动启动游戏，模拟玩家睡觉时段下线，降低被检测风险"
-            style={{
-              borderColor: features.nightMode ? 'var(--border-strong)' : 'var(--border-default)',
-              color: features.nightMode ? 'var(--text-primary)' : 'var(--text-secondary)',
-            }}
-          >
-            <input
-              type="checkbox"
-              className="sr-only"
-              checked={features.nightMode}
-              onChange={e => setFeatures({ ...features, nightMode: e.target.checked })}
-            />
-            <Moon className="h-3.5 w-3.5" />
-            <span>夜间下线 02-05点</span>
-          </label>
-        )}
+        {/* 常渲染（未连接设备时禁用），避免连接状态变化导致布局跳动 */}
+        <label
+          className={`${SECONDARY_CONTROL_CLASS} ${deviceConnected ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'}`}
+          title={
+            deviceConnected
+              ? '开启后每天 02:00 自动强制关闭游戏，05:00 自动启动游戏，模拟玩家睡觉时段下线，降低被检测风险'
+              : '连接设备后可开启'
+          }
+          style={{
+            borderColor: features.nightMode ? 'var(--accent)' : 'var(--border-default)',
+            background: features.nightMode ? 'var(--accent-soft)' : undefined,
+            color: features.nightMode ? 'var(--accent)' : 'var(--text-secondary)',
+          }}
+        >
+          <input
+            type="checkbox"
+            className="sr-only"
+            disabled={!deviceConnected}
+            checked={features.nightMode}
+            onChange={e => setFeatures({ ...features, nightMode: e.target.checked })}
+          />
+          <Moon className="h-3.5 w-3.5" />
+          <span>夜间下线 02-05点</span>
+        </label>
 
         <button
           type="button"

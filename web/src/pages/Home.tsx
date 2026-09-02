@@ -40,8 +40,7 @@ export function HomePage() {
         <p className="mb-6 text-sm" style={{ color: 'var(--text-disabled)' }}>需要配置建筑坐标后才能开始运行</p>
         <Link
           to="/config"
-          className="inline-block rounded-[var(--radius-sm)] px-6 py-3 text-sm font-medium"
-          style={{ background: 'var(--action)', color: 'var(--action-text)' }}
+          className="btn-primary inline-block rounded-[var(--radius-sm)] px-6 py-3 text-sm font-bold"
         >
           新建配置
         </Link>
@@ -50,8 +49,9 @@ export function HomePage() {
   }
 
   return (
-    <div className="min-h-screen" style={{ background: 'var(--bg-page)' }}>
-      <div className="mx-auto max-w-[1400px] p-5">
+    // 页面容器不设背景：body 上有氛围渐变（顶部绿光+右下金光），透明让渐变透出
+    <div className="min-h-screen">
+      <div className="mx-auto flex max-w-[1400px] flex-col gap-[var(--gap-section)] p-6">
         <RunControlBar
           view={loop.runningControlView}
           deviceConnected={loop.deviceConnected}
@@ -116,41 +116,45 @@ export function HomePage() {
         因此不进 ParamModal 体系，从旧 Home.tsx 原样搬过来。
       */}
       {loop.remoteCodeModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+        <div className="fixed inset-0 flex items-center justify-center z-50 p-4"
+          style={{ background: 'var(--overlay)' }}
           onClick={() => loop.setRemoteCodeModal(false)}>
-          <div className="bg-white rounded-2xl p-6 max-w-sm w-full" onClick={e => e.stopPropagation()}>
-            <h3 className="text-lg font-bold mb-4">📱 手机远程访问</h3>
+          <div className="rounded-2xl p-6 max-w-sm w-full" style={{ background: 'var(--bg-surface)' }} onClick={e => e.stopPropagation()}>
+            <h3 className="text-lg font-bold mb-4" style={{ color: 'var(--text-primary)' }}>📱 手机远程访问</h3>
             {loop.remoteInfoLoading ? (
-              <p className="text-center py-8 text-slate-500">加载中...</p>
+              <p className="text-center py-8 text-sm" style={{ color: 'var(--text-secondary)' }}>加载中...</p>
             ) : loop.remoteInfoError ? (
-              <p className="text-red-500 text-sm py-4">{loop.remoteInfoError}</p>
+              <p className="text-sm py-4" style={{ color: 'var(--danger)' }}>{loop.remoteInfoError}</p>
             ) : loop.remoteInfo ? (
               <>
-                <p className="text-sm text-slate-600 mb-2">本机识别码</p>
-                <div className="text-3xl font-mono text-center py-4 bg-emerald-50 rounded-lg tracking-widest text-emerald-700 mb-4 select-all">
+                <p className="text-sm mb-2" style={{ color: 'var(--text-secondary)' }}>本机识别码</p>
+                <div className="text-3xl font-mono text-center py-4 rounded-lg tracking-widest mb-4 select-all"
+                  style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>
                   {loop.remoteInfo.shortId.replace(/(.{3})(.{3})(.{3})/, '$1-$2-$3')}
                 </div>
-                <p className="text-sm text-slate-600 mb-2">访问密码</p>
-                <div className="flex items-center justify-between bg-slate-100 rounded-lg px-4 py-3 mb-4">
-                  <span className="font-mono text-slate-700">
+                <p className="text-sm mb-2" style={{ color: 'var(--text-secondary)' }}>访问密码</p>
+                <div className="flex items-center justify-between rounded-lg px-4 py-3 mb-4" style={{ background: 'var(--bg-subtle)' }}>
+                  <span className="font-mono" style={{ color: 'var(--text-primary)' }}>
                     {loop.remoteInfo.hasPassword ? '●●●●●●（已设置）' : '尚未设置'}
                   </span>
                   <button
                     onClick={() => { loop.setPasswordInput(''); loop.setPasswordError(''); loop.setPasswordModal(true); }}
-                    className="text-emerald-600 text-sm hover:underline"
+                    className="text-sm hover:underline"
+                    style={{ color: 'var(--accent)' }}
                   >
                     {loop.remoteInfo.hasPassword ? '修改' : '设置'}
                   </button>
                 </div>
-                <p className="text-xs text-slate-500 leading-relaxed">
-                  在手机浏览器打开 <span className="font-mono text-slate-700">http://106.15.11.158:3456/mobile/</span>，
+                <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                  在手机浏览器打开 <span className="font-mono px-1 py-0.5 rounded" style={{ background: 'var(--bg-subtle)', color: 'var(--text-primary)' }}>http://106.15.11.158:3456/mobile/</span>，
                   输入识别码和访问密码即可登录。登录后 30 天内使用自动续期。
                 </p>
               </>
             ) : null}
             <button
               onClick={() => loop.setRemoteCodeModal(false)}
-              className="w-full mt-6 py-2 bg-slate-200 hover:bg-slate-300 rounded-lg text-sm"
+              className="w-full mt-6 py-2 rounded-lg text-sm hover:opacity-80"
+              style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
             >
               关闭
             </button>
@@ -158,13 +162,14 @@ export function HomePage() {
         </div>
       )}
       {loop.passwordModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[60] p-4"
+        <div className="fixed inset-0 flex items-center justify-center z-[60] p-4"
+          style={{ background: 'var(--overlay)' }}
           onClick={() => loop.setPasswordModal(false)}>
-          <div className="bg-white rounded-2xl p-6 max-w-sm w-full" onClick={e => e.stopPropagation()}>
-            <h3 className="text-lg font-bold mb-4">
+          <div className="rounded-2xl p-6 max-w-sm w-full" style={{ background: 'var(--bg-surface)' }} onClick={e => e.stopPropagation()}>
+            <h3 className="text-lg font-bold mb-4" style={{ color: 'var(--text-primary)' }}>
               {loop.remoteInfo?.hasPassword ? '修改访问密码' : '设置访问密码'}
             </h3>
-            <p className="text-sm text-slate-600 mb-3">请输入 6 位数字密码</p>
+            <p className="text-sm mb-3" style={{ color: 'var(--text-secondary)' }}>请输入 6 位数字密码</p>
             <input
               type="tel"
               inputMode="numeric"
@@ -173,21 +178,23 @@ export function HomePage() {
               onChange={e => loop.setPasswordInput(e.target.value.replace(/\D/g, ''))}
               placeholder="●●●●●●"
               autoFocus
-              className="w-full px-4 py-3 bg-slate-50 border border-slate-300 rounded-lg text-center text-2xl tracking-widest"
+              className="w-full px-4 py-3 border rounded-lg text-center text-2xl tracking-widest focus:outline-none focus:border-[var(--accent)]"
+              style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
             />
-            {loop.passwordError && <p className="text-red-500 text-sm mt-2">{loop.passwordError}</p>}
+            {loop.passwordError && <p className="text-sm mt-2" style={{ color: 'var(--danger)' }}>{loop.passwordError}</p>}
             <div className="flex gap-2 mt-6">
               <button
                 onClick={() => loop.setPasswordModal(false)}
                 disabled={loop.passwordSaving}
-                className="flex-1 py-2 bg-slate-200 hover:bg-slate-300 rounded-lg text-sm"
+                className="flex-1 py-2 rounded-lg text-sm hover:opacity-80"
+                style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
               >
                 取消
               </button>
               <button
                 onClick={loop.handleSavePassword}
                 disabled={loop.passwordSaving || loop.passwordInput.length !== 6}
-                className="flex-1 py-2 bg-emerald-500 hover:bg-emerald-600 disabled:bg-slate-300 text-white rounded-lg text-sm"
+                className="btn-primary flex-1 py-2 rounded-lg text-sm font-semibold hover:opacity-100"
               >
                 {loop.passwordSaving ? '保存中...' : '保存'}
               </button>

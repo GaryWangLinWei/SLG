@@ -2,6 +2,8 @@ import { Settings2 } from 'lucide-react';
 import type { PanelFeatures, PanelOptions } from '../types';
 import { applyToggle, blockedReason, isFeatureOn, type FeatureDef } from '../featureRegistry';
 import { Toggle } from './Toggle';
+import { toast } from '../../components/Toast';
+import { openExternalUrl } from '../../utils/openExternalUrl';
 
 /**
  * 功能卡片：固定高度 72px，内容锁成「标题行 + 恰好一行摘要」。
@@ -21,16 +23,21 @@ interface FeatureCardProps {
 
 function ProBadge() {
   return (
-    <span
-      className="absolute -top-1.5 right-2 z-10 flex items-center gap-1 rounded-[var(--radius-full)] px-2 py-0.5 text-[11px] font-bold"
+    <button
+      type="button"
+      onClick={() => openExternalUrl('https://slgbot.com')}
+      className="absolute -top-1.5 right-2 z-10 flex items-center gap-1 rounded-[var(--radius-full)] px-2 py-0.5 text-[11px] font-bold transition-all hover:scale-105"
       style={{
-        background: 'var(--warning)',
-        color: '#fff',
+        background: 'var(--gold)',
+        color: 'var(--gold-text)',
+        textShadow: 'var(--gold-text-shadow)',
+        border: '1px solid var(--gold-border)',
+        boxShadow: 'var(--gold-shadow)',
       }}
       title="升级到 Pro 解锁"
     >
-      PRO
-    </span>
+      PRO ↗
+    </button>
   );
 }
 
@@ -41,12 +48,12 @@ export function FeatureCard({ def, features, setFeatures, options, locked, onOpe
 
   /**
    * 开启前跑 canEnable 前置校验（关闭永不拦截）。
-   * 用 alert 是延续旧 JSX 的行为，不在这里另造一套内联错误 UI。
+   * 校验失败用非阻塞 toast 提示，不打断操作流。
    */
   const handleToggle = (next: boolean) => {
     const reason = blockedReason(def, features, options, next);
     if (reason) {
-      alert(reason);
+      toast.warning(reason);
       return;
     }
     setFeatures(applyToggle(def, features, next));
@@ -55,10 +62,13 @@ export function FeatureCard({ def, features, setFeatures, options, locked, onOpe
   return (
     <div
       title={def.tooltip}
-      className="relative box-border flex h-[72px] flex-col justify-between rounded-[var(--radius)] border px-3.5 py-3 transition-colors"
+      className="relative box-border flex h-[72px] flex-col justify-between rounded-[var(--radius)] border px-3.5 py-3 transition-all hover:border-[var(--border-strong)]"
       style={{
         background: 'var(--bg-surface)',
-        borderColor: on ? 'var(--border-strong)' : 'var(--border-default)',
+        borderColor: on ? 'var(--accent)' : 'var(--border-default)',
+        boxShadow: on
+          ? 'var(--card-shadow), 0 0 0 1px var(--accent-soft), 0 0 12px var(--accent-soft)'
+          : 'var(--card-shadow)',
       }}
     >
       {locked && <ProBadge />}
@@ -66,7 +76,7 @@ export function FeatureCard({ def, features, setFeatures, options, locked, onOpe
       <div className="flex items-center justify-between gap-2">
         <span
           className="truncate text-sm font-semibold"
-          style={{ color: on ? 'var(--text-primary)' : 'var(--text-muted)' }}
+          style={{ color: on ? 'var(--text-primary)' : 'var(--text-secondary)' }}
         >
           {def.title}
         </span>
@@ -78,7 +88,8 @@ export function FeatureCard({ def, features, setFeatures, options, locked, onOpe
               aria-label={`${def.title} 参数设置`}
               disabled={locked}
               onClick={() => onOpenPanel(def)}
-              className="transition-colors disabled:cursor-not-allowed"
+              /* p-1.5 + -m-1.5：视觉大小不变，点击热区扩大到 26px */
+              className="transition-colors disabled:cursor-not-allowed p-1.5 -m-1.5"
               style={{ color: locked ? 'var(--text-disabled)' : 'var(--text-muted)' }}
             >
               <Settings2 className="h-3.5 w-3.5" />
@@ -95,10 +106,11 @@ export function FeatureCard({ def, features, setFeatures, options, locked, onOpe
         </span>
       </div>
 
+      {/* 未开启且可开启时用 text-muted（对比度 4.6:1）；仅锁定/被压制才退到 disabled 色 */}
       <div
         className="truncate text-xs"
         title={summary}
-        style={{ color: on ? 'var(--text-secondary)' : 'var(--text-disabled)' }}
+        style={{ color: on ? 'var(--text-secondary)' : disabled ? 'var(--text-disabled)' : 'var(--text-muted)' }}
       >
         {summary}
       </div>
