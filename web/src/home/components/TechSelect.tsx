@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { Check } from 'lucide-react';
 
 // 从 Home.tsx 原样搬迁，逻辑未改。
@@ -14,6 +15,46 @@ export function TechSelect({ value, onChange, excludeValues, economicTechs, mili
   const [open, setOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'economic' | 'military' | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  // 下拉浮层通过 portal 挂到 body：ParamModal 的内容区是 overflow-y-auto，
+  // 滚动容器会裁掉 absolute 后代（跟 z-index 无关），所以只能脱离该容器再用 fixed 定位。
+  const [pos, setPos] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
+
+  const updatePos = useCallback(() => {
+    const btn = ref.current?.getBoundingClientRect();
+    if (!btn) return;
+    const MENU_W = 192; // w-48
+    const MENU_MAX_H = 320; // max-h-80
+    const GAP = 4;
+    const EDGE = 8;
+    const spaceBelow = window.innerHeight - btn.bottom - GAP - EDGE;
+    const spaceAbove = btn.top - GAP - EDGE;
+    // 下方放不下且上方更宽敞时向上翻，避免贴着视口底部只露出一两行
+    const flipUp = spaceBelow < Math.min(MENU_MAX_H, 200) && spaceAbove > spaceBelow;
+    const maxHeight = Math.max(120, Math.min(MENU_MAX_H, flipUp ? spaceAbove : spaceBelow));
+    setPos({
+      top: flipUp ? btn.top - GAP - maxHeight : btn.bottom + GAP,
+      left: Math.min(Math.max(EDGE, btn.left), window.innerWidth - MENU_W - EDGE),
+      maxHeight,
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePos();
+    // 捕获阶段监听，才能收到弹窗内容区（非 window）的滚动
+    window.addEventListener('scroll', updatePos, true);
+    window.addEventListener('resize', updatePos);
+    return () => {
+      window.removeEventListener('scroll', updatePos, true);
+      window.removeEventListener('resize', updatePos);
+    };
+  }, [open, updatePos]);
+
+  // 展开分组会改变浮层高度，重算一次以便贴边时仍能正确翻转
+  useLayoutEffect(() => {
+    if (open) updatePos();
+  }, [activeTab, open, updatePos]);
 
   // 变成禁用态时立刻收起已展开的下拉，避免留下一个可点击的浮层。
   useEffect(() => {
@@ -25,10 +66,11 @@ export function TechSelect({ value, onChange, excludeValues, economicTechs, mili
   useEffect(() => {
     if (!open) return;
     const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false);
-        setActiveTab(null);
-      }
+      const t = e.target as Node;
+      // 浮层已脱离 ref 子树，必须一并判断，否则点菜单项会先被判成「点了外面」
+      if (ref.current?.contains(t) || menuRef.current?.contains(t)) return;
+      setOpen(false);
+      setActiveTab(null);
     };
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
@@ -59,10 +101,17 @@ export function TechSelect({ value, onChange, excludeValues, economicTechs, mili
           >×</span>
         )}
       </button>
-      {open && !disabled && (
+      {open && !disabled && pos && createPortal(
         <div
-          className="absolute z-20 mt-1 w-48 border rounded-[var(--radius)] shadow-lg max-h-80 overflow-y-auto"
-          style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)' }}
+          ref={menuRef}
+          className="fixed z-[60] w-48 border rounded-[var(--radius)] shadow-lg overflow-y-auto"
+          style={{
+            top: pos.top,
+            left: pos.left,
+            maxHeight: pos.maxHeight,
+            background: 'var(--bg-surface)',
+            borderColor: 'var(--border-default)',
+          }}
         >
           <button
             onClick={() => setActiveTab(activeTab === 'economic' ? null : 'economic')}
@@ -94,7 +143,8 @@ export function TechSelect({ value, onChange, excludeValues, economicTechs, mili
               style={{ color: name === value ? 'var(--text-primary)' : 'var(--text-secondary)', fontWeight: name === value ? 600 : 400 }}
             >{name}</button>
           ))}
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
