@@ -127,14 +127,10 @@ function CardGrid({
 
 export function FeatureGrid({ features, setFeatures, options, isLocked, onOpenPanel }: FeatureGridProps) {
   // 有内容的分组才进锚点导航
-  const visibleGroups = FEATURE_GROUPS
-    // 「调试」分组只在开发模式出现，打包后正式用户看不到（同 MAX_SWITCH_SLOTS 的做法）
-    .filter(group => group.id !== 'debug' || import.meta.env.DEV)
-    .map(group => ({
-      group,
-      defs: featuresOfGroup(group.id),
-    }))
-    .filter(({ defs }) => defs.length > 0);
+  const visibleGroups = FEATURE_GROUPS.map(group => ({
+    group,
+    defs: featuresOfGroup(group.id),
+  })).filter(({ defs }) => defs.length > 0);
 
   return (
     <div className="flex flex-col gap-[var(--gap-section)]">

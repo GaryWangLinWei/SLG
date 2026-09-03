@@ -72,7 +72,6 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
   { id: 'alliance', title: '联盟功能', layout: 'grid', icon: 'Users' },
   { id: 'auxiliary', title: '辅助开关', layout: 'compact', icon: 'Settings2' },
   { id: 'exclusive', title: '独占模式', layout: 'exclusive', icon: 'Megaphone' },
-  // 仅开发模式渲染，见 FeatureGrid 的 visibleGroups
   { id: 'debug', title: '调试', layout: 'grid', icon: 'Bug' },
 ];
 
@@ -313,7 +312,7 @@ export const FEATURES: FeatureDef[] = [
     tooltip: '开启后其他所有功能暂停',
   },
 
-  // ── 调试（仅开发模式可见） ──
+  // ── 调试 ──
   {
     id: 'gemDetectTest',
     group: 'debug',

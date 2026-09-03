@@ -805,7 +805,7 @@ export function useHomeLoop() {
       features.donateAllianceTechEnabled ||
       features.attackDetectEnabled ||
       // 调试功能：允许只开它就运行，方便单独验证模型
-      (features.gemDetectTest && import.meta.env.DEV);
+      features.gemDetectTest;
     if (!hasAnyFeature) {
       alert('请先开启至少一个功能再运行');
       return;

@@ -105,7 +105,7 @@ export interface HomeFeatures {
   switchIntervalMinutes: number[];
   switchProfileIds: string[];  // dev: 最多 4 个；prod: 最多 2 个
 
-  /** 调试：定时对整屏跑一次 gem.onnx 检测，只打日志不操作游戏。仅开发模式可见 */
+  /** 调试：定时对整屏跑一次 gem.onnx 检测，只打日志不操作游戏。正式版同样可见 */
   gemDetectTest: boolean;
   gemDetectTestIntervalMinutes: number;
 }
