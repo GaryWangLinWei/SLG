@@ -230,6 +230,11 @@ export function AccountScheduleBar({
                           style={{ color: 'var(--text-primary)' }}
                         >
                           <option value="">-- 不选择 --</option>
+                          {/* 槽位指向已被删除的方案时补一个 option。否则 select 的 value 在选项里
+                              找不到匹配项，浏览器会把它渲染成空白 —— 脏数据既看不见也点不掉。 */}
+                          {profileName && !configNames.includes(profileName) && (
+                            <option value={profileName}>{profileName}（方案已删除）</option>
+                          )}
                           {configNames.filter(p => !others.includes(p)).map(p => {
                             // 把 p 放进当前槽位后的假设列表，用统一校验判断这个选择是否可行
                             const hypothetical = ids.slice();
@@ -285,14 +290,21 @@ export function AccountScheduleBar({
 
           <p className="mt-2 text-xs flex items-center gap-1" style={{ color: 'var(--text-secondary)' }}><Info className="h-3.5 w-3.5" /><span>切号后自动加载对应方案的全部功能设置 · 共 {maxSwitchSlots} 个身份参与轮换{maxSwitchSlots > 2 && import.meta.env.DEV && <span style={{ color: 'var(--text-muted)' }}>（开发模式）</span>}</span></p>
           {(() => {
-            const issues = validateSwitchProfiles(toSwitchMeta((features.switchProfileIds || []).slice(0, maxSwitchSlots)));
-            if (issues.length === 0) return null;
-            const texts = issues.map(x => {
-              if (x.reason === 'no-account') return `${x.profileName}: 未填账号编号`;
-              if (x.reason === 'missing-starred-index') return `${x.profileName}: 同账号多角色需在配置页填星标序号`;
-              if (x.reason === 'invalid-starred-index') return `${x.profileName}: 星标序号必须是 ≥1 的整数`;
-              return `${x.profileName}: 星标序号与同账号其它方案重复`;
-            });
+            const slots = (features.switchProfileIds || []).slice(0, maxSwitchSlots).filter(Boolean);
+            // 指向已删除方案的槽位单独成一类：它们在 profileAccountNames 里查不到，
+            // 交给 validateSwitchProfiles 只会得到误导性的「未填账号编号」。
+            const stale = slots.filter(n => !configNames.includes(n));
+            const issues = validateSwitchProfiles(toSwitchMeta(slots.filter(n => configNames.includes(n))));
+            if (issues.length === 0 && stale.length === 0) return null;
+            const texts = [
+              ...stale.map(n => `${n}: 方案不存在，请重新选择`),
+              ...issues.map(x => {
+                if (x.reason === 'no-account') return `${x.profileName}: 未填账号编号`;
+                if (x.reason === 'missing-starred-index') return `${x.profileName}: 同账号多角色需在配置页填星标序号`;
+                if (x.reason === 'invalid-starred-index') return `${x.profileName}: 星标序号必须是 ≥1 的整数`;
+                return `${x.profileName}: 星标序号与同账号其它方案重复`;
+              }),
+            ];
             return (
               <p className="mt-1 text-xs flex items-center gap-1" style={{ color: 'var(--danger)' }}>
                 <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />
