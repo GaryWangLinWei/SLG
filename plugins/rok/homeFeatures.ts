@@ -6,6 +6,10 @@ export const MIN_COLLECT_RESOURCES_INTERVAL_MINUTES = 2;
 export const DEFAULT_AUTO_RECONNECT_INTERVAL_MINUTES = 5;
 export const MIN_AUTO_RECONNECT_INTERVAL_MINUTES = 0;
 
+/** 调试用宝石检测的间隔（分钟）。测试功能只读不操作，间隔下限给到 1 分钟 */
+export const DEFAULT_GEM_DETECT_TEST_INTERVAL_MINUTES = 5;
+export const MIN_GEM_DETECT_TEST_INTERVAL_MINUTES = 1;
+
 export function getCollectResourcesIntervalSeconds(minutes: number): number {
   const baseMinutes = Number.isFinite(minutes) ? Math.max(MIN_COLLECT_RESOURCES_INTERVAL_MINUTES, minutes) : DEFAULT_COLLECT_RESOURCES_INTERVAL_MINUTES;
   return baseMinutes * 60 * (0.85 + Math.random() * 0.3);
@@ -100,6 +104,10 @@ export interface HomeFeatures {
   /** 每个槽位各自的切号间隔（分钟），下标与 switchProfileIds 对应 */
   switchIntervalMinutes: number[];
   switchProfileIds: string[];  // dev: 最多 4 个；prod: 最多 2 个
+
+  /** 调试：定时对整屏跑一次 gem.onnx 检测，只打日志不操作游戏。仅开发模式可见 */
+  gemDetectTest: boolean;
+  gemDetectTestIntervalMinutes: number;
 }
 
 export const DEFAULT_HOME_FEATURES: HomeFeatures = {
@@ -187,6 +195,8 @@ export const DEFAULT_HOME_FEATURES: HomeFeatures = {
   switchMode: 'per-round',
   switchIntervalMinutes: [30, 30],
   switchProfileIds: ['', ''],
+  gemDetectTest: false,
+  gemDetectTestIntervalMinutes: DEFAULT_GEM_DETECT_TEST_INTERVAL_MINUTES,
 };
 
 /**

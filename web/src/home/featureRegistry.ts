@@ -17,6 +17,7 @@ import {
   summarizeWorldChat,
   summarizeReconnect,
   summarizeAutoShield,
+  summarizeGemDetectTest,
   summarizeNoConfig,
 } from './summaries';
 import { GemGatherPanel } from './panels/GemGatherPanel';
@@ -32,6 +33,7 @@ import { ResearchPanel } from './panels/ResearchPanel';
 import { DonateAlliancePanel } from './panels/DonateAlliancePanel';
 import { ReconnectPanel } from './panels/ReconnectPanel';
 import { WorldChatPanel } from './panels/WorldChatPanel';
+import { GemDetectTestPanel } from './panels/GemDetectTestPanel';
 
 /** HomeFeatures 中所有布尔字段的键名，编译期约束 enabledKey 不会写错 */
 export type BooleanFeatureKey = {
@@ -44,10 +46,11 @@ export type FeatureGroupId =
   | 'city'
   | 'alliance'
   | 'auxiliary'
-  | 'exclusive';
+  | 'exclusive'
+  | 'debug';
 
 /** 分组标题可用的 lucide 图标名。收成联合类型，拼错在 tsc 阶段就报错。 */
-export type GroupIconName = 'Gem' | 'Swords' | 'Hammer' | 'Users' | 'Settings2' | 'Megaphone';
+export type GroupIconName = 'Gem' | 'Swords' | 'Hammer' | 'Users' | 'Settings2' | 'Megaphone' | 'Bug';
 
 export interface FeatureGroup {
   id: FeatureGroupId;
@@ -69,6 +72,8 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
   { id: 'alliance', title: '联盟功能', layout: 'grid', icon: 'Users' },
   { id: 'auxiliary', title: '辅助开关', layout: 'compact', icon: 'Settings2' },
   { id: 'exclusive', title: '独占模式', layout: 'exclusive', icon: 'Megaphone' },
+  // 仅开发模式渲染，见 FeatureGrid 的 visibleGroups
+  { id: 'debug', title: '调试', layout: 'grid', icon: 'Bug' },
 ];
 
 /** 参数面板统一的 props。面板与注册表共用，定义在 ./types 以打断循环依赖。 */
@@ -306,6 +311,18 @@ export const FEATURES: FeatureDef[] = [
     summarize: summarizeWorldChat,
     Panel: WorldChatPanel,
     tooltip: '开启后其他所有功能暂停',
+  },
+
+  // ── 调试（仅开发模式可见） ──
+  {
+    id: 'gemDetectTest',
+    group: 'debug',
+    title: '宝石检测测试',
+    enabledKey: 'gemDetectTest',
+    summarize: summarizeGemDetectTest,
+    Panel: GemDetectTestPanel,
+    tooltip: '定时用 gem.onnx 全屏检测一次，只写日志不操作游戏',
+    disabledWhen: suppressedByWorldChat,
   },
 ];
 

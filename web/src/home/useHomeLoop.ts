@@ -15,7 +15,7 @@ import { useLocation } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAccount } from '../contexts/AccountContext';
 import { useLicense } from '../contexts/LicenseContext';
-import { DEFAULT_HOME_FEATURES, DEFAULT_COLLECT_RESOURCES_INTERVAL_MINUTES, MIN_COLLECT_RESOURCES_INTERVAL_MINUTES, DEFAULT_AUTO_RECONNECT_INTERVAL_MINUTES, getCollectResourcesIntervalSeconds } from '../../../plugins/rok/homeFeatures';
+import { DEFAULT_HOME_FEATURES, DEFAULT_COLLECT_RESOURCES_INTERVAL_MINUTES, MIN_COLLECT_RESOURCES_INTERVAL_MINUTES, DEFAULT_AUTO_RECONNECT_INTERVAL_MINUTES, DEFAULT_GEM_DETECT_TEST_INTERVAL_MINUTES, MIN_GEM_DETECT_TEST_INTERVAL_MINUTES, getCollectResourcesIntervalSeconds } from '../../../plugins/rok/homeFeatures';
 import { remoteApi } from '../api/remote';
 import { isComboGemActive } from '../utils/comboGemMode';
 import { isTeamPageChoice } from './teamPage';
@@ -803,7 +803,9 @@ export function useHomeLoop() {
       features.produceMaterialEnabled ||
       features.claimAllianceTerritoryEnabled ||
       features.donateAllianceTechEnabled ||
-      features.attackDetectEnabled;
+      features.attackDetectEnabled ||
+      // 调试功能：允许只开它就运行，方便单独验证模型
+      (features.gemDetectTest && import.meta.env.DEV);
     if (!hasAnyFeature) {
       alert('请先开启至少一个功能再运行');
       return;
@@ -1231,6 +1233,42 @@ export function useHomeLoop() {
           const startWait = monotonicNow();
           const waitSeq = cooldownResetSeq;
           while (!isStopped() && cooldownResetSeq === waitSeq && (monotonicNow() - startWait) < collectInterval * 1000) {
+            await sleep(1);
+          }
+        }
+      })();
+
+      // 调试：宝石检测测试独立循环 — 只读，不参与 per-round 切号判定
+      // （见 computeExpectedActions：它不产出游戏进度，若计入 expected 会让切号一直等它）
+      const gemDetectTestLoop = (async () => {
+        while (!isStopped()) {
+          if (offlineActive) { await sleep(30); continue; }
+          if (featuresRef.current.gemDetectTest && !featuresRef.current.autoWorldChat) {
+            if (!await acquireLock()) continue;
+            if (offlineActive) { releaseLock(); await sleep(30); continue; }
+            await ensureGameRunning();
+            try {
+              const createResult = await createTask(currentAccountId, 'com.rok.automation', 'detect-gem-test');
+              if (createResult.success) {
+                runningTaskIdsRef.current = [...runningTaskIdsRef.current, createResult.task.id];
+                setRunningTaskIds([...runningTaskIdsRef.current]);
+                const runResult = await api.tasks.run(createResult.task.id);
+                runningTaskIdsRef.current = runningTaskIdsRef.current.filter(id => id !== createResult.task.id);
+                setRunningTaskIds([...runningTaskIdsRef.current]);
+                // action 自己已经把检出结果写进任务日志，这里只把它转到首页日志
+                for (const l of (runResult.task?.logs ?? []) as string[]) {
+                  if (l.includes('gem.onnx') || /^\s*#\d+ \(/.test(l)) pushLog(l);
+                }
+              }
+            } catch {} finally { releaseLock(); }
+          }
+          const testInterval = Math.max(
+            MIN_GEM_DETECT_TEST_INTERVAL_MINUTES,
+            featuresRef.current.gemDetectTestIntervalMinutes || DEFAULT_GEM_DETECT_TEST_INTERVAL_MINUTES,
+          ) * 60;
+          const startWait = monotonicNow();
+          const waitSeq = cooldownResetSeq;
+          while (!isStopped() && cooldownResetSeq === waitSeq && (monotonicNow() - startWait) < testInterval * 1000) {
             await sleep(1);
           }
         }
@@ -2589,7 +2627,7 @@ export function useHomeLoop() {
           await sleep(1);
         }
       }
-      await Promise.all([helpLoop, collectLoop, gatherLoop, rallyLoop, attackBarbarianLoop, exploreLoop, caveLoop, produceMaterialLoop, allianceTerritoryLoop, allianceTechLoop, offlineLoop, attackLoop, accountSwitchLoop, shareGemLoop, stallDiagLoop]);
+      await Promise.all([helpLoop, collectLoop, gatherLoop, rallyLoop, attackBarbarianLoop, exploreLoop, caveLoop, produceMaterialLoop, allianceTerritoryLoop, allianceTechLoop, offlineLoop, attackLoop, accountSwitchLoop, shareGemLoop, stallDiagLoop, gemDetectTestLoop]);
       if (isCurrentLoopGeneration(myGen, loopGen)) {
         loopRunning = false;
         setLoopRunningState(false);

@@ -23,6 +23,7 @@ import { clearSharedGemPool } from './actions/clearSharedGemPool';
 import { caveExplore, resetCaveExploreState } from './actions/caveExplore';
 import { produceEquipMaterial, MaterialType } from './actions/produceEquipMaterial';
 import { readGemCount } from './actions/readGemCount';
+import { detectGemTest } from './actions/detectGemTest';
 import { sendWorldChat, sendWorldChatFirstRun } from './actions/sendWorldChat';
 import { killGame } from './actions/killGame';
 import { launchGame } from './actions/launchGame';
@@ -596,6 +597,14 @@ export const RiseOfKingdomsPlugin: Plugin = {
           }
         }
         ctx.log('=== 训练队列执行完毕 ===');
+      }
+    },
+    {
+      id: 'detect-gem-test',
+      name: '宝石检测测试',
+      description: '调试用：对当前屏幕整屏跑一次 gem.onnx 检测并输出结果，只读不点击',
+      run: async (ctx) => {
+        await detectGemTest(ctx);
       }
     },
     {
