@@ -124,11 +124,11 @@ function RenewButton() {
           取消
         </button>
         {editionCapabilities.showPurchaseEntry && (
-          <a href="https://pay.ldxp.cn/shop/LVBXLAH4" target="_blank" rel="noopener noreferrer"
+          <button type="button" onClick={() => openExternalUrl('https://wzyp.cn/shop/LVBXLAH4')}
             className="text-xs ml-2 hover:underline"
             style={{ color: 'var(--text-muted)' }}>
             购买
-          </a>
+          </button>
         )}
       </form>
     );
