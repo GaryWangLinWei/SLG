@@ -129,6 +129,7 @@ let moduleGemRestActive = false;       // 宝石采集 rest 阶段标志
 let nightStartOffsetMinutes = 0;       // 夜间下线开始抖动（每次开始运行生成一次）
 let nightEndOffsetMinutes = 0;         // 夜间下线结束抖动（每次开始运行生成一次）
 let bottomBarChecked = false;          // 主循环是否已确认底部菜单栏（launch-game 后需重置）
+let researchSkipReason: string | null = null; // 上次已提示过的「学院空闲却不研究」原因，避免每轮刷屏；原因变化或恢复研究时重置
 let relaunchRequested = false;         // launch-game 后请求各子循环重置状态、从头开始（等价于重新点开始运行）
 let cooldownResetSeq = 0;               // 切号后各子循环打断 CD 等待用；每次重置 +1，等待循环里对比初值
 let pendingAccountSwitch = false;    // 切号触发 flag：per-round 每轮末尾置 true；per-time setTimeout 到点置 true
@@ -190,6 +191,7 @@ function clearLoopState() {
   nightStartOffsetMinutes = 0;
   nightEndOffsetMinutes = 0;
   bottomBarChecked = false;
+  researchSkipReason = null;
   relaunchRequested = false;
   try { sessionStorage.removeItem(LOOP_STATE_KEY); } catch {}
 }
@@ -905,6 +907,7 @@ export function useHomeLoop() {
     const resetAllCooldowns = () => {
       // 切号后新号所有子任务都要从头跑，等价于重启循环：
       bottomBarChecked = false;
+      researchSkipReason = null;   // 新号的开关/科技不同，允许重新提示一次
       relaunchRequested = true;    // 让宝石 active/rest 循环 break 出去重新开始
       cooldownResetSeq += 1;       // 让 rally/attackBarbarian/joinRally/cave/produceMaterial 的 CD 等待打断
       moduleGemInitialCount = null;
@@ -2462,6 +2465,26 @@ export function useHomeLoop() {
         }
 
         if (isStopped()) break;
+
+        // 学院空闲却不派研究时说明原因。这里曾是完全静默的分支：hasResearch 为假时
+        // 整块逻辑被跳过，日志只剩 research=null，看起来像「空闲却不干活」。
+        // 按原因去重，避免每轮刷屏；原因变化或恢复研究时会重新提示。
+        if (timers.research === null || timers.research! <= 0) {
+          if (hasResearch) {
+            researchSkipReason = null;
+          } else {
+            const f = featuresRef.current;
+            const reason = !f.autoResearch
+              ? '当前身份未开启「自动研究科技」'
+              : (f.selectedTechs as string[]).every((t: string) => !t)
+                ? '未选择要研究的科技'
+                : '所选科技本次运行已全部完成';
+            if (researchSkipReason !== reason) {
+              researchSkipReason = reason;
+              pushLog(`ℹ️ 学院空闲，但${reason}，跳过研究`);
+            }
+          }
+        }
 
         if (hasResearch && (timers.research === null || timers.research! <= 0)) {
           if (!buildingOptions.includes('学院')) {
