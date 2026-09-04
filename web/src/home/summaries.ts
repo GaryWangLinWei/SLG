@@ -127,7 +127,3 @@ export function summarizeAutoShield(_f: HomeFeatures): string {
 export function summarizeNoConfig(_f: HomeFeatures): string {
   return '无需配置';
 }
-
-export function summarizeGemDetectTest(f: HomeFeatures): string {
-  return `每 ${f.gemDetectTestIntervalMinutes} 分钟全屏检测 · 阈值 0.5`;
-}
