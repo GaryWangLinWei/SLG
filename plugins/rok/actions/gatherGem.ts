@@ -498,10 +498,14 @@ export async function searchAndClickGem(
       ) {
         const cx = spiralState.centerX;
         const cy = spiralState.centerY;
-        const fromX = dir.dx !== 0 ? (cx + dir.dx * spiralState.halfW) : cx + 50;
-        const fromY = dir.dy !== 0 ? (cy + dir.dy * spiralState.halfH) : cy;
-        const toX   = dir.dx !== 0 ? (cx - dir.dx * spiralState.halfW) : cx + 50;
-        const toY   = dir.dy !== 0 ? (cy - dir.dy * spiralState.halfH) : cy;
+        // 每步滑动距离乘 0.85-1.15 的随机系数，避免步长序列完全可复现
+        const scale = 0.85 + Math.random() * 0.3;
+        const sw = spiralState.halfW * scale;
+        const sh = spiralState.halfH * scale;
+        const fromX = dir.dx !== 0 ? (cx + dir.dx * sw) : cx + 50;
+        const fromY = dir.dy !== 0 ? (cy + dir.dy * sh) : cy;
+        const toX   = dir.dx !== 0 ? (cx - dir.dx * sw) : cx + 50;
+        const toY   = dir.dy !== 0 ? (cy - dir.dy * sh) : cy;
         spiralState.moveCount++;
         spiralState.dirSwipes++;
         // 滑动失败（如 adb 瞬时掉线）只跳过这一步，不终止整个搜索

@@ -171,7 +171,16 @@ describe('searchAndClickGem UI 避让接线', () => {
     expect(ctx.detectWithScreenshot).toHaveBeenCalledTimes(2);
     // 螺旋地图拖动走拟人连续滑动
     expect(ctx.swipeHuman).toHaveBeenCalledTimes(1);
-    expect(ctx.swipeHuman).toHaveBeenCalledWith(850, 225, 850, 675, 500, { mode: 'fling' });
+    // 步长有 ±15% 抖动（halfH=225 → sh ∈ [191.25, 258.75]），只校验范围不校验精确值
+    const swipeArgs = ctx.swipeHuman.mock.calls[0];
+    expect(swipeArgs[0]).toBe(850);                          // fromX（dx=0 → cx+50）
+    expect(swipeArgs[1]).toBeGreaterThanOrEqual(191);        // fromY = cy - sh
+    expect(swipeArgs[1]).toBeLessThanOrEqual(259);
+    expect(swipeArgs[2]).toBe(850);                          // toX
+    expect(swipeArgs[3]).toBeGreaterThanOrEqual(641);        // toY = cy + sh
+    expect(swipeArgs[3]).toBeLessThanOrEqual(709);
+    expect(swipeArgs[4]).toBe(500);                          // duration
+    expect(swipeArgs[5]).toEqual({ mode: 'fling' });
     // UI 避让把宝石拖离 UI 区域，仍走原来的 swipe
     expect(ctx.swipe).toHaveBeenCalledTimes(1);
     expect(ctx.swipe).toHaveBeenCalledWith(1100, 625, 800, 450, 500, false);
