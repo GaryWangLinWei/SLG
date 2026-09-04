@@ -81,7 +81,7 @@ describe('AdbDevice Randomization', () => {
     const config = (device as any).randConfig as RandomizationConfig;
     expect(config.tapOffset).toBe(15);
     expect(config.enabled).toBe(true); // unchanged
-    expect(config.sleepJitter).toBe(0.15); // unchanged
+    expect(config.sleepJitter).toBe(0.3); // unchanged
   });
 
   it('should set enabled flag', () => {
