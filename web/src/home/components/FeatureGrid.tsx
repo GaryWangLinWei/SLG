@@ -2,6 +2,7 @@ import { Gem, Swords, Hammer, Users, Settings2, Megaphone, Bug, type LucideIcon 
 import type { PanelFeatures, PanelOptions } from '../types';
 import {
   FEATURE_GROUPS,
+  HIDDEN_GROUP_IDS,
   featuresOfGroup,
   isFeatureOn,
   type FeatureDef,
@@ -127,10 +128,13 @@ function CardGrid({
 
 export function FeatureGrid({ features, setFeatures, options, isLocked, onOpenPanel }: FeatureGridProps) {
   // 有内容的分组才进锚点导航
-  const visibleGroups = FEATURE_GROUPS.map(group => ({
-    group,
-    defs: featuresOfGroup(group.id),
-  })).filter(({ defs }) => defs.length > 0);
+  const visibleGroups = FEATURE_GROUPS
+    .filter(group => !HIDDEN_GROUP_IDS.includes(group.id))
+    .map(group => ({
+      group,
+      defs: featuresOfGroup(group.id),
+    }))
+    .filter(({ defs }) => defs.length > 0);
 
   return (
     <div className="flex flex-col gap-[var(--gap-section)]">

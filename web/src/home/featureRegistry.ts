@@ -65,6 +65,13 @@ export interface FeatureGroup {
   icon: GroupIconName;
 }
 
+/**
+ * 不在首页渲染的分组。卡片、面板、字段、子循环和 action 全部保留，
+ * 从这里去掉一项即可重新放出来——不要用删代码的方式隐藏功能。
+ * 注意：隐藏只影响 UI，配置里已经打开的开关仍会在运行时生效。
+ */
+export const HIDDEN_GROUP_IDS: FeatureGroupId[] = ['debug'];
+
 export const FEATURE_GROUPS: FeatureGroup[] = [
   { id: 'gather', title: '资源采集', layout: 'grid', icon: 'Gem' },
   { id: 'military', title: '军事行动', layout: 'grid', icon: 'Swords' },
