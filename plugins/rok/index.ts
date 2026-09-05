@@ -1,4 +1,4 @@
-﻿import { Plugin } from '../../core/plugin';
+﻿import { Plugin, PluginContext } from '../../core/plugin';
 import { collectResources } from './actions/collectResources';
 import { upgradeSingleBuilding } from './actions/upgradeBuildings';
 import { gatherSingleResource, GatherTask } from './actions/gatherResources';
@@ -32,6 +32,7 @@ import { autoShield } from './actions/autoShield';
 import { switchAccount } from './actions/switchAccount';
 import { switchRole } from './actions/switchRole';
 import { ensureInCity, ensureBottomBarCollapsed, ensureNoPopupBlocking } from './utils/location';
+import { RANDOM_EVENTS, RandomEventName, playRandomEvent } from './actions/randomEvents';
 import { TeamPage } from './utils/teamPage';
 import { ocrService } from '../../core/ocr/OcrService';
 import * as fs from 'fs/promises';
@@ -944,6 +945,15 @@ export const RiseOfKingdomsPlugin: Plugin = {
         await clearSharedGemPool(ctx);
       }
     },
+    // ===== 随机事件手动测试 action（正式接线进采集前逐个验证用） =====
+    ...(Object.keys(RANDOM_EVENTS) as RandomEventName[]).map((name) => ({
+      id: `random-event-${name}`,
+      name: `随机事件测试：${RANDOM_EVENTS[name].title}`,
+      description: `手动触发随机事件「${RANDOM_EVENTS[name].title}」，观察能否走通`,
+      run: async (ctx: PluginContext) => {
+        await playRandomEvent(ctx, name);
+      },
+    })),
     killGame,
     launchGame,
     checkGameRunning,
