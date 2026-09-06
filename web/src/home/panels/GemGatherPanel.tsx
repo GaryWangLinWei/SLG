@@ -107,27 +107,6 @@ export function GemGatherPanel({ features, setFeatures, disabled, isLocked }: Pa
         </div>
       </div>
 
-      {/* 随机看板事件：勾选后组合采集在定位完成处低频触发看板操作，打散行为指纹 */}
-        <div className="flex items-center gap-3 mt-2" title="勾选后，采集分享矿在定位完成后有概率执行一次随机看板操作（查看邮件/排行/道具等）">
-          <label
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius)] text-xs font-semibold cursor-pointer transition-colors ${(!features.gemGatherEnabled) ? 'opacity-40 cursor-not-allowed' : ''}`}
-            style={features.gemGatherRandomEvents
-              ? { background: 'var(--warning-bg)', color: 'var(--warning)' }
-              : { background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
-          >
-            <input type="checkbox"
-              checked={features.gemGatherRandomEvents}
-              onChange={(e) => setFeatures({ ...features, gemGatherRandomEvents: e.target.checked })}
-              disabled={!features.gemGatherEnabled}
-              className="sr-only peer" />
-            <span className={`w-[18px] h-[18px] rounded-[var(--radius-sm)] border-2 flex items-center justify-center text-[11px] ${
-              features.gemGatherRandomEvents ? 'bg-amber-500 border-amber-500 text-white' : 'bg-white border-[var(--border-strong)]'
-            }`}>{features.gemGatherRandomEvents && <Check className="h-3 w-3" />}</span>
-            随机看板事件
-          </label>
-          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>仅组合采集，定位完成后低频触发</span>
-        </div>
-
       {/* ── 高级策略（可折叠） ── */}
       <div>
         <button type="button"
@@ -224,6 +203,27 @@ export function GemGatherPanel({ features, setFeatures, disabled, isLocked }: Pa
                 拟人滑动
               </label>
               <span className="text-xs" style={{ color: 'var(--text-muted)' }}>勾选后出现卡住或者变慢请取消勾选</span>
+            </div>
+
+            {/* 随机事件：勾选后采集过程中低频插入随机看板操作，打散行为指纹 */}
+            <div className="flex items-center gap-3 mt-2" title="勾选后，采集过程中有概率执行随机看板操作（查看邮件/排行/道具等），打乱行为指纹">
+              <label
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius)] text-xs font-semibold cursor-pointer transition-colors ${(!features.gemGatherEnabled) ? 'opacity-40 cursor-not-allowed' : ''}`}
+                style={features.gemGatherRandomEvents
+                  ? { background: 'var(--warning-bg)', color: 'var(--warning)' }
+                  : { background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
+              >
+                <input type="checkbox"
+                  checked={features.gemGatherRandomEvents}
+                  onChange={(e) => setFeatures({ ...features, gemGatherRandomEvents: e.target.checked })}
+                  disabled={!features.gemGatherEnabled}
+                  className="sr-only peer" />
+                <span className={`w-[18px] h-[18px] rounded-[var(--radius-sm)] border-2 flex items-center justify-center text-[11px] ${
+                  features.gemGatherRandomEvents ? 'bg-amber-500 border-amber-500 text-white' : 'bg-white border-[var(--border-strong)]'
+                }`}>{features.gemGatherRandomEvents && <Check className="h-3 w-3" />}</span>
+                随机事件
+              </label>
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>采集过程中插入随机事件，打乱行为指纹</span>
             </div>
 
             {/* 组合采集 */}
