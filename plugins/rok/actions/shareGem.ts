@@ -14,6 +14,7 @@ import {
 } from './gatherGem';
 import { ensureInWorld } from '../utils/location';
 import { locateByCoord } from '../utils/locateCoord';
+import { maybePlayRandomEvent, RANDOM_EVENT_CHANCE } from './randomEvents';
 
 export interface ShareGemParams {
   poolAccountId?: string;
@@ -144,6 +145,12 @@ export async function shareGem(
     const gem = await searchAndClickGem(ctx, config, spiralState, sharedCoords, {
       skipCaijiClick: true,
       skipVerifiedGemClick: true,
+      // 随机看板事件：点击宝石放大、确认通过后低频插入，受首页「随机事件」开关控制
+      onGemZoomed: async (c) => {
+        if (config.homeFeatures?.gemGatherRandomEvents && Math.random() < RANDOM_EVENT_CHANCE) {
+          await maybePlayRandomEvent(c);
+        }
+      },
     });
     if (!gem.found) {
       ctx.log('[step 3] 螺旋步数耗尽');

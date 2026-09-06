@@ -4,6 +4,7 @@ import { getTemplatesDir } from '../../../core/resourcePath';
 import { isDebugCaptureEnabled } from '../../../core/debugCapture';
 import { createResilientStep } from '../utils/resilientStep';
 import { ensureInWorld } from '../utils/location';
+import { maybePlayRandomEvent, RANDOM_EVENT_CHANCE } from './randomEvents';
 import { Vision } from '../../../core/vision';
 import * as path from 'path';
 import * as fs from 'fs/promises';
@@ -828,7 +829,15 @@ export async function gatherGem(
     gemCount++;
     ctx.log(`--- 搜索第 ${gemCount} 颗宝石矿 ---`);
 
-    const gem = await searchAndClickGem(ctx, config, spiralState, collectedCoords, { humanSwipe: options?.humanSwipe ?? true });
+    const gem = await searchAndClickGem(ctx, config, spiralState, collectedCoords, {
+      humanSwipe: options?.humanSwipe ?? true,
+      // 随机看板事件：点击宝石放大、确认通过后低频插入，受首页「随机事件」开关控制
+      onGemZoomed: async (c) => {
+        if (config.homeFeatures?.gemGatherRandomEvents && Math.random() < RANDOM_EVENT_CHANCE) {
+          await maybePlayRandomEvent(c);
+        }
+      },
+    });
     if (!gem.found) {
       ctx.log(`  ❌ 搜索耗尽(${spiralState.moveCount}步)，未找到空闲宝石矿，任务完成`);
       await ctx.tapRect(WORLD_SWITCH_BUTTON_RECT.x1, WORLD_SWITCH_BUTTON_RECT.y1, WORLD_SWITCH_BUTTON_RECT.x2, WORLD_SWITCH_BUTTON_RECT.y2);
