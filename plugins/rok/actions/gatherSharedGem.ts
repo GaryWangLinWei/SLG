@@ -16,6 +16,7 @@ import {
   detectTeamStates,
 } from '../utils/teamStateDetection';
 import { TeamPage } from '../utils/teamPage';
+import { maybePlayRandomEvent, RANDOM_EVENT_CHANCE } from './randomEvents';
 import * as path from 'path';
 import * as fs from 'fs/promises';
 import sharp from 'sharp';
@@ -151,6 +152,11 @@ async function gatherOne(
     ctx.log(`  [定位] 目标 (${target.x},${target.y})`);
     await locateByCoord(ctx, target.x, target.y);
     await ctx.sleep(2);
+
+    // 低频随机看板事件：定位完成、进入验证前，打散「定位→验证」这段固定节拍
+    if (Math.random() < RANDOM_EVENT_CHANCE) {
+      await maybePlayRandomEvent(ctx);
+    }
 
     const verified = await verifyGemAtCenter(ctx);
     if (!verified.found) {

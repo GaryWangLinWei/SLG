@@ -2,6 +2,12 @@ import { PluginContext } from '../../../core/plugin';
 import { ensureBottomBarState } from '../utils/location';
 
 /**
+ * 每个采集间隙插入随机事件的概率（低频）。可调：0 关闭，1 每次都插。
+ * 接线点据此判定是否调用 maybePlayRandomEvent。
+ */
+export const RANDOM_EVENT_CHANCE = 0.2;
+
+/**
  * 随机行为库：玩家在城外在线时会做的一些无意义操作，用于打散固定的采集行指纹。
  *
  * 8 个事件（步骤与坐标由用户给定，全部按 1600×900 设计）：
