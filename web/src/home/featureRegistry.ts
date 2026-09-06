@@ -32,7 +32,6 @@ import { ResearchPanel } from './panels/ResearchPanel';
 import { DonateAlliancePanel } from './panels/DonateAlliancePanel';
 import { ReconnectPanel } from './panels/ReconnectPanel';
 import { WorldChatPanel } from './panels/WorldChatPanel';
-import { RandomEventTestPanel } from './panels/RandomEventTestPanel';
 
 /** HomeFeatures 中所有布尔字段的键名，编译期约束 enabledKey 不会写错 */
 export type BooleanFeatureKey = {
@@ -295,17 +294,6 @@ export const FEATURES: FeatureDef[] = [
     }),
     summarize: summarizeReconnect,
     Panel: ReconnectPanel,
-    disabledWhen: suppressedByWorldChat,
-  },
-  {
-    id: 'randomEventTest',
-    group: 'auxiliary',
-    title: '随机事件测试',
-    // 测试用，非循环开关：不渲染 toggle，只给齿轮开面板逐个点跑 random-event-*
-    enabledKey: null,
-    isOn: () => false,
-    summarize: summarizeNoConfig,
-    Panel: RandomEventTestPanel,
     disabledWhen: suppressedByWorldChat,
   },
 
