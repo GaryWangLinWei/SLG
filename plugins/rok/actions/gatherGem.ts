@@ -448,13 +448,21 @@ export async function checkIdleTeamsAvailable(ctx: PluginContext): Promise<boole
  *
  * skipCaijiClick=true 时跳过最后的「找采集按钮 + 点击」步骤，仅保留二次确认，
  * 供分享矿等场景直接进入宝石详情弹窗（不进派兵）。
+ *
+ * onGemZoomed：在「点击宝石放大、二次确认通过」之后回调一次。仅为调用方在
+ * 特定采集模式（如驻扎专注）插入随机看板事件用；普通采集/分享矿不传则不触发。
  */
 export async function searchAndClickGem(
   ctx: PluginContext,
   config: RokConfig,
   spiralState: SpiralState,
   collectedCoords: string[],
-  options?: { skipCaijiClick?: boolean; skipVerifiedGemClick?: boolean; humanSwipe?: boolean }
+  options?: {
+    skipCaijiClick?: boolean;
+    skipVerifiedGemClick?: boolean;
+    humanSwipe?: boolean;
+    onGemZoomed?: (ctx: PluginContext) => Promise<void>;
+  }
 ): Promise<{ found: true; x: number; y: number } | { found: false }> {
   const gg = config.gemGather;
   const caijiBtnTemplate = path.join(TEMPLATE_DIR, gg.caijiBtnTemplate);
@@ -547,6 +555,11 @@ export async function searchAndClickGem(
       await zoomOutToWorld(ctx, worldBtn);
       await ctx.sleep(1);
       continue;
+    }
+
+    // 点击宝石放大、二次确认通过后回调（驻扎专注模式在此插入随机看板事件）
+    if (options?.onGemZoomed) {
+      await options.onGemZoomed(ctx);
     }
 
     // 占用检测：全屏匹配 zhanyong.png，命中 = 已被占领

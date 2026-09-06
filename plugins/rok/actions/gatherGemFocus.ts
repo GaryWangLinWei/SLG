@@ -16,6 +16,7 @@ import {
   createSpiralState,
   parseCoord,
 } from './gatherGem';
+import { maybePlayRandomEvent, RANDOM_EVENT_CHANCE } from './randomEvents';
 
 const TEMPLATE_DIR = getTemplatesDir();
 
@@ -95,6 +96,10 @@ export async function gatherGemFocus(
       ctx.log(`[step 1] 点击驻扎按钮 (${ZHUZHA_BUTTON.x}, ${ZHUZHA_BUTTON.y})`);
       await ctx.tap(ZHUZHA_BUTTON.x, ZHUZHA_BUTTON.y);
       await ctx.sleep(0.5);
+      // 随机看板事件：驻扎钉住后低频插入，受首页「随机事件」开关与概率控制
+      if (config.homeFeatures?.gemGatherRandomEvents && Math.random() < RANDOM_EVENT_CHANCE) {
+        await maybePlayRandomEvent(ctx);
+      }
       backRetry++;
     }
 
@@ -140,7 +145,15 @@ export async function gatherGemFocus(
     await zoomOutToWorld(ctx, worldBtn);
     // 每次接续派矿都从新螺旋开始搜，避免沿用上一轮已耗尽的 spiralState 直接返回搜不到矿
     Object.assign(spiralState, createSpiralState(config));
-    const gem = await searchAndClickGem(ctx, config, spiralState, collectedCoords, { humanSwipe });
+    const gem = await searchAndClickGem(ctx, config, spiralState, collectedCoords, {
+      humanSwipe,
+      // 随机看板事件：点击宝石放大、确认通过后低频插入，受首页「随机事件」开关控制
+      onGemZoomed: async (c) => {
+        if (config.homeFeatures?.gemGatherRandomEvents && Math.random() < RANDOM_EVENT_CHANCE) {
+          await maybePlayRandomEvent(c);
+        }
+      },
+    });
     if (!gem.found) {
       ctx.log('[step 3.2] 搜不到矿，退大 UI 回 step 1');
       await ctx.tap(EXIT_LARGE_UI_BUTTON.x, EXIT_LARGE_UI_BUTTON.y);
