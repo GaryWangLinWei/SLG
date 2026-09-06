@@ -77,6 +77,11 @@ export interface HomeFeatures {
    * 取消勾选即退回普通分段滑动。
    */
   gemGatherHumanSwipe: boolean;
+  /**
+   * 采集时是否低频插入随机看板事件（打散行为指纹）。
+   * 默认关闭；勾选后，采集分享矿在定位完成处按 RANDOM_EVENT_CHANCE 概率触发。
+   */
+  gemGatherRandomEvents: boolean;
   gemSearchWeights: { spiral: number; reverseSpiral: number; randomWalk: number; snake: number };
   autoCaveExplore: boolean;
   nightMode: boolean;
@@ -165,6 +170,7 @@ export const DEFAULT_HOME_FEATURES: HomeFeatures = {
   gemGatherHomeY: 0,
   gemGatherExtraSwipePauseSec: 0,
   gemGatherHumanSwipe: true,
+  gemGatherRandomEvents: false,
   gemSearchWeights: { spiral: 40, reverseSpiral: 40, randomWalk: 10, snake: 10 },
   autoCaveExplore: false,
   nightMode: false,

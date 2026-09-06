@@ -153,8 +153,9 @@ async function gatherOne(
     await locateByCoord(ctx, target.x, target.y);
     await ctx.sleep(2);
 
-    // 低频随机看板事件：定位完成、进入验证前，打散「定位→验证」这段固定节拍
-    if (Math.random() < RANDOM_EVENT_CHANCE) {
+    // 低频随机看板事件：定位完成、进入验证前，打散「定位→验证」这段固定节拍。
+    // 仅在首页「智能采集宝石」卡片勾选「随机看板事件」后才会触发。
+    if (config.homeFeatures?.gemGatherRandomEvents && Math.random() < RANDOM_EVENT_CHANCE) {
       await maybePlayRandomEvent(ctx);
     }
 

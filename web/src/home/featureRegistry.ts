@@ -327,6 +327,7 @@ export const NON_CARD_BOOLEAN_KEYS: BooleanFeatureKey[] = [
   'shareGemEnabled',
   'gemGatherSharedOnly',
   'gemGatherHumanSwipe',
+  'gemGatherRandomEvents',
   // 加入集结的子选项
   'joinRallyTargetFort',
   'joinRallyTargetLohar',
