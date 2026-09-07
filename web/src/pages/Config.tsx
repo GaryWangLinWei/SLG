@@ -411,16 +411,17 @@ export function ConfigPage() {
           placeholder="请输入"
           className="px-2 py-1 text-sm border border-slate-300 rounded w-40"
         />
-        <div className="flex items-center ml-2">
+        <div className="flex items-center gap-2 ml-2">
           <label className="text-sm text-slate-600 whitespace-nowrap">星标序号:</label>
           <input
             type="number"
             min={1}
+            max={99}
             value={accountStarredIndex}
             onChange={(e) => setAccountStarredIndex(e.target.value)}
             onBlur={() => autoSave(buildingPositions)}
             placeholder="可留空"
-            className="px-2 py-1 text-sm border border-slate-300 rounded w-32"
+            className="px-2 py-1 text-sm border border-slate-300 rounded w-14"
           />
           <span className="text-xs text-slate-400 ml-2 leading-snug">「角色管理 → 星标角色」列表里的第几个</span>
         </div>
