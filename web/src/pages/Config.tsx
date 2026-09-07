@@ -411,7 +411,7 @@ export function ConfigPage() {
           placeholder="请输入"
           className="px-2 py-1 text-sm border border-slate-300 rounded w-40"
         />
-        <div className="flex flex-col items-stretch ml-2">
+        <div className="flex items-center ml-2">
           <label className="text-sm text-slate-600 whitespace-nowrap">星标序号:</label>
           <input
             type="number"
@@ -422,7 +422,7 @@ export function ConfigPage() {
             placeholder="可留空"
             className="px-2 py-1 text-sm border border-slate-300 rounded w-32"
           />
-          <span className="text-xs text-slate-400 mt-0.5 leading-snug">同一账号配了多个方案时才需要填，序号 = 游戏内「角色管理 → 星标角色」列表里的第几个</span>
+          <span className="text-xs text-slate-400 ml-2 leading-snug">「角色管理 → 星标角色」列表里的第几个</span>
         </div>
       </div>
 
