@@ -59,7 +59,7 @@ export function TasksPage() {
   }
 
   return (
-    <div className="h-[calc(100vh-4rem)] flex flex-col">
+    <div className="h-[calc(100vh-4rem)] px-[80px] pt-4 pb-10 flex flex-col">
       <h1 className="text-2xl font-bold mb-4 flex-shrink-0">任务中心</h1>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 flex-1 min-h-0">
