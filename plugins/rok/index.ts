@@ -314,7 +314,7 @@ export const DEFAULT_ROK_CONFIG: RokConfig = {
     },
     spiralCenterX: 800,
     spiralCenterY: 450,
-    searchMaxAttempts: 81,
+    searchMaxAttempts: 100,
     spiralSwipeRatio: 0.8,
     spiralSwipeRatioH: 0.7,
     searchScales: [0.8, 0.9, 1.0],

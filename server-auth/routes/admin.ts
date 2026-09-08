@@ -1,7 +1,8 @@
 import Router from 'koa-router';
 import { CONFIG } from '../config';
-import { generateCodes, getAllCodes, revokeCode, getStats, previewCode, exportCodes, getCodesCount, markCodeRebindable } from '../services/ActivationCodeService';
+import { generateCodes, getAllCodes, revokeCode, getStats, previewCode, exportCodes, getCodesCount, markCodeRebindable, lookupCodeDetail, adminUnbindCode } from '../services/ActivationCodeService';
 import { getActiveDevices, deleteDevice } from '../services/HeartbeatService';
+import { webSocketHub } from '../services/WebSocketHub';
 
 const router = new Router({ prefix: '/api/admin' });
 
@@ -68,6 +69,54 @@ router.post('/codes/preview', async (ctx) => {
   const { code } = ctx.request.body as { code?: string };
   const result = previewCode(code || '');
   ctx.body = result;
+});
+
+// 按激活码明文查完整详情（含当前绑定设备与解绑历史）
+// 必须注册在 /codes/:id 之前，否则 "lookup" 会被当成 id 匹配
+router.get('/codes/lookup', async (ctx) => {
+  const code = (ctx.query.code as string | undefined) || '';
+  if (!code.trim()) {
+    ctx.status = 400;
+    ctx.body = { success: false, error: '缺少 code 参数' };
+    return;
+  }
+
+  const detail = lookupCodeDetail(code);
+  if (!detail) {
+    ctx.status = 404;
+    ctx.body = { success: false, code: 'CODE_NOT_FOUND', error: '激活码不存在' };
+    return;
+  }
+
+  ctx.body = { success: true, ...detail };
+});
+
+// 管理员解绑：效果与用户自助解绑一致（共用 performUnbind），但跳过 30 天冷却与试用码限制
+router.post('/codes/:id/unbind', async (ctx) => {
+  const id = parseInt(ctx.params.id);
+  if (isNaN(id)) {
+    ctx.status = 400;
+    ctx.body = { success: false, error: '无效的ID' };
+    return;
+  }
+
+  const result = adminUnbindCode(id, ctx.ip);
+  if (!result.success) {
+    ctx.status = result.httpStatus || 400;
+    ctx.body = { success: false, code: result.code, error: result.error };
+    return;
+  }
+
+  // 解绑后踢断该设备的 device 连接与关联手机端连接，与用户自助解绑一致
+  if (result.fingerprint && !result.alreadyUnbound) {
+    try { webSocketHub.kick(result.fingerprint); } catch (e) { console.error('[adminUnbind] kick failed:', e); }
+  }
+
+  ctx.body = {
+    success: true,
+    alreadyUnbound: result.alreadyUnbound || false,
+    message: result.alreadyUnbound ? '该激活码当前无绑定' : '已解绑，剩余时长保留',
+  };
 });
 
 router.post('/codes/:id/revoke', async (ctx) => {
