@@ -282,7 +282,8 @@ export async function rallyFort(
   // 城寨被集结时，重新打开搜索面板直接搜下一个；2 次都被集结且允许降级时，
   // 降级一个等级后再给 2 次机会。
   let attemptOutcome: 'opened' | 'not_found' | 'rally_full' = 'not_found';
-  // panelOpen：进入搜索时面板是否已开着（首次已开；点击集结按钮后面板关闭，重试需重开）
+  // panelOpen：进入搜索时面板是否已开着（首次已开；未搜到时面板保持打开；
+  // 点击集结按钮/进入地图后面板关闭，重试需重开）
   let panelOpen = true;
   // 降级次数上限：最多降 1 级，或已到 Lv.1 即停
   const MAX_DOWNGRADE = 1;
@@ -292,7 +293,8 @@ export async function rallyFort(
     for (let attempt = 1; attempt <= MAX_ATTEMPTS_PER_LEVEL; attempt++) {
       ctx.log(`  ▶ Lv.${currentLevel} 尝试 ${attempt}/${MAX_ATTEMPTS_PER_LEVEL}`);
       const r = await searchAndOpenRally(!panelOpen);
-      panelOpen = false;
+      // 搜不到时画面无变化，搜索面板仍开着；其余结果均已离开面板
+      panelOpen = r === 'not_found';
       if (r === 'opened') { attemptOutcome = 'opened'; break; }
       if (r === 'not_found') { attemptOutcome = 'not_found'; break; }
       if (r === 'rally_full') { attemptOutcome = 'rally_full'; break; }
@@ -307,10 +309,12 @@ export async function rallyFort(
     if (!marauder && downgrade && currentLevel > 1 && downgradeCount < MAX_DOWNGRADE && attemptOutcome !== 'rally_full') {
       downgradeCount++;
       ctx.log(`  Lv.${currentLevel} 连续 ${ralliedCount} 次被集结/未搜到，降级至 Lv.${currentLevel - 1} 重试（${downgradeCount}/${MAX_DOWNGRADE}）`);
-      // 面板可能还开着，点一次减号降级；若面板已关则需重新打开再降。
-      // searchAndOpenRally 下一轮会重新打开面板，先打开再点减号。
-      await ctx.tapRect(SEARCH_ENTRY_RECT.x1, SEARCH_ENTRY_RECT.y1, SEARCH_ENTRY_RECT.x2, SEARCH_ENTRY_RECT.y2);
-      await ctx.sleep(1.5);
+      // 面板可能还开着（未搜到时面板未关闭），此时直接点减号；
+      // 若面板已关则需重新打开再降。
+      if (!panelOpen) {
+        await ctx.tapRect(SEARCH_ENTRY_RECT.x1, SEARCH_ENTRY_RECT.y1, SEARCH_ENTRY_RECT.x2, SEARCH_ENTRY_RECT.y2);
+        await ctx.sleep(1.5);
+      }
       await ctx.tapRect(FORT_MINUS_RECT.x1, FORT_MINUS_RECT.y1, FORT_MINUS_RECT.x2, FORT_MINUS_RECT.y2);
       await ctx.sleep(0.15);
       currentLevel--;
