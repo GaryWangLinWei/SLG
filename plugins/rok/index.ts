@@ -7,6 +7,7 @@ import { trainTroopsSingle } from './actions/trainTroops';
 import { explore } from './actions/explore';
 import { helpTeammates } from './actions/helpTeammates';
 import { claimAllianceTerritory } from './actions/claimAllianceTerritory';
+import { claimTavernChest } from './actions/claimTavernChest';
 import { donateAllianceTech } from './actions/donateAllianceTech';
 import { readQueueOverview } from './actions/readQueueOverview';
 import { rallyFort } from './actions/rallyFort';
@@ -615,6 +616,17 @@ export const RiseOfKingdomsPlugin: Plugin = {
       run: async (ctx) => {
         if (await ensureNoPopupBlocking(ctx, 'claim-alliance-territory')) return;
         await claimAllianceTerritory(ctx);
+      }
+    },
+    {
+      id: 'claim-tavern-chest',
+      name: '领取酒馆宝箱',
+      description: '进入酒馆开启宝箱，白银领完后自动降频',
+      run: async (ctx) => {
+        if (await ensureNoPopupBlocking(ctx, 'claim-tavern-chest')) return;
+        const config = ctx.getConfig('rokConfig', DEFAULT_ROK_CONFIG);
+        const result = await claimTavernChest(ctx, config);
+        ctx.log(`领取酒馆宝箱 → ${result}`); // 结果日志统一由注册层打印，避免与 action 内重复
       }
     },
     {

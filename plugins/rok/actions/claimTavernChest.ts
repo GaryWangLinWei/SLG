@@ -1,0 +1,84 @@
+import * as path from 'path';
+import { PluginContext } from '../../../core/plugin';
+import { getTemplatesDir } from '../../../core/resourcePath';
+import { ensureInCity, ensureBottomBarState } from '../utils/location';
+import type { RokConfig } from '../index';
+
+const RETURN_BUTTON = { x: 58, y: 50 }; // 酒馆进不去时的返回坐标（用户指定）
+const TEMPLATE_THRESHOLD = 0.7;
+const MAX_CHEST_ROUNDS = 30;  // 防异常界面死循环
+const MAX_SURE_CLICKS = 3;    // 确认弹窗上限（平常 1 次，开出统帅 2 次）
+
+export type TavernChestResult =
+  | 'success'
+  | 'no_chest'
+  | 'no_tavern_entry'
+  | 'no_tavern_config';
+
+const TEMPLATES = {
+  tavernEntry: path.join(getTemplatesDir(), 'jiuguan', 'pop_jiuguan_btn.png'),
+  openBtn: path.join(getTemplatesDir(), 'jiuguan', 'btn_open.png'),
+  sureBtn: path.join(getTemplatesDir(), 'jiuguan', 'btn_sure.png'),
+};
+
+// 结果日志 `领取酒馆宝箱 → <result>` 由注册层（index.ts 的 run）统一打印，本 action 只打分步日志
+export async function claimTavernChest(ctx: PluginContext, config: RokConfig): Promise<TavernChestResult> {
+  ctx.log('=== 领取酒馆宝箱 ===');
+
+  // [1/6] 确保城内、定位酒馆
+  await ensureInCity(ctx, config);
+  const tavern = config.buildingPositions['酒馆'];
+  if (!tavern) {
+    ctx.log('未标记酒馆位置');
+    return 'no_tavern_config';
+  }
+  ctx.log(`  [1/6] 点击酒馆 (${tavern.x}, ${tavern.y})`);
+
+  await ensureBottomBarState(ctx, 'expanded');
+  let opened = 0;
+  try {
+    await ctx.tap(tavern.x, tavern.y);
+    await ctx.sleep(1.5);
+
+    // [2/6] 进入酒馆界面
+    const entry = await ctx.findImageWithLocation(TEMPLATES.tavernEntry, TEMPLATE_THRESHOLD);
+    if (!entry.found) {
+      ctx.log('未找到酒馆入口按钮');
+      await ctx.tap(RETURN_BUTTON.x, RETURN_BUTTON.y);
+      await ctx.sleep(1.2);
+      return 'no_tavern_entry';
+    }
+    ctx.log(`  [2/6] 进入酒馆 (${entry.x}, ${entry.y})`);
+    await ctx.tap(entry.x, entry.y);
+    await ctx.sleep(2);
+
+    // [3/6]-[6/6] 循环开宝箱
+    for (let round = 1; round <= MAX_CHEST_ROUNDS; round++) {
+      // [3/6] 找开启宝箱按钮
+      const open = await ctx.findImageWithLocation(TEMPLATES.openBtn, TEMPLATE_THRESHOLD);
+      if (!open.found) {
+        if (opened > 0) break; // 本轮已开到宝箱，正常收尾
+        ctx.log('未找到开启宝箱按钮');
+        return 'no_chest';
+      }
+      ctx.log(`  [4/6] 第 ${round} 次开启宝箱 (${open.x}, ${open.y})，等待 5s`);
+      await ctx.tap(open.x, open.y);
+      await ctx.sleep(5);
+      opened++;
+
+      // [5/6] 确认弹窗：平常 1 次，开出统帅 2 次，循环点到没有为止
+      for (let i = 0; i < MAX_SURE_CLICKS; i++) {
+        const sure = await ctx.findImageWithLocation(TEMPLATES.sureBtn, TEMPLATE_THRESHOLD);
+        if (!sure.found) break;
+        ctx.log(`  [5/6] 点击确认 (${sure.x}, ${sure.y})`);
+        await ctx.tap(sure.x, sure.y);
+        await ctx.sleep(1.5);
+      }
+    }
+
+    ctx.log(`  [6/6] 共开启 ${opened} 个宝箱`);
+    return 'success';
+  } finally {
+    await ensureBottomBarState(ctx, 'collapsed');
+  }
+}
