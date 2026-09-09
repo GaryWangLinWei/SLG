@@ -213,6 +213,32 @@ describe('AdbDevice.swipeHuman - 单次连续手势', () => {
     await dev.swipeHuman(1599, 899, 100, 100, 2000);
     expect(shellCmds[0].length).toBeLessThan(7400);
   });
+
+  it('长距离滑动的实际时长按距离拉长（手动实测：全屏滑动 400-700ms）', async () => {
+    // 关掉随机化让时长确定性：base = max(传入时长, 300 + dist*0.25)
+    const realMs = async (from: [number, number], to: [number, number]) => {
+      const { dev, shellCmds } = stub();
+      dev.setRandomizationEnabled(false);
+      await dev.swipeHuman(from[0], from[1], to[0], to[1], 500);
+      const evs = [...shellCmds[0].matchAll(/sleep ([\d.]+);/g)].map(m => Number(m[1]));
+      const evCount = [...shellCmds[0].matchAll(/motionevent/g)].length;
+      return evs.reduce((s, v) => s + v, 0) * 1000 + evCount * 20;
+    };
+    // 1000px：base = max(500, 300+250) = 550
+    const long = await realMs([1300, 700], [300, 700]);
+    // 100px：base = 500（不被距离公式抬高）
+    const short = await realMs([850, 450], [750, 450]);
+    expect(long).toBeGreaterThan(short + 30);
+  });
+
+  it('默认曲率贴近手动特征：偏离上限明显收紧（人滑地图近乎直线）', async () => {
+    const { dev, shellCmds } = stub();
+    await dev.swipeHuman(1300, 700, 300, 700, 500, { angleJitterDeg: 0 });
+    // 1000px 滑动：新上限 min(dist*0.03, 15) = 15px，加噪声也远小于旧实现的 50px
+    const maxPerp = Math.max(...events(shellCmds[0]).map(e => Math.abs(e.y - 700)));
+    expect(maxPerp).toBeLessThan(25);
+    expect(maxPerp).toBeGreaterThan(2); // 仍是曲线，不是直线
+  });
 });
 
 describe('AdbDevice.swipeHuman - 模式', () => {

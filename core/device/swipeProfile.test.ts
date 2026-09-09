@@ -114,6 +114,32 @@ describe('planSwipeProfile - 轨迹形状', () => {
     expect(perpMax(60)).toBeGreaterThan(perpMax(15));
   });
 
+  it('大多数滑动为同侧弓形，S 形是少数（人滑地图几乎不画 S）', () => {
+    let same = 0;
+    let total = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const events = plan({ curvenessPx: 60, seed });
+      const dx = 300 - 1300, dy = 200 - 700;
+      const len = Math.hypot(dx, dy);
+      const perp = events.map(e => ((e.x - 1300) * dy - (e.y - 700) * dx) / len);
+      // 前半段与后半段各自 |偏移| 最大处的符号：同号 = 弓形，异号 = S 形
+      const half = Math.floor(perp.length / 2);
+      const argmax = (arr: number[]) => {
+        let best = 0;
+        for (let i = 1; i < arr.length; i++) if (Math.abs(arr[i]) > Math.abs(arr[best])) best = i;
+        return Math.sign(arr[best]);
+      };
+      const s1 = argmax(perp.slice(1, half));
+      const s2 = argmax(perp.slice(half, -1));
+      if (s1 !== 0 && s2 !== 0) {
+        total++;
+        if (s1 === s2) same++;
+      }
+    }
+    expect(total).toBeGreaterThan(30);            // 样本有效
+    expect(same / total).toBeGreaterThan(0.7);    // 同侧占绝大多数
+  });
+
   it('坐标全为整数（motionevent 不接受小数）', () => {
     const events = plan();
     expect(events.every(e => Number.isInteger(e.x) && Number.isInteger(e.y))).toBe(true);
@@ -137,17 +163,33 @@ describe('planSwipeProfile - 轨迹形状', () => {
 });
 
 describe('planSwipeProfile - fling 尾', () => {
-  it('抬手前几乎不停顿，出口速度足以触发惯性', () => {
+  it('coast：抬手前几乎不停顿，出口速度足以触发惯性', () => {
     for (const seed of [3, 31, 999, 12345]) {
-      const events = plan({ mode: 'fling', seed });
+      const events = plan({ mode: 'fling', tail: 'coast', seed });
       const up = events[events.length - 1];
       expect(up.sleepMs).toBeLessThanOrEqual(25);
       expect(exitVelocityPxPerSec(events)).toBeGreaterThan(400);
     }
   });
 
-  it('末段仍在高速移动：最后 20% 事件承担显著位移', () => {
-    const events = plan({ mode: 'fling', pointCount: 30, seed: 12345 });
+  it('stop：出口速度接近 0（拖拽到停的人手风格）', () => {
+    for (const seed of [3, 31, 999, 12345]) {
+      const events = plan({ mode: 'fling', tail: 'stop', seed });
+      expect(exitVelocityPxPerSec(events)).toBeLessThan(200);
+    }
+  });
+
+  it('默认（不传 tail）：stop 与 coast 混合出现（人两种收尾风格都有）', () => {
+    const styles = new Set<string>();
+    for (let seed = 1; seed <= 40; seed++) {
+      const events = plan({ mode: 'fling', seed });
+      styles.add(exitVelocityPxPerSec(events) > 400 ? 'coast' : 'stop');
+    }
+    expect(styles).toEqual(new Set(['coast', 'stop']));
+  });
+
+  it('末段仍在高速移动：最后 20% 事件承担显著位移（coast）', () => {
+    const events = plan({ mode: 'fling', tail: 'coast', pointCount: 30, seed: 12345 });
     const moves = events.filter(e => e.type !== 'DOWN');
     const tailStart = Math.floor(moves.length * 0.8);
     let tailDist = 0;
@@ -212,8 +254,8 @@ describe('planSwipeProfile - 速度剖面确实生效', () => {
     expect(Math.max(...mid) / Math.min(...mid)).toBeGreaterThan(1.5);
   });
 
-  it('fling：起步慢、中段快，末段不减速', () => {
-    const s = speeds(plan({ mode: 'fling', durationMs: 1200, pointCount: 30, seed: 7 }));
+  it('fling coast：起步慢、中段快，末段不减速', () => {
+    const s = speeds(plan({ mode: 'fling', tail: 'coast', durationMs: 1200, pointCount: 30, seed: 7 }));
     const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
     const start = avg(s.slice(1, 5));      // 跳过第一个（含起手停顿）
     const middle = avg(s.slice(12, 18));
@@ -221,6 +263,17 @@ describe('planSwipeProfile - 速度剖面确实生效', () => {
 
     expect(start).toBeLessThan(middle);          // 起步加速
     expect(end).toBeGreaterThan(middle * 0.7);   // 末段仍在高速
+  });
+
+  it('fling stop：钟形回落，末段速度明显低于中段', () => {
+    const s = speeds(plan({ mode: 'fling', tail: 'stop', durationMs: 1200, pointCount: 30, seed: 7 }));
+    const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+    const start = avg(s.slice(1, 5));
+    const middle = avg(s.slice(12, 18));
+    const end = avg(s.slice(-4, -1));
+
+    expect(start).toBeLessThan(middle * 0.6);    // 起步阶段远未到全速（加速段拉长到 35%）
+    expect(end).toBeLessThan(middle * 0.5);      // 尾段减速
   });
 
   it('precision：末段速度明显低于中段', () => {

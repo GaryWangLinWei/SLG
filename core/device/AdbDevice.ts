@@ -607,13 +607,17 @@ export class AdbDevice implements Device {
     const sx2 = sx1 + dx;
     const sy2 = sy1 + dy;
 
-    const jitteredDuration = Math.round(this.randConfig.enabled
-      ? duration * (0.8 + Math.random() * 0.4)
-      : duration);
-
     const dist = Math.hypot(dx, dy);
-    // 曲率同时受距离约束：短距离不该出现比位移还大的弧度
-    const curvenessPx = Math.max(2, Math.min(dist * 0.05, dist * 0.25, 50)) * curveScale;
+    // 时长随距离拉长：实测人手全屏宽滑动约 300+0.25ms/px（400-700ms），
+    // 固定 500ms 会让长滑动显得过快。传入的 duration 是下限，保证精确场景不被缩短。
+    const baseDuration = Math.round(Math.max(duration, 300 + dist * 0.25));
+    const jitteredDuration = Math.round(this.randConfig.enabled
+      ? baseDuration * (0.8 + Math.random() * 0.4)
+      : baseDuration);
+
+    // 曲率同时受距离约束：短距离不该出现比位移还大的弧度。
+    // 实测人手滑地图偏离直线普遍在弦长的 1-3% 以内（近乎直线），收紧上限。
+    const curvenessPx = Math.max(2, Math.min(dist * 0.03, 15)) * curveScale;
 
     const events = planSwipeProfile({
       from: { x: sx1, y: sy1 },

@@ -48,6 +48,8 @@ export interface SwipeProfileInput {
   endHoldMs?: number;
   /** 每点叠加的垂直微噪声幅度 */
   noisePx?: number;
+  /** fling 收尾风格：coast=高速抬手（惯性甩），stop=拖到近停（拖拽停）。默认随机混合 */
+  tail?: 'coast' | 'stop';
 }
 
 /**
@@ -113,22 +115,24 @@ function mulberry32(seed: number): () => number {
 /**
  * 速度剖面：给定归一化时间 u∈[0,1]，返回该刻的相对速度。
  *
- * 两种模式共用"起步加速 + 中段匀速"，区别只在尾段：
- * fling 尾段几乎不减速（抬手瞬间速度高 → 游戏据此计算惯性），
- * precision 尾段降到近零（抬手时速度为 0 → 不触发惯性）。
+ * 钟形曲线（实测人手滑动）：前 35% 从低速线性加速到全速（峰值位于中段，
+ * 不是起步就冲满），之后按收尾风格分化：
+ * - coast：中段保持全速，末 15% 只微降（抬手瞬间速度高 → 惯性甩图）
+ * - stop：过半后钟形回落，抬手前降到近 0（拖到目的地停住）
+ * precision 固定走 stop；fling 默认在两种风格间随机（真人两种都有）。
  */
-function speedAt(u: number, mode: SwipeProfileMode): number {
-  // 起步：0→0.2 从 0.3 线性加速到 1.0（人不会瞬间到全速）
-  if (u < 0.2) return 0.3 + (u / 0.2) * 0.7;
+function speedAt(u: number, tail: 'coast' | 'stop'): number {
+  // 起步：0→0.35 从 0.15 线性加速到 1.0（人不会瞬间到全速）
+  if (u < 0.35) return 0.15 + (u / 0.35) * 0.85;
 
-  if (mode === 'fling') {
-    // 末段 0.8→1.0 只从 1.0 缓降到 0.9，保住出口速度
-    if (u > 0.8) return 1.0 - ((u - 0.8) / 0.2) * 0.1;
+  if (tail === 'coast') {
+    // 末段 0.85→1.0 只从 1.0 缓降到 0.9，保住出口速度
+    if (u > 0.85) return 1.0 - ((u - 0.85) / 0.15) * 0.1;
     return 1.0;
   }
 
-  // precision：末段 0.75→1.0 从 1.0 减到 0.05
-  if (u > 0.75) return 1.0 - ((u - 0.75) / 0.25) * 0.95;
+  // stop：0.5→1.0 钟形回落到 0.05，抬手前几乎静止
+  if (u > 0.5) return Math.max(0.05, 1.0 - ((u - 0.5) / 0.5) * 0.95);
   return 1.0;
 }
 
@@ -172,9 +176,15 @@ export function planSwipeProfile(input: SwipeProfileInput): SwipeEvent[] {
     beginHoldMs,
     endHoldMs,
     noisePx = 1.5,
+    tail,
   } = input;
 
   const rng = mulberry32(seed ?? Math.floor(Math.random() * 0x7fffffff));
+
+  // 收尾风格：precision 恒为拖停；fling 未指定时随机——约 6 成拖到近停、
+  // 4 成高速抬手（实测人手两种风格混合出现）
+  const tailStyle: 'coast' | 'stop' =
+    mode === 'precision' ? 'stop' : (tail ?? (rng() < 0.6 ? 'stop' : 'coast'));
 
   const n = Math.max(1, Math.round(pointCount));
   const dx = to.x - from.x;
@@ -184,8 +194,9 @@ export function planSwipeProfile(input: SwipeProfileInput): SwipeEvent[] {
   const px = -dy / len;
   const py = dx / len;
 
-  // 控制点在 1/3、2/3 处各偏一个量；60% 同侧（弓形），40% 异侧（S 形）
-  const sameSide = rng() < 0.6;
+  // 控制点在 1/3、2/3 处各偏一个量；约 8 成同侧（弓形），2 成异侧（S 形）——
+  // 实测人手滑地图几乎全是同侧微弯，S 形只是少数
+  const sameSide = rng() < 0.8;
   const mag1 = curvenessPx * (0.55 + 0.45 * rng());
   const mag2 = curvenessPx * (0.55 + 0.45 * rng());
   const dir1 = rng() < 0.5 ? -1 : 1;
@@ -207,7 +218,7 @@ export function planSwipeProfile(input: SwipeProfileInput): SwipeEvent[] {
   const q: number[] = [0];
   for (let i = 1; i <= n; i++) {
     const uMid = (i - 0.5) / n;
-    q.push(q[i - 1] + speedAt(uMid, mode));
+    q.push(q[i - 1] + speedAt(uMid, tailStyle));
   }
   const qTotal = q[n] || 1;
 
