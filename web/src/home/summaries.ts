@@ -123,7 +123,7 @@ export function summarizeAutoShield(_f: HomeFeatures): string {
   return '受攻击时自动开盾';
 }
 
-/** 帮助盟友、领取领土收益、迷雾探索、山洞探索：确实没有任何参数 */
+/** 帮助盟友、领取领土收益、领取酒馆宝箱、迷雾探索、山洞探索：确实没有任何参数 */
 export function summarizeNoConfig(_f: HomeFeatures): string {
   return '无需配置';
 }

@@ -802,6 +802,7 @@ export function useHomeLoop() {
       (features.gemGatherEnabled && features.shareGemEnabled && !isFeatureLocked('shareGem')) ||
       features.produceMaterialEnabled ||
       features.claimAllianceTerritoryEnabled ||
+      features.claimTavernChestEnabled ||
       features.donateAllianceTechEnabled ||
       features.attackDetectEnabled;
     if (!hasAnyFeature) {
@@ -962,6 +963,7 @@ export function useHomeLoop() {
       if (f.gemGatherEnabled && f.shareGemEnabled && !isFeatureLocked('shareGem')) exp.add('share-gem');
       if (f.produceMaterialEnabled) exp.add('produce-material');
       if (f.claimAllianceTerritoryEnabled) exp.add('alliance-territory');
+      if (f.claimTavernChestEnabled) exp.add('tavern-chest');
       if (f.donateAllianceTechEnabled && !isAllianceTechBlockedToday()) exp.add('alliance-tech');
       // gemGather 与 shareGem 互斥：勾了分享，gemLoop 会 skip，不计入 expected
       if (f.gemGatherEnabled && !isFeatureLocked('gemGather') && f.gemGatherTeams.length > 0 && !(f.shareGemEnabled && !isFeatureLocked('shareGem'))) exp.add('gem');
@@ -1945,6 +1947,82 @@ export function useHomeLoop() {
         }
       })();
 
+      // 领取酒馆宝箱独立循环 — 开到宝箱 5-6 分钟后再查，一个没开到 2 小时后再查
+      const tavernChestLoop = (async () => {
+        let first = true;
+        while (!isStopped()) {
+          if (first) { first = false; await sleep(10); continue; }
+          if (offlineActive) { await sleep(30); continue; }
+          if (featuresRef.current.claimTavernChestEnabled && !featuresRef.current.autoWorldChat) {
+            if (!buildingOptions.includes('酒馆')) {
+              pushLog(`⚠️ 未标记酒馆位置，跳过领取酒馆宝箱`);
+              markRoundDone('tavern-chest');
+              const startIdle0 = monotonicNow();
+              const waitSeq0 = cooldownResetSeq;
+              while (!isStopped() && cooldownResetSeq === waitSeq0 && (monotonicNow() - startIdle0) < 3600_000) {
+                await sleep(1000);
+              }
+              continue;
+            }
+            if (isStopped()) break;
+            if (!await acquireLock()) continue;
+            if (offlineActive) { releaseLock(); await sleep(30); continue; }
+            await ensureGameRunning();
+            let cd = 120; // 其它失败：2 分钟短 CD
+            try {
+              const createResult = await createTask(currentAccountId, 'com.rok.automation', 'claim-tavern-chest', {});
+              if (createResult.success) {
+                runningTaskIdsRef.current = [...runningTaskIdsRef.current, createResult.task.id];
+                setRunningTaskIds([...runningTaskIdsRef.current]);
+                const runResult = await api.tasks.run(createResult.task.id);
+                runningTaskIdsRef.current = runningTaskIdsRef.current.filter(id => id !== createResult.task.id);
+                setRunningTaskIds([...runningTaskIdsRef.current]);
+
+                if (runResult.task?.status === 'stopped') {
+                  loopStopped = true;
+                  pushLog(`⏹️ claim-tavern-chest 已被停止`);
+                  return;
+                }
+
+                const logs = runResult.task?.logs ?? [];
+                if (logs.some((l: string) => l.includes('许可证已过期'))) {
+                  pushLog(`⛔ 许可证已到期，停止运行`);
+                  loopStopped = true;
+                  setExpiredMessage('激活码已到期，请重新激活');
+                  refreshStatus();
+                } else {
+                  const isSuccess = logs.some((l: string) => l.includes('领取酒馆宝箱 → success'));
+                  const isNoChest = logs.some((l: string) => l.includes('领取酒馆宝箱 → no_chest'));
+                  if (isSuccess) {
+                    cd = 330;      // 5.5 分钟，抖动后 ≈5-6 分钟
+                  } else if (isNoChest) {
+                    cd = 7200;     // 白银宝箱领完，2 小时后再查
+                  }
+                  const label = isSuccess ? '开到宝箱' : isNoChest ? '暂无宝箱' : '未成功';
+                  pushLog(`🍺 领取酒馆宝箱 ${label}，CD ${isSuccess ? '5.5分钟' : isNoChest ? '2小时' : '2分钟'}`);
+                  markRoundDone('tavern-chest', isSuccess);
+                }
+              }
+            } catch {} finally { releaseLock(); }
+            if (isStopped()) break;
+            const cdJitter = cd * (0.85 + Math.random() * 0.3);
+            pushLog(`🍺 酒馆宝箱完成，${cdJitter.toFixed(0)} 秒后下一轮`);
+            const startWait = monotonicNow();
+            const waitSeq = cooldownResetSeq;
+            while (!isStopped() && cooldownResetSeq === waitSeq && (monotonicNow() - startWait) < cdJitter * 1000) {
+              await sleep(1);
+            }
+          } else {
+            // 未开启：短周期唤醒，便于切号/开关变化后快速响应
+            const waitSeq = cooldownResetSeq;
+            const startIdle = monotonicNow();
+            while (!isStopped() && cooldownResetSeq === waitSeq && (monotonicNow() - startIdle) < 60000) {
+              await sleep(1);
+            }
+          }
+        }
+      })();
+
       // 联盟科技捐献独立循环 —— 每 4 小时执行一次
       const allianceTechLoop = (async () => {
         let first = true;
@@ -2589,7 +2667,7 @@ export function useHomeLoop() {
           await sleep(1);
         }
       }
-      await Promise.all([helpLoop, collectLoop, gatherLoop, rallyLoop, attackBarbarianLoop, exploreLoop, caveLoop, produceMaterialLoop, allianceTerritoryLoop, allianceTechLoop, offlineLoop, attackLoop, accountSwitchLoop, shareGemLoop, stallDiagLoop]);
+      await Promise.all([helpLoop, collectLoop, gatherLoop, rallyLoop, attackBarbarianLoop, exploreLoop, caveLoop, produceMaterialLoop, allianceTerritoryLoop, tavernChestLoop, allianceTechLoop, offlineLoop, attackLoop, accountSwitchLoop, shareGemLoop, stallDiagLoop]);
       if (isCurrentLoopGeneration(myGen, loopGen)) {
         loopRunning = false;
         setLoopRunningState(false);
