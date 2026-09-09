@@ -253,6 +253,17 @@ export const FEATURES: FeatureDef[] = [
 
   // ── 辅助开关（紧凑区）──
   {
+    id: 'tavernChest',
+    group: 'auxiliary',
+    title: '领取酒馆宝箱',
+    enabledKey: 'claimTavernChestEnabled',
+    summarize: summarizeNoConfig,
+    disabledWhen: suppressedByWorldChat,
+    // 与迷雾探索一致：启用开关时校验，未标记酒馆则拒绝并提示
+    canEnable: (_f, options) =>
+      options.buildingOptions.includes('酒馆') ? null : '请在坐标配置页标记酒馆位置',
+  },
+  {
     id: 'autoExplore',
     group: 'auxiliary',
     title: '迷雾探索',

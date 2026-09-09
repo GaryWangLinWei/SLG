@@ -218,6 +218,7 @@ describe('开启前置校验 canEnable', () => {
     { id: 'autoExplore', building: '斥候营地', message: '请在坐标配置页标记斥候营地位置' },
     { id: 'autoCaveExplore', building: '斥候营地', message: '请在坐标配置页标记斥候营地位置' },
     { id: 'produceMaterial', building: '铁匠铺', message: '请在坐标配置页标记铁匠铺位置' },
+    { id: 'tavernChest', building: '酒馆', message: '请在坐标配置页标记酒馆位置' },
   ];
 
   for (const c of cases) {
@@ -243,7 +244,7 @@ describe('开启前置校验 canEnable', () => {
   });
 
   /** 多一个 canEnable 就意味着多一处开关拦截，必须是有意添加而不是复制粘贴带进来的 */
-  it('只有这五个功能定义了 canEnable', () => {
+  it('只有这六个功能定义了 canEnable', () => {
     const withGuard = FEATURES.filter(d => d.canEnable).map(d => d.id).sort();
     expect(withGuard).toEqual([...cases.map(c => c.id), 'trainTroops'].sort());
   });

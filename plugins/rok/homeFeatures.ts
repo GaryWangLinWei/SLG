@@ -96,6 +96,8 @@ export interface HomeFeatures {
   produceMaterialEnabled: boolean;
   produceMaterialType: 'leather' | 'iron' | 'ebony' | 'bone';
   claimAllianceTerritoryEnabled: boolean;
+  /** 领取酒馆宝箱：进入酒馆开启宝箱，按宝箱余量自适应频率 */
+  claimTavernChestEnabled: boolean;
   donateAllianceTechEnabled: boolean;
   donateAfterMidnight: boolean;
   attackDetectEnabled: boolean;
@@ -185,6 +187,7 @@ export const DEFAULT_HOME_FEATURES: HomeFeatures = {
   produceMaterialEnabled: false,
   produceMaterialType: 'leather',
   claimAllianceTerritoryEnabled: false,
+  claimTavernChestEnabled: false,
   donateAllianceTechEnabled: false,
   donateAfterMidnight: false,
   attackDetectEnabled: false,
