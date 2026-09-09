@@ -55,17 +55,9 @@ export async function claimTavernChest(ctx: PluginContext, config: RokConfig): P
     // [3/6]-[6/6] 循环开宝箱
     for (let round = 1; round <= MAX_CHEST_ROUNDS; round++) {
       // [3/6] 找开启宝箱按钮
-      let open = await ctx.findImageWithLocation(TEMPLATES.openBtn, TEMPLATE_THRESHOLD);
-      if (!open.found && opened > 0) {
-        // 刚点完确认弹窗，奖励动画可能还没收场——等 2s 重找，连续 3 次找不到才认定没有可领宝箱
-        for (let retry = 1; retry <= 3 && !open.found; retry++) {
-          ctx.log(`  未找到开启按钮，等待动画收场后重试 ${retry}/3`);
-          await ctx.sleep(2);
-          open = await ctx.findImageWithLocation(TEMPLATES.openBtn, TEMPLATE_THRESHOLD);
-        }
-      }
+      const open = await ctx.findImageWithLocation(TEMPLATES.openBtn, TEMPLATE_THRESHOLD);
       if (!open.found) {
-        if (opened > 0) break; // 已开到宝箱且确认没有更多，正常收尾
+        if (opened > 0) break; // 本轮已开到宝箱，正常收尾
         ctx.log('未找到开启宝箱按钮');
         return 'no_chest';
       }
