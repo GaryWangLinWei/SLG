@@ -34,7 +34,7 @@ export async function claimTavernChest(ctx: PluginContext, config: RokConfig): P
   }
   ctx.log(`  [1/6] 点击酒馆 (${tavern.x}, ${tavern.y})`);
 
-  await ensureBottomBarState(ctx, 'expanded');
+  // 酒馆在屏幕中部，不依赖底栏展开（参照联盟收益时误带过来的步骤，已去除）
   let opened = 0;
   try {
     await ctx.tap(tavern.x, tavern.y);
