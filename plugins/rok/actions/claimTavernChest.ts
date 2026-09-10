@@ -58,7 +58,8 @@ export async function claimTavernChest(ctx: PluginContext, config: RokConfig): P
       const open = await ctx.findImageWithLocation(TEMPLATES.openBtn, TEMPLATE_THRESHOLD);
       if (!open.found) {
         if (opened > 0) break; // 本轮已开到宝箱，正常收尾
-        ctx.log('未找到开启宝箱按钮');
+        ctx.log('未找到开启宝箱按钮，退出酒馆');
+        await returnFromTavern(ctx);
         return 'no_chest';
       }
       ctx.log(`  [4/6] 第 ${round} 次开启宝箱 (${open.x}, ${open.y})，等待 5s`);
@@ -77,8 +78,15 @@ export async function claimTavernChest(ctx: PluginContext, config: RokConfig): P
     }
 
     ctx.log(`  [6/6] 共开启 ${opened} 个宝箱`);
+    await returnFromTavern(ctx);
     return 'success';
   } finally {
     await ensureBottomBarState(ctx, 'collapsed');
   }
+}
+
+/** 退出酒馆界面返回城内（点返回按钮，与 no_tavern_entry 分支同一坐标） */
+async function returnFromTavern(ctx: PluginContext): Promise<void> {
+  await ctx.tap(RETURN_BUTTON.x, RETURN_BUTTON.y);
+  await ctx.sleep(1.2);
 }
