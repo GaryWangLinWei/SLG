@@ -235,6 +235,8 @@ async function searchWithinRange(
 
 /** 点击回城按钮 */
 async function backToCity(ctx: PluginContext): Promise<void> {
+  // 注意：在世界地图点一次切换按钮只是关闭派遣界面、回到世界视图，并不会回城；
+  // 真正回城需要在世界视图下再点一次（调用方按各自流程决定是否再点）。
   await ctx.tapRect(WORLD_SWITCH_BUTTON_RECT.x1, WORLD_SWITCH_BUTTON_RECT.y1, WORLD_SWITCH_BUTTON_RECT.x2, WORLD_SWITCH_BUTTON_RECT.y2);
   await ctx.sleep(2);
 }
@@ -499,6 +501,10 @@ async function treatWounded(ctx: PluginContext): Promise<void> {
 async function finishAfterStaminaInsufficient(ctx: PluginContext): Promise<void> {
   ctx.log(`  --- 体力不足收尾：召回部队 ---`);
   await recallTopGarrison(ctx);
+  // 召回在世界地图上完成，此时还在世界视图；再点一次切换按钮才真正回城，
+  // 治疗按钮只在城内可见。
+  ctx.log(`  --- 切回城内 ---`);
+  await backToCity(ctx);
   ctx.log(`  --- 治疗伤兵 ---`);
   await treatWounded(ctx);
 }
