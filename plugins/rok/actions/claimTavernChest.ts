@@ -1,7 +1,7 @@
 import * as path from 'path';
 import { PluginContext } from '../../../core/plugin';
 import { getTemplatesDir } from '../../../core/resourcePath';
-import { ensureInCity, ensureBottomBarState } from '../utils/location';
+import { ensureInCity } from '../utils/location';
 import type { RokConfig } from '../index';
 
 const RETURN_BUTTON = { x: 58, y: 50 }; // 酒馆进不去时的返回坐标（用户指定）
@@ -34,9 +34,9 @@ export async function claimTavernChest(ctx: PluginContext, config: RokConfig): P
   }
   ctx.log(`  [1/6] 点击酒馆 (${tavern.x}, ${tavern.y})`);
 
-  // 酒馆在屏幕中部，不依赖底栏展开（参照联盟收益时误带过来的步骤，已去除）
+  // 酒馆在屏幕中部，不依赖底栏，全程不碰底部栏状态
   let opened = 0;
-  try {
+  {
     await ctx.tap(tavern.x, tavern.y);
     await ctx.sleep(1.5);
 
@@ -80,8 +80,6 @@ export async function claimTavernChest(ctx: PluginContext, config: RokConfig): P
     ctx.log(`  [6/6] 共开启 ${opened} 个宝箱`);
     await returnFromTavern(ctx);
     return 'success';
-  } finally {
-    await ensureBottomBarState(ctx, 'collapsed');
   }
 }
 
