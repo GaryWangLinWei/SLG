@@ -1,6 +1,8 @@
 ﻿import { PluginContext } from '../../../core/plugin';
 import { ocrService } from '../../../core/ocr/OcrService';
+import { isDebugCaptureEnabled } from '../../../core/debugCapture';
 import * as fs from 'fs/promises';
+import * as path from 'path';
 import { RokConfig } from '../index';
 import { sharedGemPool } from '../state/sharedGemPool';
 import { GemSearchWeights } from '../utils/gemSearchStrategies';
@@ -17,6 +19,8 @@ import { locateByCoord } from '../utils/locateCoord';
 import { maybePlayRandomEvent, RANDOM_EVENT_CHANCE } from './randomEvents';
 
 const WORLD_SWITCH_BUTTON_RECT = { x1: 39, y1: 776, x2: 115, y2: 858 };
+// 记录坐标时的调试截图保存目录（仅 dev / SLG_DEBUG_CAPTURE=1 时写入）
+const COORD_DEBUG_DIR = path.join(process.cwd(), 'temp', 'debug', 'share_gem');
 
 export interface ShareGemParams {
   poolAccountId?: string;
@@ -74,6 +78,16 @@ async function recordCurrentCoord(
   homeCoord?: { x: number; y: number }
 ): Promise<void> {
   const coordRegionPath = await ctx.captureRegion(400, 11, 137, 32);
+  // dev 环境把记录坐标时的截图以识别结果命名留档，便于排查 OCR 误读
+  const saveDebugShot = async (name: string): Promise<void> => {
+    if (!isDebugCaptureEnabled()) return;
+    try {
+      await fs.mkdir(COORD_DEBUG_DIR, { recursive: true });
+      const dumpPath = path.join(COORD_DEBUG_DIR, `coord_${name}.png`);
+      await fs.copyFile(coordRegionPath, dumpPath);
+      ctx.log(`  [debug] 坐标截图已保存: ${dumpPath}`);
+    } catch { /* 调试留档失败不影响主流程 */ }
+  };
   try {
     try {
       // 优先读完整文本（保留 X/Y 标签，切分无歧义），标签缺失时退回纯数字识别
@@ -84,6 +98,8 @@ async function recordCurrentCoord(
       }
       const curCoord = parseCoord(coordText);
       if (curCoord) {
+        // curCoord 是识别出的纯数字串（X/Y 切分可能存在歧义），以它命名留档
+        await saveDebugShot(curCoord);
         sharedCoords.push(curCoord);
         if (!hasLabel) {
           const candidates = splitDigitsToXYCandidates(curCoord);
@@ -110,6 +126,7 @@ async function recordCurrentCoord(
       }
     } catch (e) {
       ctx.log(`  ⚠️ 坐标 OCR 失败，跳过记录: ${(e as Error).message}`);
+      await saveDebugShot(`ocr_fail_${Date.now()}`);
     }
   } finally {
     await fs.unlink(coordRegionPath).catch(() => {});
