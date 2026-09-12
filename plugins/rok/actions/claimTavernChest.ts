@@ -47,9 +47,7 @@ export async function claimTavernChest(ctx: PluginContext, config: RokConfig): P
       entry = await ctx.findImageWithLocation(TEMPLATES.tavernEntrySmall, TEMPLATE_THRESHOLD);
     }
     if (!entry.found) {
-      ctx.log('未找到酒馆入口按钮');
-      await ctx.tap(RETURN_BUTTON.x, RETURN_BUTTON.y);
-      await ctx.sleep(1.2);
+      ctx.log('未找到酒馆入口按钮，直接结束');
       return 'no_tavern_entry';
     }
     ctx.log(`  [2/6] 进入酒馆 (${entry.x}, ${entry.y})`);
