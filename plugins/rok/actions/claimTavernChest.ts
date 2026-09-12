@@ -58,8 +58,18 @@ export async function claimTavernChest(ctx: PluginContext, config: RokConfig): P
 
     // [3/6]-[6/6] 循环开宝箱
     for (let round = 1; round <= MAX_CHEST_ROUNDS; round++) {
-      // [3/6] 找开启宝箱按钮
+      // [3/6] btn_open 与 btn_sure 图像相近，单独匹配 btn_open 会把确认按钮误认成
+      // 开启按钮。两个都匹配，按置信度高者判定当前界面状态：
+      // 确认按钮更明显 → 先点确认（补一次 [5/6]）；开启按钮更明显 → 开箱。
       const open = await ctx.findImageWithLocation(TEMPLATES.openBtn, TEMPLATE_THRESHOLD);
+      const sure = await ctx.findImageWithLocation(TEMPLATES.sureBtn, TEMPLATE_THRESHOLD);
+      const sureWins = sure.found && (!open.found || sure.confidence > open.confidence);
+      if (sureWins) {
+        ctx.log(`  [3/6] 确认弹窗仍在（conf=${sure.confidence.toFixed(3)} > open），先点确认`);
+        await ctx.tap(sure.x, sure.y);
+        await ctx.sleep(1.5);
+        continue;
+      }
       if (!open.found) {
         if (opened > 0) break; // 本轮已开到宝箱，正常收尾
         ctx.log('未找到开启宝箱按钮，退出酒馆');
