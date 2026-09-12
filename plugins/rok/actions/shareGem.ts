@@ -3,6 +3,7 @@ import { ocrService } from '../../../core/ocr/OcrService';
 import { isDebugCaptureEnabled } from '../../../core/debugCapture';
 import * as fs from 'fs/promises';
 import * as path from 'path';
+import sharp from 'sharp';
 import { RokConfig } from '../index';
 import { sharedGemPool } from '../state/sharedGemPool';
 import { GemSearchWeights } from '../utils/gemSearchStrategies';
@@ -77,8 +78,11 @@ async function recordCurrentCoord(
   poolAccountId?: string,
   homeCoord?: { x: number; y: number }
 ): Promise<void> {
-  const coordRegionPath = await ctx.captureRegion(400, 11, 137, 32);
-  // dev 环境把记录坐标时的截图以识别结果命名留档，便于排查 OCR 误读
+  // 完整坐标区 "1361服 X:421 Y:750"：(330,9)-(538,45)，服务器编号完整纳入。
+  // 开头的"杂音数字"其实就是 1361服 被截断的尾巴——完整纳入后 X:/Y: 锚定提取
+  // 会天然跳过 X: 之前的一切。
+  const coordRegionPath = await ctx.captureRegion(330, 9, 208, 36);
+  // dev 环境把记录坐标时的截图以识别结果命名留档，便于排查 OCR 误读/区域边界
   const saveDebugShot = async (name: string): Promise<void> => {
     if (!isDebugCaptureEnabled()) return;
     try {
@@ -88,51 +92,28 @@ async function recordCurrentCoord(
       ctx.log(`  [debug] 坐标截图已保存: ${dumpPath}`);
     } catch { /* 调试留档失败不影响主流程 */ }
   };
+  // 区域只有 32px 高，白字小字 tesseract 易把 7→T、4→A 还丢数字；放大 3 倍再 OCR
+  const ocrPath = coordRegionPath + '.ocr.png';
+  await sharp(coordRegionPath).resize({ width: 600, kernel: 'lanczos3' }).toFile(ocrPath);
   try {
     try {
-      // 优先读完整文本（保留 X/Y 标签，切分无歧义），标签缺失时退回纯数字识别
-      let coordText = await ocrService.readText(coordRegionPath);
+      // 完整文本（含 1361服 前缀），X:/Y: 锚定提取 → 天然丢弃服务器编号
+      const coordText = await ocrService.readText(ocrPath);
       const labelMatch = coordText.match(/x\s*[:：]?\s*(\d+)\D+y\s*[:：]?\s*(\d+)/i);
-      // 截图区域左缘常有一个被切掉一半的汉字（如"最高"的"最"），OCR 会把它
-      // 误读成数字混进坐标串开头（实测 398809→2398809、374717→2374717）。
-      // 不能靠裁剪排除——4 位坐标文本更宽、左缘会往左推，裁剪会切掉首位数字。
-      // 这里在解析层兜底：
-      //  ① X/Y 标签都正常 → 只取标签内数字，丢弃标签前杂音；
-      //  ② X 标签正常但 Y 被 OCR 成字母（如 "2 X:374Y:TTT"）→ X 取标签值，
-      //     Y 借纯数字通道读出，再用 X 定位把开头杂音切掉。
-      if (labelMatch) {
-        coordText = `X:${labelMatch[1]} Y:${labelMatch[2]}`;
-      } else {
-        const xMatch = coordText.match(/x\s*[:：]?\s*(\d+)/i);
-        const allDigits = (await ocrService.readCoordinates(coordRegionPath)).replace(/\D/g, '');
-        if (xMatch && allDigits.includes(xMatch[1])) {
-          const yStart = allDigits.indexOf(xMatch[1]) + xMatch[1].length;
-          const yDigits = allDigits.slice(yStart);
-          if (yDigits) coordText = `X:${xMatch[1]} Y:${yDigits}`;
-          else coordText = allDigits;
-        } else {
-          coordText = allDigits;
-        }
+      if (!labelMatch) {
+        // 标签读不到就不记录——readCoordinates 兜底此时会把 1361 也读进去，
+        // 宁可漏一条（下一轮补）也不记录被服务器编号污染的垃圾坐标。
+        ctx.log(`  ⚠️ [坐标] 未识别到 X/Y 标签（readText="${coordText}"），跳过记录`);
+        await saveDebugShot(`nolabel_${Date.now()}`);
+        return;
       }
-      const curCoord = parseCoord(coordText);
+      const cleanText = `X:${labelMatch[1]} Y:${labelMatch[2]}`;
+      const curCoord = parseCoord(cleanText);
       if (curCoord) {
-        // curCoord 是识别出的纯数字串（X/Y 切分可能存在歧义），以它命名留档
         await saveDebugShot(curCoord);
         sharedCoords.push(curCoord);
-        if (!labelMatch) {
-          const candidates = splitDigitsToXYCandidates(curCoord);
-          if (candidates.length > 1) {
-            const homeKnown = homeCoord && (homeCoord.x !== 0 || homeCoord.y !== 0);
-            if (homeKnown) {
-              const nearest = pickNearestToHome(candidates, homeCoord!);
-              ctx.log(`  ⚠️ [坐标] 标签缺失，纯数字 "${curCoord}" 按距主城堡(${homeCoord!.x},${homeCoord!.y})最近选择 (${nearest.x},${nearest.y})（候选: ${candidates.map(c => `(${c.x},${c.y})`).join(' / ')}）`);
-            } else {
-              ctx.log(`  ⚠️ [坐标] 标签缺失，纯数字 "${curCoord}" 解析出 ${candidates.length} 个候选 (${candidates.map(c => `(${c.x},${c.y})`).join(' / ')})，全部入池由消费端就近验证`);
-            }
-          }
-        }
         if (accountId) {
-          const addedCoords = addSharedGemCoordToPool(accountId, coordText, poolAccountId, homeCoord);
+          const addedCoords = addSharedGemCoordToPool(accountId, cleanText, poolAccountId, homeCoord);
           if (addedCoords.length > 0) {
             const label = addedCoords.length === 1
               ? `x: ${addedCoords[0].x} y: ${addedCoords[0].y}`
@@ -148,6 +129,7 @@ async function recordCurrentCoord(
     }
   } finally {
     await fs.unlink(coordRegionPath).catch(() => {});
+    await fs.unlink(ocrPath).catch(() => {});
   }
 }
 
