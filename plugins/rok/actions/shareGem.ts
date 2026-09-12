@@ -19,8 +19,8 @@ import { locateByCoord } from '../utils/locateCoord';
 import { maybePlayRandomEvent, RANDOM_EVENT_CHANCE } from './randomEvents';
 
 const WORLD_SWITCH_BUTTON_RECT = { x1: 39, y1: 776, x2: 115, y2: 858 };
-// 记录坐标时的调试截图保存目录（仅 dev / SLG_DEBUG_CAPTURE=1 时写入）
-const COORD_DEBUG_DIR = path.join(process.cwd(), 'temp', 'debug', 'share_gem');
+// 记录坐标时的调试截图保存目录（仅 dev / SLG_DEBUG_CAPTURE=1 时写入；与 gatherSharedGem 共用 shared_gem 目录）
+const COORD_DEBUG_DIR = path.join(process.cwd(), 'temp', 'debug', 'shared_gem');
 
 export interface ShareGemParams {
   poolAccountId?: string;

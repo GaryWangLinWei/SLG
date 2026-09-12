@@ -1,3 +1,8 @@
+// 本地 Koa 服务只在开发环境直接运行（生产由 Electron 内嵌后端承担）。
+// isDebugCaptureEnabled 对纯 node 进程无法自判 dev，这里显式置位，
+// 让调试截图等 dev-only 行为在本地 dev 一致生效（Electron 开发进程可自行判断）。
+process.env.SLG_DEBUG_CAPTURE = process.env.SLG_DEBUG_CAPTURE ?? '1';
+
 import Koa from 'koa';
 import Router from 'koa-router';
 import bodyParser from 'koa-bodyparser';
