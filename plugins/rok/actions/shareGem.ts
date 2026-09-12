@@ -93,13 +93,26 @@ async function recordCurrentCoord(
       // 优先读完整文本（保留 X/Y 标签，切分无歧义），标签缺失时退回纯数字识别
       let coordText = await ocrService.readText(coordRegionPath);
       const labelMatch = coordText.match(/x\s*[:：]?\s*(\d+)\D+y\s*[:：]?\s*(\d+)/i);
-      // 截图区域左侧常有被切掉一半的汉字（如"最高"），OCR 会把它误读成数字
-      // 混进坐标串开头（如 398809 → 2398809）。识别到 X/Y 标签后只取标签内的数字，
-      // 丢弃标签前的杂音。
+      // 截图区域左缘常有一个被切掉一半的汉字（如"最高"的"最"），OCR 会把它
+      // 误读成数字混进坐标串开头（实测 398809→2398809、374717→2374717）。
+      // 不能靠裁剪排除——4 位坐标文本更宽、左缘会往左推，裁剪会切掉首位数字。
+      // 这里在解析层兜底：
+      //  ① X/Y 标签都正常 → 只取标签内数字，丢弃标签前杂音；
+      //  ② X 标签正常但 Y 被 OCR 成字母（如 "2 X:374Y:TTT"）→ X 取标签值，
+      //     Y 借纯数字通道读出，再用 X 定位把开头杂音切掉。
       if (labelMatch) {
         coordText = `X:${labelMatch[1]} Y:${labelMatch[2]}`;
       } else {
-        coordText = await ocrService.readCoordinates(coordRegionPath);
+        const xMatch = coordText.match(/x\s*[:：]?\s*(\d+)/i);
+        const allDigits = (await ocrService.readCoordinates(coordRegionPath)).replace(/\D/g, '');
+        if (xMatch && allDigits.includes(xMatch[1])) {
+          const yStart = allDigits.indexOf(xMatch[1]) + xMatch[1].length;
+          const yDigits = allDigits.slice(yStart);
+          if (yDigits) coordText = `X:${xMatch[1]} Y:${yDigits}`;
+          else coordText = allDigits;
+        } else {
+          coordText = allDigits;
+        }
       }
       const curCoord = parseCoord(coordText);
       if (curCoord) {
