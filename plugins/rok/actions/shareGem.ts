@@ -92,8 +92,13 @@ async function recordCurrentCoord(
     try {
       // 优先读完整文本（保留 X/Y 标签，切分无歧义），标签缺失时退回纯数字识别
       let coordText = await ocrService.readText(coordRegionPath);
-      const hasLabel = /x\s*[:：]?\s*\d+\D+y\s*[:：]?\s*\d+/i.test(coordText);
-      if (!hasLabel) {
+      const labelMatch = coordText.match(/x\s*[:：]?\s*(\d+)\D+y\s*[:：]?\s*(\d+)/i);
+      // 截图区域左侧常有被切掉一半的汉字（如"最高"），OCR 会把它误读成数字
+      // 混进坐标串开头（如 398809 → 2398809）。识别到 X/Y 标签后只取标签内的数字，
+      // 丢弃标签前的杂音。
+      if (labelMatch) {
+        coordText = `X:${labelMatch[1]} Y:${labelMatch[2]}`;
+      } else {
         coordText = await ocrService.readCoordinates(coordRegionPath);
       }
       const curCoord = parseCoord(coordText);
@@ -101,7 +106,7 @@ async function recordCurrentCoord(
         // curCoord 是识别出的纯数字串（X/Y 切分可能存在歧义），以它命名留档
         await saveDebugShot(curCoord);
         sharedCoords.push(curCoord);
-        if (!hasLabel) {
+        if (!labelMatch) {
           const candidates = splitDigitsToXYCandidates(curCoord);
           if (candidates.length > 1) {
             const homeKnown = homeCoord && (homeCoord.x !== 0 || homeCoord.y !== 0);
