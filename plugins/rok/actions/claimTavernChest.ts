@@ -1,7 +1,7 @@
 import * as path from 'path';
 import { PluginContext } from '../../../core/plugin';
 import { getTemplatesDir } from '../../../core/resourcePath';
-import { ensureInCity } from '../utils/location';
+import { resetCityView } from '../utils/location';
 import type { RokConfig } from '../index';
 
 const RETURN_BUTTON = { x: 58, y: 50 }; // 酒馆进不去时的返回坐标（用户指定）
@@ -26,8 +26,8 @@ const TEMPLATES = {
 export async function claimTavernChest(ctx: PluginContext, config: RokConfig): Promise<TavernChestResult> {
   ctx.log('=== 领取酒馆宝箱 ===');
 
-  // [1/6] 确保城内、定位酒馆
-  await ensureInCity(ctx, config);
+  // [1/6] 重置城内视角（切出再切回，保证摄像机在默认位置且在城内）
+  await resetCityView(ctx, config);
   const tavern = config.buildingPositions['酒馆'];
   if (!tavern) {
     ctx.log('未标记酒馆位置');
