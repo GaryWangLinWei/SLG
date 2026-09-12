@@ -48,7 +48,7 @@ export function addSharedGemCoordToPool(
   homeCoord?: { x: number; y: number }
 ): Array<{ x: number; y: number }> {
   // 带 X/Y 标签：精确解析，只入一个
-  const tagged = coordText.match(/x\s*[:：]?\s*(\d+)\D+y\s*[:：]?\s*(\d+)/i);
+  const tagged = coordText.match(/x\s*[:：]?\s*(\d+)\D*y\s*[:：]?\s*(\d+)/i);
   if (tagged) {
     const c = {
       x: parseInt(tagged[1], 10),
@@ -99,7 +99,8 @@ async function recordCurrentCoord(
     try {
       // 完整文本（含 1361服 前缀），X:/Y: 锚定提取 → 天然丢弃服务器编号
       const coordText = await ocrService.readText(ocrPath);
-      const labelMatch = coordText.match(/x\s*[:：]?\s*(\d+)\D+y\s*[:：]?\s*(\d+)/i);
+      // \D*（非 \D+）：X 值与 Y 标签间可能无空格（OCR 常输出 "X:421Y:750"）
+      const labelMatch = coordText.match(/x\s*[:：]?\s*(\d+)\D*y\s*[:：]?\s*(\d+)/i);
       if (!labelMatch) {
         // 标签读不到就不记录——readCoordinates 兜底此时会把 1361 也读进去，
         // 宁可漏一条（下一轮补）也不记录被服务器编号污染的垃圾坐标。

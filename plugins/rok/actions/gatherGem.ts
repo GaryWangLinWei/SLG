@@ -103,7 +103,7 @@ export function pickNearestToHome(
 
 /** 将 OCR 坐标转换为便于阅读的日志格式，避免 X/Y 连成一个数字串。 */
 export function formatCoordForLog(text: string): string | null {
-  const tagged = text.match(/x\s*[:：]?\s*(\d+)\D+y\s*[:：]?\s*(\d+)/i);
+  const tagged = text.match(/x\s*[:：]?\s*(\d+)\D*y\s*[:：]?\s*(\d+)/i);
   if (tagged) return `x: ${tagged[1]} y: ${tagged[2]}`;
 
   const digits = text.replace(/\D/g, '');
