@@ -19,6 +19,7 @@ const TEMPLATES = {
   tavernEntry: path.join(getTemplatesDir(), 'jiuguan', 'pop_jiuguan_btn.png'),
   openBtn: path.join(getTemplatesDir(), 'jiuguan', 'btn_open.png'),
   sureBtn: path.join(getTemplatesDir(), 'jiuguan', 'btn_sure.png'),
+  tavernEntrySmall: path.join(getTemplatesDir(), 'jiuguan', 'pop_jiuguan_smallbtn.png'),
 };
 
 // 结果日志 `领取酒馆宝箱 → <result>` 由注册层（index.ts 的 run）统一打印，本 action 只打分步日志
@@ -40,8 +41,11 @@ export async function claimTavernChest(ctx: PluginContext, config: RokConfig): P
     await ctx.tap(tavern.x, tavern.y);
     await ctx.sleep(1.5);
 
-    // [2/6] 进入酒馆界面
-    const entry = await ctx.findImageWithLocation(TEMPLATES.tavernEntry, TEMPLATE_THRESHOLD);
+    // [2/6] 进入酒馆界面：先匹配标准尺寸按钮，匹配不到再试小尺寸模板（均单 scale）
+    let entry = await ctx.findImageWithLocation(TEMPLATES.tavernEntry, TEMPLATE_THRESHOLD);
+    if (!entry.found) {
+      entry = await ctx.findImageWithLocation(TEMPLATES.tavernEntrySmall, TEMPLATE_THRESHOLD);
+    }
     if (!entry.found) {
       ctx.log('未找到酒馆入口按钮');
       await ctx.tap(RETURN_BUTTON.x, RETURN_BUTTON.y);
