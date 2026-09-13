@@ -965,7 +965,7 @@ export function useHomeLoop() {
       if (f.produceMaterialEnabled) exp.add('produce-material');
       if (f.claimAllianceTerritoryEnabled) exp.add('alliance-territory');
       if (f.claimTavernChestEnabled) exp.add('tavern-chest');
-      if (f.stationBuyEnabled) exp.add('station-buy');
+      if (f.stationBuyEnabled && (f.stationBuyRow1 || f.stationBuyRow2 || f.stationBuyRow3 || f.stationBuyRow4)) exp.add('station-buy');
       if (f.donateAllianceTechEnabled && !isAllianceTechBlockedToday()) exp.add('alliance-tech');
       // gemGather 与 shareGem 互斥：勾了分享，gemLoop 会 skip，不计入 expected
       if (f.gemGatherEnabled && !isFeatureLocked('gemGather') && f.gemGatherTeams.length > 0 && !(f.shareGemEnabled && !isFeatureLocked('shareGem'))) exp.add('gem');
@@ -2070,7 +2070,7 @@ export function useHomeLoop() {
             } catch {} finally { releaseLock(); }
             if (isStopped()) break;
             const cd = 3600 * (0.85 + Math.random() * 0.3);
-            pushLog(`🛒 驿站购买完成，${cd.toFixed(0)} 秒后下一轮`);
+            pushLog(`🛒 驿站购买本轮结束，${cd.toFixed(0)} 秒后下一轮`);
             const startWait = monotonicNow();
             const waitSeq = cooldownResetSeq;
             while (!isStopped() && cooldownResetSeq === waitSeq && (monotonicNow() - startWait) < cd * 1000) {
