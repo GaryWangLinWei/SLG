@@ -7,6 +7,7 @@ import { ensureInWorld } from '../utils/location';
 import { maybePlayRandomEvent, RANDOM_EVENT_CHANCE } from './randomEvents';
 import { Vision } from '../../../core/vision';
 import * as path from 'path';
+import * as os from 'os';
 import * as fs from 'fs/promises';
 import sharp from 'sharp';
 import { ocrService } from '../../../core/ocr/OcrService';
@@ -208,8 +209,17 @@ const BIG_GEM_CONF_THRESHOLD = 0.5;
 export async function verifyGemAtCenter(ctx: PluginContext): Promise<{ found: boolean; x?: number; y?: number }> {
   ctx.log('  [宝石二次确认] bigGem 检测中心附近宝石...');
 
-  // 全屏检测（避免裁剪放大抑制置信度），只保留中心验证区域内的结果
-  const detections = await ctx.detectBigGemWithScreenshot(BIG_GEM_CONF_THRESHOLD, [0]);
+  // 先截屏、对同一帧做检测：失败时保存的调试图就是模型实际看到的画面，
+  // 排除"检测时画面与调试截图不一致"的诊断歧义。
+  const shotBuffer = await ctx.getScreenshot();
+  const detectPath = path.join(os.tmpdir(), `verifyGem-${Date.now()}.png`);
+  await fs.writeFile(detectPath, shotBuffer);
+  let detections: Array<{ x: number; y: number; confidence: number }> = [];
+  try {
+    detections = await ctx.detectBigGemImage(detectPath, BIG_GEM_CONF_THRESHOLD, [0]);
+  } finally {
+    await fs.unlink(detectPath).catch(() => {});
+  }
   const centerDetections = detections.filter(d =>
     d.x >= GEM_VERIFY_REGION.x &&
     d.x <= GEM_VERIFY_REGION.x + GEM_VERIFY_REGION.w &&
@@ -237,17 +247,10 @@ export async function verifyGemAtCenter(ctx: PluginContext): Promise<{ found: bo
     if (isDebugCaptureEnabled()) {
       try {
         await fs.mkdir(GEM_VERIFY_FAIL_DIR, { recursive: true });
-        const fullShot = await ctx.captureRegion(0, 0, 1600, 900);
-        try {
-          const outPath = path.join(
-            GEM_VERIFY_FAIL_DIR,
-            `fail_${Date.now()}_conf0.png`
-          );
-          await fs.copyFile(fullShot, outPath);
-          ctx.log(`  [调试] 已保存失败截图: ${outPath}`);
-        } finally {
-          await fs.unlink(fullShot).catch(() => {});
-        }
+        // 保存的就是本次送检的那一帧（shotBuffer），不是事后补截的画面
+        const outPath = path.join(GEM_VERIFY_FAIL_DIR, `fail_${Date.now()}_conf0.png`);
+        await fs.writeFile(outPath, shotBuffer);
+        ctx.log(`  [调试] 已保存检测帧: ${outPath}`);
       } catch (e) {
         ctx.log(`  [调试] 保存失败截图出错: ${(e as Error).message}`);
       }
