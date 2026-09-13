@@ -1,5 +1,7 @@
 import { sharedGemPool } from './sharedGemPool';
 
+const HOUR = 60 * 60 * 1000;
+
 describe('sharedGemPool', () => {
   beforeEach(() => sharedGemPool.clearAll());
 
@@ -20,9 +22,9 @@ describe('sharedGemPool', () => {
   test('pop 出队', () => {
     sharedGemPool.addUnique('A', { x: 1, y: 2 });
     sharedGemPool.addUnique('A', { x: 3, y: 4 });
-    expect(sharedGemPool.pop('A')).toEqual({ x: 1, y: 2 });
+    expect(sharedGemPool.pop('A')).toMatchObject({ x: 1, y: 2 });
     expect(sharedGemPool.size('A')).toBe(1);
-    expect(sharedGemPool.pop('A')).toEqual({ x: 3, y: 4 });
+    expect(sharedGemPool.pop('A')).toMatchObject({ x: 3, y: 4 });
     expect(sharedGemPool.pop('A')).toBeUndefined();
   });
 
@@ -48,5 +50,21 @@ describe('sharedGemPool', () => {
     expect(sharedGemPool.size('B')).toBe(1);
     sharedGemPool.clearAll();
     expect(sharedGemPool.size('B')).toBe(0);
+  });
+
+  test('超过 1 小时的坐标被丢弃', () => {
+    sharedGemPool.addUnique('A', { x: 1, y: 2, recordedAt: Date.now() - HOUR - 1000 });
+    sharedGemPool.addUnique('A', { x: 3, y: 4, recordedAt: Date.now() - HOUR + 5000 });
+    sharedGemPool.addUnique('A', { x: 5, y: 6 });
+    expect(sharedGemPool.size('A')).toBe(2);
+    expect(sharedGemPool.has('A', { x: 1, y: 2 })).toBe(false);
+    expect(sharedGemPool.snapshot('A')).toMatchObject([{ x: 3, y: 4 }, { x: 5, y: 6 }]);
+  });
+
+  test('过期坐标不计入 consumed，同坐标可重新入池', () => {
+    sharedGemPool.addUnique('A', { x: 1, y: 2, recordedAt: Date.now() - HOUR - 1000 });
+    expect(sharedGemPool.size('A')).toBe(0);
+    expect(sharedGemPool.addUnique('A', { x: 1, y: 2 })).toBe(true);
+    expect(sharedGemPool.size('A')).toBe(1);
   });
 });
