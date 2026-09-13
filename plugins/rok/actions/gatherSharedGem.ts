@@ -159,7 +159,14 @@ async function gatherOne(
       await maybePlayRandomEvent(ctx);
     }
 
-    const verified = await verifyGemAtCenter(ctx);
+    let verified = await verifyGemAtCenter(ctx);
+    if (!verified.found) {
+      // 远距离坐标的镜头飞行动画可能超过定位后的固定等待，验证时宝石还没到位。
+      // 等 2.5s 重验一次再判失败，避免把"动画未结束"误判成"没矿"。
+      ctx.log('  [宝石二次确认] 未命中，等待 2.5s 后重验一次（可能镜头动画未结束）');
+      await ctx.sleep(2.5);
+      verified = await verifyGemAtCenter(ctx);
+    }
     if (!verified.found) {
       await saveDebugShot(ctx, 'verify_fail');
       ctx.log(`  ⚠️ (${target.x},${target.y}) 中心未确认宝石，从池找下一个最近矿`);
