@@ -25,9 +25,11 @@ export function StationBuyPanel({ features, setFeatures, disabled }: PanelProps)
             onChange={(e) => setFeatures({ ...features, [key]: e.target.checked })}
           />
           <span className="w-4 h-4 rounded border flex items-center justify-center peer-checked:bg-amber-500 peer-checked:border-amber-500 peer-checked:text-white bg-white border-[var(--border-strong)]">
-            <svg viewBox="0 0 16 16" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M3 8.5l3.5 3.5L13 5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
+            {features[key] && (
+              <svg viewBox="0 0 16 16" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M3 8.5l3.5 3.5L13 5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            )}
           </span>
           <span className="text-sm">{label}</span>
         </label>
