@@ -8,6 +8,7 @@ import { explore } from './actions/explore';
 import { helpTeammates } from './actions/helpTeammates';
 import { claimAllianceTerritory } from './actions/claimAllianceTerritory';
 import { claimTavernChest } from './actions/claimTavernChest';
+import { buyStationGoods, StationBuyRows } from './actions/buyStationGoods';
 import { donateAllianceTech } from './actions/donateAllianceTech';
 import { readQueueOverview } from './actions/readQueueOverview';
 import { rallyFort } from './actions/rallyFort';
@@ -627,6 +628,18 @@ export const RiseOfKingdomsPlugin: Plugin = {
         const config = ctx.getConfig('rokConfig', DEFAULT_ROK_CONFIG);
         const result = await claimTavernChest(ctx, config);
         ctx.log(`领取酒馆宝箱 → ${result}`); // 结果日志统一由注册层打印，避免与 action 内重复
+      }
+    },
+    {
+      id: 'buy-station-goods',
+      name: '驿站购买',
+      description: '进驿站按排购买货架 wood/food 商品，免费刷新后买第二轮',
+      run: async (ctx, params: { rows?: StationBuyRows }) => {
+        if (await ensureNoPopupBlocking(ctx, 'buy-station-goods')) return;
+        const config = ctx.getConfig('rokConfig', DEFAULT_ROK_CONFIG);
+        const rows: StationBuyRows = params.rows ?? { row1: true, row2: true, row3: true, row4: true };
+        const result = await buyStationGoods(ctx, config, rows);
+        ctx.log(`驿站购买 → ${result}`);
       }
     },
     {
