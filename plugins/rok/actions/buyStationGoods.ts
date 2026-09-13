@@ -52,7 +52,7 @@ async function buyRow(ctx: PluginContext): Promise<number> {
 
 /** 排间滑动：直线、无惯性（curveScale=0 关曲线与噪声，precision 收尾不触发惯性） */
 async function swipeToNextRow(ctx: PluginContext): Promise<void> {
-  await ctx.swipeHuman(910, 631, 911, 350, 500, { mode: 'precision', curveScale: 0 });
+  await ctx.swipeHuman(910, 631, 911, 370, 500, { mode: 'precision', curveScale: 0 });
   await ctx.sleep(SWIPE_SETTLE_SEC);
 }
 
