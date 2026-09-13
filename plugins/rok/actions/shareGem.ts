@@ -97,18 +97,28 @@ async function recordCurrentCoord(
   await sharp(coordRegionPath).resize({ width: 600, kernel: 'lanczos3' }).toFile(ocrPath);
   try {
     try {
-      // 完整文本（含 1361服 前缀），X:/Y: 锚定提取 → 天然丢弃服务器编号
+      // 完整文本（含 1361服 前缀）。优先 X/Y 锚定提取（\D* 兼容无空格紧凑格式）；
+      // OCR 常把 X/Y 字母本身读错（服→AR、X→%），此时锚定失效，改用"冒号+数字"
+      // 组提取（服务器编号 1361 无冒号、不会被误收），取最后两组为 X、Y。
       const coordText = await ocrService.readText(ocrPath);
-      // \D*（非 \D+）：X 值与 Y 标签间可能无空格（OCR 常输出 "X:421Y:750"）
       const labelMatch = coordText.match(/x\s*[:：]?\s*(\d+)\D*y\s*[:：]?\s*(\d+)/i);
-      if (!labelMatch) {
-        // 标签读不到就不记录——readCoordinates 兜底此时会把 1361 也读进去，
-        // 宁可漏一条（下一轮补）也不记录被服务器编号污染的垃圾坐标。
-        ctx.log(`  ⚠️ [坐标] 未识别到 X/Y 标签（readText="${coordText}"），跳过记录`);
+      let cleanText: string | null = null;
+      if (labelMatch) {
+        cleanText = `X:${labelMatch[1]} Y:${labelMatch[2]}`;
+      } else {
+        const groups = [...coordText.matchAll(/[:：]\s*(\d+)/g)].map(m => m[1]);
+        if (groups.length >= 2) {
+          cleanText = `X:${groups[groups.length - 2]} Y:${groups[groups.length - 1]}`;
+          ctx.log(`  [坐标] 标签字母读错，改用冒号数字组提取: ${cleanText}（readText="${coordText}"）`);
+        }
+      }
+      if (!cleanText) {
+        // 两种提取都失败（如 X/Y 全被读成字母）——readCoordinates 兜底会把 1361
+        // 也读进去，宁可漏一条（下一轮补）也不记录被服务器编号污染的垃圾坐标。
+        ctx.log(`  ⚠️ [坐标] 无法提取坐标（readText="${coordText}"），跳过记录`);
         await saveDebugShot(`nolabel_${Date.now()}`);
         return;
       }
-      const cleanText = `X:${labelMatch[1]} Y:${labelMatch[2]}`;
       const curCoord = parseCoord(cleanText);
       if (curCoord) {
         await saveDebugShot(curCoord);
