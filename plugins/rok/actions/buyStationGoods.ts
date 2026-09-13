@@ -50,9 +50,9 @@ async function buyRow(ctx: PluginContext): Promise<number> {
   return bought;
 }
 
-/** 排间拟人滑动：向上滑动露出下一排 */
+/** 排间拟人滑动：向上滑动露出下一排（precision 收尾，无惯性） */
 async function swipeToNextRow(ctx: PluginContext): Promise<void> {
-  await ctx.swipeHuman(910, 631, 911, 320, 500, { mode: 'fling' });
+  await ctx.swipeHuman(910, 631, 911, 320, 500, { mode: 'precision' });
   await ctx.sleep(SWIPE_SETTLE_SEC);
 }
 
