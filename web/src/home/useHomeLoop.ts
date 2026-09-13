@@ -803,6 +803,7 @@ export function useHomeLoop() {
       features.produceMaterialEnabled ||
       features.claimAllianceTerritoryEnabled ||
       features.claimTavernChestEnabled ||
+      features.stationBuyEnabled ||
       features.donateAllianceTechEnabled ||
       features.attackDetectEnabled;
     if (!hasAnyFeature) {
@@ -964,6 +965,7 @@ export function useHomeLoop() {
       if (f.produceMaterialEnabled) exp.add('produce-material');
       if (f.claimAllianceTerritoryEnabled) exp.add('alliance-territory');
       if (f.claimTavernChestEnabled) exp.add('tavern-chest');
+      if (f.stationBuyEnabled) exp.add('station-buy');
       if (f.donateAllianceTechEnabled && !isAllianceTechBlockedToday()) exp.add('alliance-tech');
       // gemGather 与 shareGem 互斥：勾了分享，gemLoop 会 skip，不计入 expected
       if (f.gemGatherEnabled && !isFeatureLocked('gemGather') && f.gemGatherTeams.length > 0 && !(f.shareGemEnabled && !isFeatureLocked('shareGem'))) exp.add('gem');
@@ -2023,6 +2025,68 @@ export function useHomeLoop() {
         }
       })();
 
+      // 驿站购买独立循环 — 每 1 小时
+      const stationBuyLoop = (async () => {
+        let first = true;
+        while (!isStopped()) {
+          if (first) { first = false; await sleep(10); continue; }
+          if (offlineActive) { await sleep(30); continue; }
+          const f = featuresRef.current;
+          const anyRow = f.stationBuyRow1 || f.stationBuyRow2 || f.stationBuyRow3 || f.stationBuyRow4;
+          if (f.stationBuyEnabled && anyRow && !f.autoWorldChat) {
+            if (isStopped()) break;
+            if (!await acquireLock()) continue;
+            if (offlineActive) { releaseLock(); await sleep(30); continue; }
+            await ensureGameRunning();
+            try {
+              const createResult = await createTask(currentAccountId, 'com.rok.automation', 'buy-station-goods', {
+                rows: { row1: f.stationBuyRow1, row2: f.stationBuyRow2, row3: f.stationBuyRow3, row4: f.stationBuyRow4 },
+              });
+              if (createResult.success) {
+                runningTaskIdsRef.current = [...runningTaskIdsRef.current, createResult.task.id];
+                setRunningTaskIds([...runningTaskIdsRef.current]);
+                const runResult = await api.tasks.run(createResult.task.id);
+                runningTaskIdsRef.current = runningTaskIdsRef.current.filter(id => id !== createResult.task.id);
+                setRunningTaskIds([...runningTaskIdsRef.current]);
+
+                if (runResult.task?.status === 'stopped') {
+                  loopStopped = true;
+                  pushLog(`⏹️ buy-station-goods 已被停止`);
+                  return;
+                }
+
+                const logs = runResult.task?.logs ?? [];
+                if (logs.some((l: string) => l.includes('许可证已过期'))) {
+                  pushLog(`⛔ 许可证已到期，停止运行`);
+                  loopStopped = true;
+                  setExpiredMessage('激活码已到期，请重新激活');
+                  refreshStatus();
+                } else {
+                  const isSuccess = logs.some((l: string) => l.includes('驿站购买 → success'));
+                  pushLog(`🛒 驿站购买 ${isSuccess ? '完成' : '未完成'}`);
+                  markRoundDone('station-buy', isSuccess);
+                }
+              }
+            } catch {} finally { releaseLock(); }
+            if (isStopped()) break;
+            const cd = 3600 * (0.85 + Math.random() * 0.3);
+            pushLog(`🛒 驿站购买完成，${cd.toFixed(0)} 秒后下一轮`);
+            const startWait = monotonicNow();
+            const waitSeq = cooldownResetSeq;
+            while (!isStopped() && cooldownResetSeq === waitSeq && (monotonicNow() - startWait) < cd * 1000) {
+              await sleep(1);
+            }
+          } else {
+            // 未开启或未勾选任何排：短周期唤醒，便于切号/开关变化后快速响应
+            const waitSeq = cooldownResetSeq;
+            const startIdle = monotonicNow();
+            while (!isStopped() && cooldownResetSeq === waitSeq && (monotonicNow() - startIdle) < 60000) {
+              await sleep(1);
+            }
+          }
+        }
+      })();
+
       // 联盟科技捐献独立循环 —— 每 4 小时执行一次
       const allianceTechLoop = (async () => {
         let first = true;
@@ -2667,7 +2731,7 @@ export function useHomeLoop() {
           await sleep(1);
         }
       }
-      await Promise.all([helpLoop, collectLoop, gatherLoop, rallyLoop, attackBarbarianLoop, exploreLoop, caveLoop, produceMaterialLoop, allianceTerritoryLoop, tavernChestLoop, allianceTechLoop, offlineLoop, attackLoop, accountSwitchLoop, shareGemLoop, stallDiagLoop]);
+      await Promise.all([helpLoop, collectLoop, gatherLoop, rallyLoop, attackBarbarianLoop, exploreLoop, caveLoop, produceMaterialLoop, allianceTerritoryLoop, tavernChestLoop, stationBuyLoop, allianceTechLoop, offlineLoop, attackLoop, accountSwitchLoop, shareGemLoop, stallDiagLoop]);
       if (isCurrentLoopGeneration(myGen, loopGen)) {
         loopRunning = false;
         setLoopRunningState(false);
