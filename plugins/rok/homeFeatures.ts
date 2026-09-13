@@ -98,6 +98,16 @@ export interface HomeFeatures {
   claimAllianceTerritoryEnabled: boolean;
   /** 领取酒馆宝箱：进入酒馆开启宝箱，按宝箱余量自适应频率 */
   claimTavernChestEnabled: boolean;
+  /** 驿站购买：自动进驿站购买货架 wood/food 商品 */
+  stationBuyEnabled: boolean;
+  /** 驿站购买-购买第一排资源 */
+  stationBuyRow1: boolean;
+  /** 驿站购买-购买第二排加速 */
+  stationBuyRow2: boolean;
+  /** 驿站购买-购买第三排增益 */
+  stationBuyRow3: boolean;
+  /** 驿站购买-购买第四排道具 */
+  stationBuyRow4: boolean;
   donateAllianceTechEnabled: boolean;
   donateAfterMidnight: boolean;
   attackDetectEnabled: boolean;
@@ -188,6 +198,11 @@ export const DEFAULT_HOME_FEATURES: HomeFeatures = {
   produceMaterialType: 'leather',
   claimAllianceTerritoryEnabled: false,
   claimTavernChestEnabled: false,
+  stationBuyEnabled: false,
+  stationBuyRow1: true,
+  stationBuyRow2: true,
+  stationBuyRow3: true,
+  stationBuyRow4: true,
   donateAllianceTechEnabled: false,
   donateAfterMidnight: false,
   attackDetectEnabled: false,

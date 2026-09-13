@@ -32,6 +32,7 @@ import { ResearchPanel } from './panels/ResearchPanel';
 import { DonateAlliancePanel } from './panels/DonateAlliancePanel';
 import { ReconnectPanel } from './panels/ReconnectPanel';
 import { WorldChatPanel } from './panels/WorldChatPanel';
+import { StationBuyPanel } from './panels/StationBuyPanel';
 
 /** HomeFeatures 中所有布尔字段的键名，编译期约束 enabledKey 不会写错 */
 export type BooleanFeatureKey = {
@@ -222,6 +223,15 @@ export const FEATURES: FeatureDef[] = [
       options.buildingOptions.includes('铁匠铺') ? null : '请在坐标配置页标记铁匠铺位置',
   },
 
+  {
+    id: 'stationBuy',
+    group: 'city',
+    title: '驿站购买',
+    enabledKey: 'stationBuyEnabled',
+    summarize: summarizeNoConfig,
+    Panel: StationBuyPanel,
+  },
+
   // ── 联盟功能 ──
   // 帮助盟友与领取领土收益虽然没有参数，仍做成同尺寸卡片，
   // 以保持联盟分组完整。这是对「无参数功能走紧凑区」规则的有意破例。
@@ -346,6 +356,11 @@ export const NON_CARD_BOOLEAN_KEYS: BooleanFeatureKey[] = [
   'joinRallyUseDefaultTeam',
   // 联盟科技捐献的子选项
   'donateAfterMidnight',
+  // 驿站购买的子选项
+  'stationBuyRow1',
+  'stationBuyRow2',
+  'stationBuyRow3',
+  'stationBuyRow4',
   // 自动开盾由 attackDetectEnabled 统一驱动，这个字段跟着一起写
   'autoShieldEnabled',
   // 运行控制条上的开关，不是功能卡片
