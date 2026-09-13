@@ -29,6 +29,14 @@ export function summarizeGemGather(f: HomeFeatures): string {
   return `${GEM_MODE_LABEL[f.gemGatherMode]} · ${teams} · ${f.gemGatherActiveHours}h/${f.gemGatherRestHours}h`;
 }
 
+/** 驿站购买：显示勾选的排；全不勾时提示 */
+export function summarizeStationBuy(f: HomeFeatures): string {
+  const names = ['资源', '加速', '增益', '道具'];
+  const flags = [f.stationBuyRow1, f.stationBuyRow2, f.stationBuyRow3, f.stationBuyRow4];
+  const selected = names.filter((_, i) => flags[i]);
+  return selected.length > 0 ? `购买：${selected.join('、')}` : '未选择排';
+}
+
 export function summarizeGatherResources(f: HomeFeatures): string {
   const active = (f.gatherTasks ?? []).filter(t => t.type);
   if (active.length === 0) return '未选资源类型';

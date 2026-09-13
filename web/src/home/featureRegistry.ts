@@ -4,6 +4,7 @@ import type { PanelProps, PanelOptions } from './types';
 import { DEFAULT_AUTO_RECONNECT_INTERVAL_MINUTES } from '../../../plugins/rok/homeFeatures';
 import {
   summarizeGemGather,
+  summarizeStationBuy,
   summarizeGatherResources,
   summarizeCollectResources,
   summarizeBarbarian,
@@ -228,7 +229,7 @@ export const FEATURES: FeatureDef[] = [
     group: 'city',
     title: '驿站购买',
     enabledKey: 'stationBuyEnabled',
-    summarize: summarizeNoConfig,
+    summarize: summarizeStationBuy,
     Panel: StationBuyPanel,
   },
 
