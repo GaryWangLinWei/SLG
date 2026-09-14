@@ -73,9 +73,9 @@ interface QuizScreen {
 ### 反馈判定
 
 - 点击后等约 1~2 秒截屏。
-- 两张模板图(答对/答错提示画面)做模板匹配,存 `plugins/rok/templates/quiz/`(样图需用户提供)。
-- 「答对」→ 上报 `{question, answer(选项原文), source: 'ai'|'bank'}`;「答错」或判定不出 → 不上报,截图留 debug。
-- 答对画面若高亮正确答案,后续拿真实截图验证能否做二次校验。
+- **像素颜色检测**(2026-09-14 用户截图确认):答错选项整框变红 + 叉,正确选项整框变绿 + 勾(2×2 选项布局)。检查被点选项框区域的平均色:绿色系 → 答对,红色系 → 答错,均不是 → 判定不出。无需模板匹配样图。
+- 「答对」→ 上报 `{question, answer(选项原文), source: 'ai'|'bank'}`;「答错」→ 不上报但读取变绿的正确选项,一并入库(source 标记 `revealed`,错题也是题库养分);判定不出 → 不上报,截图留 debug。
+- 开发样图:`temp/debug/quiz/sample-practice-feedback.png`。正式活动界面布局与习题演练如有差异,用正式活动截图再校准 OCR 区域。
 
 ### 云端题库(server-auth 新增)
 
@@ -114,10 +114,9 @@ interface QuizScreen {
 
 - `quizOcr.test.ts`:真实答题截图验证题干/选项提取。
 - `QuestionBank.test.ts`:模糊匹配、上报合并逻辑(mock HTTP)。
-- 反馈判定:拿到真实样图后补用例。
+- 反馈判定:颜色检测用例(基于 `temp/debug/quiz/sample-practice-feedback.png`)。
 - 豆包客户端:手动验证,不写自动化测试。
 
 ## 待办依赖
 
-- [ ] 用户开通火山引擎方舟服务并取得 API key。
-- [ ] 用户提供答题界面截图(定 OCR 区域)及答对/答错反馈画面样图(做模板)。
+- [ ] 用户开通火山引擎方舟「在线推理」并取得普通 API key(coding plan 的 key 不适用,它只覆盖编码模型端点)。
