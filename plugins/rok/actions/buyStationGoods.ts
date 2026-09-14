@@ -138,8 +138,8 @@ export async function buyStationGoods(
   await resetCityView(ctx, config);
   await ctx.sleep(2);
 
-  // [2/6] 识别驿站入口
-  const entry = await ctx.findImageWithLocation(TEMPLATES.stationEntry, 0.7);
+  // [2/6] 识别驿站入口（阈值 0.6：跨账号缩放差异下模板置信度余量薄）
+  const entry = await ctx.findImageWithLocation(TEMPLATES.stationEntry, 0.6);
   if (!entry.found) {
     ctx.log('未找到驿站入口按钮，直接结束');
     // dev 环境留存失败截图，便于排查模板匹配
