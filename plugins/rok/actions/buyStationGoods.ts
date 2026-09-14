@@ -135,6 +135,7 @@ export async function buyStationGoods(
 
   // [1/6] 重置城内视角
   await resetCityView(ctx, config);
+  await ctx.sleep(2);
 
   // [2/6] 识别驿站入口
   const entry = await ctx.findImageWithLocation(TEMPLATES.stationEntry, 0.7);
