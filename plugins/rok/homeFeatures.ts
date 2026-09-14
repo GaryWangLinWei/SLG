@@ -117,6 +117,8 @@ export interface HomeFeatures {
   /** 每个槽位各自的切号间隔（分钟），下标与 switchProfileIds 对应 */
   switchIntervalMinutes: number[];
   switchProfileIds: string[];  // dev: 最多 4 个；prod: 最多 2 个
+  /** 豆包 API Key：国士无双自动答题（quiz-master action）用，用户在首页填 */
+  quizDoubaoApiKey: string;
 }
 
 export const DEFAULT_HOME_FEATURES: HomeFeatures = {
@@ -211,6 +213,7 @@ export const DEFAULT_HOME_FEATURES: HomeFeatures = {
   switchMode: 'per-round',
   switchIntervalMinutes: [30, 30],
   switchProfileIds: ['', ''],
+  quizDoubaoApiKey: '',
 };
 
 /**

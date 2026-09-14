@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { api } from '../api/client';
 import { useHomeLoop, MAX_SWITCH_SLOTS, setLoopCompletedBuildings, setLoopCompletedTechs } from '../home/useHomeLoop';
 import { FEATURES, type FeatureDef } from '../home/featureRegistry';
 import type { PanelOptions } from '../home/types';
@@ -17,6 +18,34 @@ export function HomePage() {
   /** 当前打开的参数弹窗对应的功能 id；null 表示没有弹窗 */
   const [openPanelId, setOpenPanelId] = useState<string | null>(null);
   const openDef: FeatureDef | null = FEATURES.find(d => d.id === openPanelId) ?? null;
+
+  /** 国士无双答题按钮是否正在执行（防止连点、期间禁用按钮） */
+  const [quizRunning, setQuizRunning] = useState(false);
+
+  /**
+   * 手动触发一次国士无双答题（quiz-master action）。
+   * 不进 hasAnyFeature、不进挂机子循环：独立一次性任务。
+   * 读 key 用 loop.features——click handler 每次渲染重建，拿到的都是当帧状态；
+   * featuresRef 是 useHomeLoop 内部的 ref，未对外暴露。
+   */
+  const handleQuizMaster = async () => {
+    if (!loop.currentAccountId || quizRunning) return;
+    setQuizRunning(true);
+    try {
+      const res = await api.tasks.create(loop.currentAccountId, 'com.rok.automation', 'quiz-master', {
+        rokConfig: { quizConfig: { doubaoApiKey: loop.features.quizDoubaoApiKey } },
+      });
+      const taskId = res.task.id;
+      await api.tasks.run(taskId);
+      const result = await api.tasks.get(taskId);
+      const tail = result.task.logs?.slice(-10).join('\n');
+      alert(tail || '答题完成');
+    } catch (e: any) {
+      alert(`答题失败：${e?.message ?? e}`);
+    } finally {
+      setQuizRunning(false);
+    }
+  };
 
   const options: PanelOptions = {
     buildingOptions: loop.buildingOptions,
@@ -97,6 +126,32 @@ export function HomePage() {
           isLocked={loop.isFeatureLocked}
           onOpenPanel={def => setOpenPanelId(def.id)}
         />
+
+        {/* 国士无双答题：独立一次性操作，不属于功能卡片体系 */}
+        <div
+          className="flex flex-wrap items-center gap-3 rounded-[var(--radius)] border px-4 py-3"
+          style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', boxShadow: 'var(--card-shadow)' }}
+        >
+          <label className="flex min-w-[240px] flex-1 items-center gap-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
+            豆包 API Key（国士无双答题）
+            <input
+              type="password"
+              value={loop.features.quizDoubaoApiKey}
+              onChange={e => loop.setFeatures({ ...loop.features, quizDoubaoApiKey: e.target.value })}
+              placeholder="火山方舟 API Key"
+              className="min-w-0 flex-1 rounded-[var(--radius-sm)] border px-2 py-1.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
+              style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => void handleQuizMaster()}
+            disabled={quizRunning}
+            className="btn-primary rounded-[var(--radius-sm)] px-6 py-2 text-sm font-bold disabled:cursor-not-allowed"
+          >
+            {quizRunning ? '答题中…' : '国士无双答题'}
+          </button>
+        </div>
 
         <LogPanel logs={loop.logs} containerRef={loop.logContainerRef} />
       </div>
