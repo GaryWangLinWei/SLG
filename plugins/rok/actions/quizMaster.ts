@@ -1,0 +1,135 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import * as os from 'os';
+import { PluginContext } from '../../../core/plugin';
+import { QuestionBank } from '../../../core/quiz/QuestionBank';
+import { normalizeQuestion } from '../../../core/quiz/quizMatch';
+import { DoubaoClient } from '../../../core/llm/DoubaoClient';
+import { loadLicense } from '../../../core/license/LicenseStorage';
+import { readQuizScreen } from '../vision/quizOcr';
+import { SLOT_BOXES, SlotRegion } from '../vision/quizSlots';
+import { detectFeedback, getGreenOptionSlot } from '../vision/quizFeedback';
+
+// 与 core/license/LicenseService.ts 保持同一来源(env 可覆盖)
+const AUTH_SERVER_URL = process.env.AUTH_SERVER_URL || 'http://106.15.11.158:3456';
+
+export type QuizResult =
+  | 'answered_correct' | 'answered_wrong' | 'no_question'
+  | 'no_answer' | 'no_api_key' | 'click_failed';
+
+export interface QuizDeps {
+  bank: QuestionBank;
+  doubao: DoubaoClient;
+  getToken: () => Promise<{ token: string } | null>;
+  detectFn?: (screenshot: Buffer, slot: SlotRegion, scale: number) => Promise<'correct' | 'wrong' | 'unknown'>;
+  greenSlotFn?: (screenshot: Buffer, scale: number) => Promise<'A' | 'B' | 'C' | 'D' | null>;
+}
+
+async function getLicenseToken(): Promise<{ token: string } | null> {
+  try {
+    const stored = await loadLicense();
+    return stored ? { token: stored.token } : null;
+  } catch {
+    return null;
+  }
+}
+
+function defaultDeps(ctx: PluginContext): QuizDeps {
+  const apiKey = (ctx.getConfig<any>('quizConfig', {}) as { doubaoApiKey?: string })?.doubaoApiKey ?? '';
+  return {
+    bank: new QuestionBank(AUTH_SERVER_URL),
+    doubao: new DoubaoClient(apiKey),
+    getToken: getLicenseToken,
+  };
+}
+
+async function saveDebug(screenshot: Buffer, tag: string): Promise<void> {
+  try {
+    const dir = path.join(process.cwd(), 'temp', 'debug', 'quiz');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `quiz_${tag}_${Date.now()}.png`), screenshot);
+  } catch { /* 留档失败不影响主流程 */ }
+}
+
+export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Promise<QuizResult> {
+  ctx.log('=== 国士无双答题 ===');
+  const deps = depsIn ?? defaultDeps(ctx);
+
+  // 1. 题库预取(无 token 静默跳过)
+  const license = await deps.getToken();
+  if (license) await deps.bank.refresh(license.token);
+
+  // 2. 截屏 + OCR
+  const screenshot = await ctx.getScreenshot();
+  const screen = await readQuizScreen(screenshot, os.tmpdir());
+  if (!screen || !screen.question) {
+    ctx.log('OCR 未能读出题干,放弃本题');
+    await saveDebug(screenshot, 'ocr_fail');
+    return 'no_question';
+  }
+  ctx.log(`题目:${screen.question}`);
+  ctx.log(`选项:${screen.options.map((o) => `${o.key}=${o.text}`).join(' | ')}`);
+
+  // 3. 题库 → 豆包
+  const normalized = normalizeQuestion(screen.question);
+  let answer = deps.bank.query(normalized);
+  if (!answer) {
+    const apiKey = (ctx.getConfig<any>('quizConfig', {}) as { doubaoApiKey?: string })?.doubaoApiKey ?? '';
+    if (!apiKey) {
+      ctx.log('题库未命中且未配置豆包 API key');
+      await saveDebug(screenshot, 'no_api_key');
+      return 'no_api_key';
+    }
+    ctx.log('题库未命中,调用豆包…');
+    answer = await deps.doubao.askQuizAnswer(
+      screenshot, screen.question, screen.options.map((o) => o.text)
+    );
+    if (!answer) {
+      ctx.log('豆包未返回答案');
+      await saveDebug(screenshot, 'ai_fail');
+      return 'no_answer';
+    }
+    ctx.log(`豆包答案:${answer}`);
+  } else {
+    ctx.log(`题库命中:${answer}`);
+  }
+
+  // 4. 答案文本 → 选项槽位 → 点击
+  const option = screen.options.find((o) => o.text && (o.text.includes(answer!) || answer!.includes(o.text)));
+  if (!option) {
+    ctx.log(`答案「${answer}」无法匹配到选项,不点击`);
+    await saveDebug(screenshot, 'match_fail');
+    return 'click_failed';
+  }
+  const box = SLOT_BOXES[option.key];
+  ctx.log(`点击选项 ${option.key}(${option.text})`);
+  await ctx.tap(box.x + box.w / 2, box.y + box.h / 2);
+
+  // 5. 反馈判定
+  await ctx.sleep(1.5);
+  const fbShot = await ctx.getScreenshot();
+  const { detectFn = detectFeedback, greenSlotFn = getGreenOptionSlot } = deps;
+  const scale = 1; // getScreenshot 输出与 1600×900 坐标系一致;若实测有偏差在此换算
+  const fb = await detectFn(fbShot, SLOT_BOXES[option.key], scale);
+  if (fb === 'correct') {
+    ctx.log('答对了 ✓');
+    // source 固定 'ai':服务端按上报去重,题库命中重复上报无害
+    if (license) await deps.bank.reportCorrect(license.token, normalized, option.text, 'ai');
+    return 'answered_correct';
+  }
+  if (fb === 'wrong') {
+    ctx.log('答错了 ✗');
+    const greenKey = await greenSlotFn(fbShot, scale);
+    if (license && greenKey) {
+      const green = screen.options.find((o) => o.key === greenKey);
+      if (green) {
+        ctx.log(`正确答案是 ${greenKey}(${green.text}),已入库(revealed)`);
+        await deps.bank.reportCorrect(license.token, normalized, green.text, 'revealed');
+      }
+    }
+    return 'answered_wrong';
+  }
+  ctx.log('无法判定对错,不上报');
+  await saveDebug(fbShot, 'feedback_unknown');
+  return 'answered_wrong';
+}

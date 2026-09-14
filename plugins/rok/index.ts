@@ -20,6 +20,7 @@ import { gatherGemFocus } from './actions/gatherGemFocus';
 import { shareGem } from './actions/shareGem';
 import { collectSharedGemCoords } from './actions/collectSharedGemCoords';
 import { gatherSharedGem } from './actions/gatherSharedGem';
+import { runQuizMaster } from './actions/quizMaster';
 import { sharedGemPool } from './state/sharedGemPool';
 import { clearSharedGemPool } from './actions/clearSharedGemPool';
 import { caveExplore, resetCaveExploreState } from './actions/caveExplore';
@@ -1061,6 +1062,14 @@ export const RiseOfKingdomsPlugin: Plugin = {
         // Home.tsx 的成功判定依赖 includes('切换账号: success')。
         ctx.log(`切换账号: ${roleResult === 'already_active' ? 'success (角色已在目标位置)' : roleResult}`);
       }
+    },
+    {
+      id: 'quiz-master',
+      name: '国士无双答题',
+      description: '识别当前答题界面,题库/豆包作答一题',
+      run: async (ctx) => {
+        await runQuizMaster(ctx);
+      },
     },
   ],
 
