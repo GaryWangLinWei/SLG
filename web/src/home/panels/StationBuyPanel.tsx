@@ -15,6 +15,7 @@ const ROWS: Array<{ key: 'stationBuyRow1' | 'stationBuyRow2' | 'stationBuyRow3' 
 export function StationBuyPanel({ features, setFeatures, disabled }: PanelProps) {
   return (
     <div className="flex flex-col gap-2">
+      <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>谨慎使用，建议开启宝石使用确认。</p>
       {ROWS.map(({ key, label }) => (
         <label key={key} className={`flex items-center gap-2 ${disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}>
           <input
