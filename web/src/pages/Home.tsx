@@ -39,7 +39,11 @@ export function HomePage() {
       await api.tasks.run(taskId);
       const result = await api.tasks.get(taskId);
       const tail = result.task.logs?.slice(-10).join('\n');
-      alert(tail || '答题完成');
+      if (result.task.status === 'error') {
+        alert(`答题失败${tail ? '：\n' + tail : ''}`);
+      } else {
+        alert(tail || '答题完成');
+      }
     } catch (e: any) {
       alert(`答题失败：${e?.message ?? e}`);
     } finally {
