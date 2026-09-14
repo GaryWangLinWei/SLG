@@ -108,6 +108,20 @@ const MILITARY_TAB = { x: 108, y: 376 };
 
 export type ResearchResult = 'success' | 'busy' | 'not_found' | 'no_research_button' | 'lack_resources';
 
+/**
+ * 检测资源不足弹窗是否存在：比较弹窗关闭按钮区域 (1243,158) 与 closeBtn 模板，
+ * 差异 < 0.3 视为弹窗存在（有资源不足提示）。供驿站购买等其它 action 复用。
+ */
+export async function isInsufficientResourcesPopup(ctx: PluginContext, config: RokConfig): Promise<boolean> {
+  const closeBtnTemplate = path.join(TEMPLATE_DIR, config.closeBtnTemplate);
+  const { width = 40, height = 40 } = await sharp(closeBtnTemplate).metadata();
+  const closeRegion = await ctx.captureRegion(1243, 158, width, height);
+  const diff = await ctx.compareImages(closeRegion, closeBtnTemplate);
+  ctx.log(`  closeBtn 匹对差异: ${(diff * 100).toFixed(1)}%`);
+  await fs.unlink(closeRegion).catch(() => {});
+  return diff < 0.3;
+}
+
 export async function researchTech(
   ctx: PluginContext,
   config: RokConfig,
@@ -282,15 +296,7 @@ export async function researchTech(
   // 第 6 步: 检测资源不足弹窗
   // ============================================
   ctx.log('--- 第 6 步: 检测资源不足弹窗 ---');
-  const closeBtnTemplate = path.join(TEMPLATE_DIR, config.closeBtnTemplate);
-  const { width: closeW = 40, height: closeH = 40 } = await sharp(closeBtnTemplate).metadata();
-  const closeRegion = await ctx.captureRegion(1243, 158, closeW!, closeH!);
-
-  const closeDiff = await ctx.compareImages(closeRegion, closeBtnTemplate);
-  ctx.log(`  closeBtn 匹对差异: ${(closeDiff * 100).toFixed(1)}%`);
-  await fs.unlink(closeRegion).catch(() => {});
-
-  if (closeDiff >= 0.3) {
+  if (!(await isInsufficientResourcesPopup(ctx, config))) {
     // 无弹窗，研究成功
     ctx.log('=== 科技研究操作完成 ===');
     await ctx.tap(config.backButton.x, config.backButton.y);
