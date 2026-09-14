@@ -9,6 +9,7 @@ import { loadLicense } from '../../../core/license/LicenseStorage';
 import { readQuizScreen } from '../vision/quizOcr';
 import { SLOT_BOXES, SlotRegion } from '../vision/quizSlots';
 import { detectFeedback, getGreenOptionSlot } from '../vision/quizFeedback';
+import sharp from 'sharp';
 
 // 与 core/license/LicenseService.ts 保持同一来源(env 可覆盖)
 const AUTH_SERVER_URL = process.env.AUTH_SERVER_URL || 'http://106.15.11.158:3456';
@@ -34,8 +35,19 @@ async function getLicenseToken(): Promise<{ token: string } | null> {
   }
 }
 
+/**
+ * 读取豆包 API key。
+ * 主路径:TaskService 合成后的 ctx config 形如 `{ rokConfig: { quizConfig: { doubaoApiKey } } }`;
+ * 兼容路径:顶层 `quizConfig.doubaoApiKey`(历史形状 / 直接传入 action 参数的场景)。
+ */
+function resolveApiKey(ctx: PluginContext): string {
+  const rok = ctx.getConfig<any>('rokConfig', {}) as { quizConfig?: { doubaoApiKey?: string } } | undefined;
+  const legacy = ctx.getConfig<any>('quizConfig', {}) as { doubaoApiKey?: string } | undefined;
+  return rok?.quizConfig?.doubaoApiKey ?? legacy?.doubaoApiKey ?? '';
+}
+
 function defaultDeps(ctx: PluginContext): QuizDeps {
-  const apiKey = (ctx.getConfig<any>('quizConfig', {}) as { doubaoApiKey?: string })?.doubaoApiKey ?? '';
+  const apiKey = resolveApiKey(ctx);
   return {
     bank: new QuestionBank(AUTH_SERVER_URL),
     doubao: new DoubaoClient(apiKey),
@@ -74,7 +86,7 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
   const normalized = normalizeQuestion(screen.question);
   let answer = deps.bank.query(normalized);
   if (!answer) {
-    const apiKey = (ctx.getConfig<any>('quizConfig', {}) as { doubaoApiKey?: string })?.doubaoApiKey ?? '';
+    const apiKey = resolveApiKey(ctx);
     if (!apiKey) {
       ctx.log('题库未命中且未配置豆包 API key');
       await saveDebug(screenshot, 'no_api_key');
@@ -109,7 +121,12 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
   await ctx.sleep(1.5);
   const fbShot = await ctx.getScreenshot();
   const { detectFn = detectFeedback, greenSlotFn = getGreenOptionSlot } = deps;
-  const scale = 1; // getScreenshot 输出与 1600×900 坐标系一致;若实测有偏差在此换算
+  // fbShot 实际宽度可能与 1600×900 基准有缩放差;读元数据换算,tap 坐标仍按 1600×900 惯例
+  let scale = 1;
+  try {
+    const meta = await sharp(fbShot).metadata();
+    if (meta.width) scale = meta.width / 1600;
+  } catch { /* 读失败按 1 处理 */ }
   const fb = await detectFn(fbShot, SLOT_BOXES[option.key], scale);
   if (fb === 'correct') {
     ctx.log('答对了 ✓');

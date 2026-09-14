@@ -5,8 +5,10 @@ import { CONFIG } from '../config';
 
 export const quizRouter = new Router({ prefix: '/api/quiz' });
 
-export const UPSERT_SQL = `INSERT INTO quiz_questions (question, answer, source) VALUES (?, ?, 'ai')
-  ON CONFLICT(question) DO UPDATE SET answer = excluded.answer, updated_at = datetime('now')`;
+export function upsertSql(source: string): string {
+  return `INSERT INTO quiz_questions (question, answer, source) VALUES (?, ?, '${source}')
+  ON CONFLICT(question) DO UPDATE SET answer = excluded.answer, source = excluded.source, updated_at = datetime('now')`;
+}
 
 // 与 quizMatch.ts（core 侧）保持一致：归一化后两侧题干可比对。
 // 题库 question 列存归一化文本，POST 上报与客户端查询两侧都先归一化。
@@ -52,14 +54,16 @@ quizRouter.get('/questions', async (ctx) => {
 
 quizRouter.post('/questions', async (ctx) => {
   if (!checkAuth(ctx)) return;
-  const body = (ctx.request.body ?? {}) as { question?: string; answer?: string };
+  const body = (ctx.request.body ?? {}) as { question?: string; answer?: string; source?: string };
   const answer = String(body.answer ?? '').trim();
   const normalized = normalizeQuestion(body.question ?? '');
+  // 白名单内的 source 才透传,非法/缺省回落 'ai'
+  const source = ['ai', 'revealed'].includes(String(body.source)) ? String(body.source) : 'ai';
   if (!normalized || !answer) {
     ctx.status = 400;
     ctx.body = { success: false, error: 'question/answer 必填' };
     return;
   }
-  getDb().prepare(UPSERT_SQL).run(normalized, answer);
+  getDb().prepare(upsertSql(source)).run(normalized, answer);
   ctx.body = { success: true };
 });

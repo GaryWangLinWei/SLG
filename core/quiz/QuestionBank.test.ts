@@ -32,6 +32,13 @@ describe('QuestionBank', () => {
     expect(bank.query('任意题目')).toBeNull();
   });
 
+  it('refresh 请求超时(AbortError)时静默,query 返回 null', async () => {
+    fetchSpy = jest.spyOn(global, 'fetch').mockRejectedValue(new Error('timeout'));
+    const bank = new QuestionBank('https://auth.example');
+    await expect(bank.refresh('tok')).resolves.toBeUndefined();
+    expect(bank.query('任意题目')).toBeNull();
+  });
+
   it('reportCorrect POST question/answer/source,失败静默', async () => {
     fetchSpy = jest
       .spyOn(global, 'fetch')

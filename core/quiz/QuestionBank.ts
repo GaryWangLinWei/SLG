@@ -9,6 +9,7 @@ export class QuestionBank {
     try {
       const res = await fetch(`${this.authServerUrl}/api/quiz/questions`, {
         headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(5000),
       });
       if (!res.ok) return;
       const data: any = await res.json();
@@ -33,6 +34,7 @@ export class QuestionBank {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ question, answer, source }),
+        signal: AbortSignal.timeout(5000),
       });
     } catch {
       // 上报失败不影响本地答题流程

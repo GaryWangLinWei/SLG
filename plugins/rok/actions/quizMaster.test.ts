@@ -39,7 +39,7 @@ function makeCtx(overrides: Partial<Record<string, any>> = {}) {
   return {
     ctx: {
       log: jest.fn(),
-      getConfig: (k: string, d?: any) => (k === 'quizConfig' ? { doubaoApiKey: 'key' } : d),
+      getConfig: (k: string, d?: any) => (k === 'rokConfig' ? { quizConfig: { doubaoApiKey: 'key' } } : d),
       getScreenshot: jest.fn().mockResolvedValue(Buffer.from('screenshot')),
       tap: jest.fn(async (x: number, y: number) => { taps.push({ x, y }); }),
       sleep: jest.fn(async () => {}),
@@ -90,10 +90,20 @@ describe('runQuizMaster', () => {
     expect(deps.bank.reportCorrect).not.toHaveBeenCalled();
   });
 
-  it('无 API key 且题库未命中:no_api_key', async () => {
-    const { ctx } = makeCtx({ getConfig: (k: string, d?: any) => (k === 'quizConfig' ? {} : d) });
+  it('无 API key 且题库未命中:no_api_key(真实 rokConfig.quizConfig 形状)', async () => {
+    const { ctx } = makeCtx({ getConfig: (k: string, d?: any) => (k === 'rokConfig' ? { quizConfig: {} } : d) });
     const result = await runQuizMaster(ctx, makeDeps());
     expect(result).toBe('no_api_key');
+  });
+
+  it('兼容路径:顶层 quizConfig.doubaoApiKey 仍可取到 key', async () => {
+    const { ctx } = makeCtx({
+      getConfig: (k: string, d?: any) => (k === 'quizConfig' ? { doubaoApiKey: 'legacy-key' } : d),
+    });
+    const deps = makeDeps();
+    const result = await runQuizMaster(ctx, deps);
+    expect(result).toBe('answered_correct');
+    expect(deps.doubao.askQuizAnswer).toHaveBeenCalled();
   });
 
   it('豆包未返回答案:no_answer', async () => {
