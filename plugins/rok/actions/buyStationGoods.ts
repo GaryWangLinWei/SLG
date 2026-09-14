@@ -3,6 +3,7 @@ import sharp from 'sharp';
 import * as fs from 'fs/promises';
 import { PluginContext } from '../../../core/plugin';
 import { getTemplatesDir } from '../../../core/resourcePath';
+import { isDebugCaptureEnabled } from '../../../core/debugCapture';
 import { resetCityView } from '../utils/location';
 import { isInsufficientResourcesPopup } from './researchTech';
 import type { RokConfig } from '../index';
@@ -141,6 +142,21 @@ export async function buyStationGoods(
   const entry = await ctx.findImageWithLocation(TEMPLATES.stationEntry, 0.7);
   if (!entry.found) {
     ctx.log('未找到驿站入口按钮，直接结束');
+    // dev 环境留存失败截图，便于排查模板匹配
+    if (isDebugCaptureEnabled()) {
+      try {
+        const dir = path.join(process.cwd(), 'temp', 'debug', 'station');
+        await fs.mkdir(dir, { recursive: true });
+        const shot = await ctx.captureRegion(0, 0, 1600, 900);
+        try {
+          const out = path.join(dir, `station_entry_fail_${Date.now()}.png`);
+          await fs.copyFile(shot, out);
+          ctx.log(`  [调试] 驿站入口失败截图已保存: ${out}`);
+        } finally {
+          await fs.unlink(shot).catch(() => {});
+        }
+      } catch { /* 调试留档失败不影响主流程 */ }
+    }
     return 'no_station_entry';
   }
   ctx.log(`  [2/6] 进入驿站 (${entry.x}, ${entry.y})`);
