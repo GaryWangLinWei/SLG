@@ -12,6 +12,7 @@ import { getDb } from './services/AuthDatabase';
 import fs from 'fs';
 import { createServer } from 'http';
 import remoteRouter from './routes/remote';
+import { quizRouter } from './routes/quiz';
 import { webSocketHub } from './services/WebSocketHub';
 import { installProcessGuard, isTransientNetworkError } from './services/processGuard';
 
@@ -63,6 +64,7 @@ app.use(mount('/mobile', serve(path.join(staticRoot, 'mobile'))));
 app.use(authRouter.routes()).use(authRouter.allowedMethods());
 app.use(adminRouter.routes()).use(adminRouter.allowedMethods());
 app.use(remoteRouter.routes()).use(remoteRouter.allowedMethods());
+app.use(quizRouter.routes()).use(quizRouter.allowedMethods());
 
 // Health check
 router.get('/health', async (ctx) => {

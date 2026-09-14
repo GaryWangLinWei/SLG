@@ -7,6 +7,7 @@ module.exports = {
     '<rootDir>/electron',
     '<rootDir>/server',
     '<rootDir>/web/src/utils',
+    '<rootDir>/server-auth',
   ],
   testMatch: ['**/*.test.ts'],
   transform: {

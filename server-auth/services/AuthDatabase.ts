@@ -174,6 +174,17 @@ function initTables() {
   `);
   database.exec(`CREATE INDEX IF NOT EXISTS idx_remote_devices_short ON remote_devices(short_id)`);
 
+  // 国士无双自动答题 - 云端题库（question 存归一化后的题干文本）
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS quiz_questions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      question TEXT NOT NULL UNIQUE,
+      answer TEXT NOT NULL,
+      source TEXT NOT NULL DEFAULT 'ai',
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+
   database.exec('CREATE INDEX IF NOT EXISTS idx_codes_status ON activation_codes(status)');
   database.exec('CREATE INDEX IF NOT EXISTS idx_codes_code ON activation_codes(code)');
   database.exec('CREATE INDEX IF NOT EXISTS idx_bindings_fingerprint ON device_bindings(device_fingerprint)');
