@@ -90,6 +90,8 @@ function defaultDeps(ctx: PluginContext): QuizDeps {
 }
 
 async function saveDebug(screenshot: Buffer, tag: string): Promise<void> {
+  // 仅 dev 留档;生产(NODE_ENV=production)不写盘
+  if (process.env.NODE_ENV === 'production') return;
   try {
     const dir = path.join(process.cwd(), 'temp', 'debug', 'quiz');
     fs.mkdirSync(dir, { recursive: true });
@@ -185,7 +187,7 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
   let fbShot: Buffer = Buffer.alloc(0);
   let scale = 1;
   let greenKey: 'A' | 'B' | 'C' | 'D' | null = null;
-  for (const wait of [0.2, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3]) { // 总窗口 ~2s:0.2s 起拍,之后每 0.3s 一拍
+  for (const wait of [0.2, 0.15, 0.2, 0.25, 0.3, 0.3, 0.3]) { // 总窗口 ~2s:起拍后逐拍压密,对冲截图本身 ~0.5s 的耗时
     await ctx.sleep(wait);
     fbShot = await ctx.getScreenshot();
     scale = 1;
