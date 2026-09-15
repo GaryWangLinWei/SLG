@@ -127,6 +127,24 @@ describe('runQuizMaster', () => {
     expect(result).toBe('click_failed');
   });
 
+  it('OCR 选项错别字时模糊匹配仍能点击正确槽位', async () => {
+    const { ctx, taps } = makeCtx();
+    // 模拟 OCR 把「孙子兵法」错认成「孙子兵熊」
+    mockedReadQuizScreen.mockResolvedValue({
+      question: screen.question,
+      options: [
+        { key: 'A', text: '用兵之道' },
+        { key: 'B', text: '兵家至圣' },
+        { key: 'C', text: '兵者诡道' },
+        { key: 'D', text: '孙子兵熊' },
+      ],
+    } as any);
+    const result = await runQuizMaster(ctx, makeDeps());
+    expect(result).toBe('answered_correct');
+    expect(taps).toHaveLength(1);
+    expect(taps[0].x).toBeGreaterThan(800); // D 槽在右半
+  });
+
   it('答错时读取绿色正确答案槽位并以 revealed 上报', async () => {
     const { ctx } = makeCtx();
     mockedDetectFeedback.mockResolvedValue('wrong');

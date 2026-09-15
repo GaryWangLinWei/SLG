@@ -3,7 +3,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { PluginContext } from '../../../core/plugin';
 import { QuestionBank } from '../../../core/quiz/QuestionBank';
-import { normalizeQuestion } from '../../../core/quiz/quizMatch';
+import { normalizeQuestion, similarity } from '../../../core/quiz/quizMatch';
 import { DoubaoClient } from '../../../core/llm/DoubaoClient';
 import { loadLicense } from '../../../core/license/LicenseStorage';
 import { readQuizScreen } from '../vision/quizOcr';
@@ -44,6 +44,21 @@ function resolveApiKey(ctx: PluginContext): string {
   const rok = ctx.getConfig<any>('rokConfig', {}) as { quizConfig?: { doubaoApiKey?: string } } | undefined;
   const legacy = ctx.getConfig<any>('quizConfig', {}) as { doubaoApiKey?: string } | undefined;
   return rok?.quizConfig?.doubaoApiKey ?? legacy?.doubaoApiKey ?? '';
+}
+
+/** 答案文本与选项匹配:先精确包含,再 Jaro 相似度兜底(OCR 错别字容错),阈值 0.8 取最优 */
+export function matchOptionText(
+  answer: string,
+  options: { key: 'A' | 'B' | 'C' | 'D'; text: string }[]
+): { key: 'A' | 'B' | 'C' | 'D'; text: string } | null {
+  let best: { option: { key: 'A' | 'B' | 'C' | 'D'; text: string }; score: number } | null = null;
+  for (const o of options) {
+    if (!o.text) continue;
+    if (o.text.includes(answer) || answer.includes(o.text)) return o;
+    const score = similarity(answer, o.text);
+    if (!best || score > best.score) best = { option: o, score };
+  }
+  return best && best.score >= 0.8 ? best.option : null;
 }
 
 const DEFAULT_DOUBAO_MODEL = 'doubao-seed-1-6-vision-250815';
@@ -114,13 +129,14 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
     ctx.log(`题库命中:${answer}`);
   }
 
-  // 4. 答案文本 → 选项槽位 → 点击
-  const option = screen.options.find((o) => o.text && (o.text.includes(answer!) || answer!.includes(o.text)));
-  if (!option) {
+  // 4. 答案文本 → 选项槽位 → 点击(OCR 可能错个别字,用模糊相似度选最优)
+  const matched = matchOptionText(answer!, screen.options);
+  if (!matched) {
     ctx.log(`答案「${answer}」无法匹配到选项,不点击`);
     await saveDebug(screenshot, 'match_fail');
     return 'click_failed';
   }
+  const option = matched;
   const box = SLOT_BOXES[option.key];
   ctx.log(`点击选项 ${option.key}(${option.text})`);
   await ctx.tap(box.x + box.w / 2, box.y + box.h / 2);
