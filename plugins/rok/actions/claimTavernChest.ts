@@ -6,7 +6,7 @@ import type { RokConfig } from '../index';
 
 const RETURN_BUTTON = { x: 58, y: 50 }; // 结束时退出酒馆界面的返回坐标（用户指定）
 const TEMPLATE_THRESHOLD = 0.7;
-const MAX_CHEST_ROUNDS = 5;   // 开箱循环上限
+const MAX_BUTTON_CLICKS = 50; // 安全上限：按钮可能是"打开宝箱"也可能是"确认"，点击数不等于开箱数
 
 export type TavernChestResult =
   | 'success'
@@ -34,7 +34,6 @@ export async function claimTavernChest(ctx: PluginContext, config: RokConfig): P
   ctx.log(`  [1/3] 点击酒馆 (${tavern.x}, ${tavern.y})`);
 
   // 酒馆在屏幕中部，不依赖底栏，全程不碰底部栏状态
-  let opened = 0;
   {
     await ctx.tap(tavern.x, tavern.y);
     await ctx.sleep(1.5);
@@ -52,23 +51,26 @@ export async function claimTavernChest(ctx: PluginContext, config: RokConfig): P
     await ctx.tap(entry.x, entry.y);
     await ctx.sleep(2);
 
-    // [3/3] 循环开宝箱：找到开启按钮 → 点击 → 等 5s → 再找，上限 5 次
-    for (let round = 1; round <= MAX_CHEST_ROUNDS; round++) {
+    // [3/3] 循环点击开启按钮：按钮可能是"打开宝箱"也可能是"打开后的确认"，无法按点击数计数，直到找不到按钮为止
+    let clicks = 0;
+    for (;;) {
+      if (clicks >= MAX_BUTTON_CLICKS) {
+        ctx.log(`  达到按钮点击安全上限 ${MAX_BUTTON_CLICKS}，退出酒馆`);
+        break;
+      }
       const open = await ctx.findImageWithLocation(TEMPLATES.openBtn, TEMPLATE_THRESHOLD);
       if (!open.found) {
-        ctx.log(`  没有可开启的宝箱，共开启 ${opened} 个，退出酒馆`);
-        await returnFromTavern(ctx);
-        return opened > 0 ? 'success' : 'no_chest';
+        ctx.log(clicks > 0 ? '  没有更多开启按钮，退出酒馆' : '  没有可开启的宝箱，退出酒馆');
+        break;
       }
-      ctx.log(`  [3/3] 第 ${round}/${MAX_CHEST_ROUNDS} 次开启宝箱 (${open.x}, ${open.y})，等待 5s`);
+      ctx.log(`  [3/3] 点击开启按钮 (${open.x}, ${open.y})，等待 5s`);
       await ctx.tap(open.x, open.y);
       await ctx.sleep(5);
-      opened++;
+      clicks++;
     }
 
-    ctx.log(`  达到循环上限，共开启 ${opened} 个宝箱，退出酒馆`);
     await returnFromTavern(ctx);
-    return 'success';
+    return clicks > 0 ? 'success' : 'no_chest';
   }
 }
 
