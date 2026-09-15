@@ -52,7 +52,7 @@ function makeCtx(overrides: Partial<Record<string, any>> = {}) {
 function makeDeps(overrides: Partial<QuizDeps> = {}): QuizDeps {
   return {
     bank: { refresh: jest.fn(), query: jest.fn().mockReturnValue(null), reportCorrect: jest.fn() } as any,
-    doubao: { askQuizAnswer: jest.fn().mockResolvedValue('孙子兵法') } as any,
+    doubao: { askQuizAnswer: jest.fn().mockResolvedValue({ question: screen.question, answerKey: 'D' }) } as any,
     getToken: jest.fn().mockResolvedValue(null), // 无 token:不上报但不影响答题
     ...overrides,
   };
@@ -120,29 +120,43 @@ describe('runQuizMaster', () => {
     expect(result).toBe('no_question');
   });
 
-  it('答案文本匹配不上任何选项:click_failed,不点击', async () => {
+  it('豆包未返回答案:no_answer,不点击', async () => {
     const { ctx } = makeCtx();
-    const deps = makeDeps({ doubao: { askQuizAnswer: jest.fn().mockResolvedValue('不存在的答案') } as any });
+    const deps = makeDeps({ doubao: { askQuizAnswer: jest.fn().mockResolvedValue(null) } as any });
     const result = await runQuizMaster(ctx, deps);
-    expect(result).toBe('click_failed');
+    expect(result).toBe('no_answer');
   });
 
-  it('OCR 选项错别字时模糊匹配仍能点击正确槽位', async () => {
+  it('AI 路径按答案字母直取槽位点击', async () => {
     const { ctx, taps } = makeCtx();
-    // 模拟 OCR 把「孙子兵法」错认成「孙子兵熊」
-    mockedReadQuizScreen.mockResolvedValue({
-      question: screen.question,
-      options: [
-        { key: 'A', text: '用兵之道' },
-        { key: 'B', text: '兵家至圣' },
-        { key: 'C', text: '兵者诡道' },
-        { key: 'D', text: '孙子兵熊' },
-      ],
-    } as any);
     const result = await runQuizMaster(ctx, makeDeps());
     expect(result).toBe('answered_correct');
     expect(taps).toHaveLength(1);
     expect(taps[0].x).toBeGreaterThan(800); // D 槽在右半
+  });
+
+  it('豆包校准题干后命中题库则改用题库答案', async () => {
+    const { ctx } = makeCtx();
+    // OCR 读到的题干不在库,豆包校准后的题干在库
+    mockedReadQuizScreen.mockResolvedValue({
+      question: 'OCR 错别字版本题干',
+      options: screen.options,
+    } as any);
+    const deps = makeDeps({
+      bank: {
+        refresh: jest.fn(),
+        query: jest
+          .fn()
+          .mockReturnValueOnce(null) // OCR 题干未命中
+          .mockReturnValueOnce('孙子兵法'), // 豆包校准题干命中
+        reportCorrect: jest.fn(),
+      } as any,
+      doubao: { askQuizAnswer: jest.fn().mockResolvedValue({ question: screen.question, answerKey: 'B' }) } as any,
+      getToken: jest.fn().mockResolvedValue({ token: 'tok' }),
+    });
+    const result = await runQuizMaster(ctx, deps);
+    expect(result).toBe('answered_correct');
+    expect(deps.bank.reportCorrect).toHaveBeenCalledWith('tok', screen.question, '孙子兵法', 'ai');
   });
 
   it('答错时读取绿色正确答案槽位并以 revealed 上报', async () => {

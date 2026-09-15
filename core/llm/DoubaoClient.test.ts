@@ -4,17 +4,35 @@ describe('DoubaoClient.askQuizAnswer', () => {
   let fetchSpy: jest.SpyInstance;
   afterEach(() => jest.restoreAllMocks());
 
-  const okBody = {
-    choices: [{ message: { content: '孙子兵法' } }],
-  };
+  const okBody = (content: string) => ({ choices: [{ message: { content } }] });
+  const json = '{"question":"题目原文","answer":"D"}';
 
-  it('返回模型给出的选项原文', async () => {
+  it('解析模型返回的 JSON,给出题干与答案字母', async () => {
     fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({
-      ok: true, status: 200, json: async () => okBody,
+      ok: true, status: 200, json: async () => okBody(json),
     } as any);
     const client = new DoubaoClient('key');
-    const answer = await client.askQuizAnswer(Buffer.from('img'), '题目', ['用兵之道', '兵家至圣', '兵者诡道', '孙子兵法']);
-    expect(answer).toBe('孙子兵法');
+    const answer = await client.askQuizAnswer(Buffer.from('img'), '题目', ['甲', '乙', '丙', '丁']);
+    expect(answer).toEqual({ question: '题目原文', answerKey: 'D' });
+  });
+
+  it('容忍 ```json 围栏与前后杂文本', async () => {
+    fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true, status: 200, json: async () => okBody(`好的,结果如下:\n\`\`\`json\n${json}\n\`\`\``),
+    } as any);
+    const client = new DoubaoClient('key');
+    await expect(client.askQuizAnswer(Buffer.from('x'), 'q', ['a', 'b', 'c', 'd'])).resolves.toEqual({
+      question: '题目原文',
+      answerKey: 'D',
+    });
+  });
+
+  it('answer 字母非法返回 null', async () => {
+    fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true, status: 200, json: async () => okBody('{"question":"q","answer":"E"}'),
+    } as any);
+    const client = new DoubaoClient('key');
+    await expect(client.askQuizAnswer(Buffer.from('x'), 'q', ['a', 'b', 'c', 'd'])).resolves.toBeNull();
   });
 
   it('HTTP 失败返回 null', async () => {
@@ -23,9 +41,9 @@ describe('DoubaoClient.askQuizAnswer', () => {
     await expect(client.askQuizAnswer(Buffer.from('x'), 'q', ['a', 'b', 'c', 'd'])).resolves.toBeNull();
   });
 
-  it('请求体包含图片 base64 与题干选项文本', async () => {
+  it('请求体包含图片 base64、题干选项文本与 thinking disabled', async () => {
     fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({
-      ok: true, status: 200, json: async () => okBody,
+      ok: true, status: 200, json: async () => okBody(json),
     } as any);
     const client = new DoubaoClient('key');
     await client.askQuizAnswer(Buffer.from('img'), '题目甲', ['甲', '乙', '丙', '丁']);
@@ -34,5 +52,6 @@ describe('DoubaoClient.askQuizAnswer', () => {
     const body = JSON.parse(init.body);
     expect(body.messages[0].content[0].image_url.url).toContain('data:image/jpeg;base64,');
     expect(JSON.stringify(body.messages[0].content)).toContain('题目甲');
+    expect(body.thinking).toEqual({ type: 'disabled' });
   });
 });

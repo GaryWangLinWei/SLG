@@ -106,9 +106,12 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
   ctx.log(`选项:${screen.options.map((o) => `${o.key}=${o.text}`).join(' | ')}`);
 
   // 3. 题库 → 豆包
-  const normalized = normalizeQuestion(screen.question);
-  let answer = deps.bank.query(normalized);
-  if (!answer) {
+  let normalized = normalizeQuestion(screen.question);
+  let bankAnswer = deps.bank.query(normalized);
+  // 题库命中:直接得答案文本与槽位;未命中:豆包返回题干原文+答案字母
+  let answer: string;
+  let answerKey: 'A' | 'B' | 'C' | 'D' | null = null;
+  if (!bankAnswer) {
     const apiKey = resolveApiKey(ctx);
     if (!apiKey) {
       ctx.log('题库未命中且未配置豆包 API key');
@@ -116,27 +119,44 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
       return 'no_api_key';
     }
     ctx.log('题库未命中,调用豆包…');
-    answer = await deps.doubao.askQuizAnswer(
+    const ai = await deps.doubao.askQuizAnswer(
       screenshot, screen.question, screen.options.map((o) => o.text)
     );
-    if (!answer) {
+    if (!ai) {
       ctx.log('豆包未返回答案');
       await saveDebug(screenshot, 'ai_fail');
       return 'no_answer';
     }
-    ctx.log(`豆包答案:${answer}`);
+    answerKey = ai.answerKey;
+    answer = screen.options.find((o) => o.key === answerKey)?.text ?? answerKey;
+    // 豆包读的题干更准,若与 OCR 归一化不同,以豆包为准做入库匹配
+    const aiNormalized = normalizeQuestion(ai.question);
+    if (aiNormalized && aiNormalized !== normalized) {
+      ctx.log(`豆包校准题干:${ai.question}`);
+      normalized = aiNormalized;
+      const bankRetry = deps.bank.query(aiNormalized);
+      if (bankRetry) {
+        bankAnswer = bankRetry;
+        answer = bankRetry;
+        answerKey = null;
+        ctx.log(`豆包题干命中题库:${answer}`);
+      }
+    }
+    ctx.log(`豆包答案:${answerKey ?? answer}`);
   } else {
+    answer = bankAnswer;
     ctx.log(`题库命中:${answer}`);
   }
 
-  // 4. 答案文本 → 选项槽位 → 点击(OCR 可能错个别字,用模糊相似度选最优)
-  const matched = matchOptionText(answer!, screen.options);
-  if (!matched) {
-    ctx.log(`答案「${answer}」无法匹配到选项,不点击`);
+  // 4. 定位选项槽位 → 点击:AI 路径按字母直取;题库路径按文本模糊匹配
+  const option = answerKey
+    ? screen.options.find((o) => o.key === answerKey) ?? null
+    : matchOptionText(answer, screen.options);
+  if (!option) {
+    ctx.log(`答案「${answer}」无法定位到选项,不点击`);
     await saveDebug(screenshot, 'match_fail');
     return 'click_failed';
   }
-  const option = matched;
   const box = SLOT_BOXES[option.key];
   ctx.log(`点击选项 ${option.key}(${option.text})`);
   await ctx.tap(box.x + box.w / 2, box.y + box.h / 2);
