@@ -172,12 +172,14 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
   ctx.log(`点击选项 ${option.key}(${option.text})`);
   await ctx.tap(box.x + box.w / 2, box.y + box.h / 2);
 
-  // 5. 反馈判定:红/绿高亮在点击后 ~0.5-1s 出现、超 ~1s 切下一题,故轮询抢拍
+  // 5. 反馈判定:红/绿高亮在点击后 ~0.5-1s 出现、超 ~1s 切下一题,故轮询抢拍。
+  // 除被点槽位外同时扫绿色槽:自己槽位没抢到红但别槽见绿,同样可判错并拿 revealed 答案。
   const { detectFn = detectFeedback, greenSlotFn = getGreenOptionSlot } = deps;
   let fb: 'correct' | 'wrong' | 'unknown' = 'unknown';
   let fbShot: Buffer = Buffer.alloc(0);
   let scale = 1;
-  for (const wait of [0.5, 0.35, 0.35, 0.35, 0.45]) {
+  let greenKey: 'A' | 'B' | 'C' | 'D' | null = null;
+  for (const wait of [0.5, 0.35, 0.35, 0.35, 0.45, 0.5, 0.5, 0.5, 0.5]) {
     await ctx.sleep(wait);
     fbShot = await ctx.getScreenshot();
     scale = 1;
@@ -186,7 +188,12 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
       if (meta.width) scale = meta.width / 1600;
     } catch { /* 读失败按 1 处理 */ }
     fb = await detectFn(fbShot, SLOT_BOXES[option.key], scale);
-    if (fb !== 'unknown') break; // 已切下一题时槽位恢复普通底色,继续轮询也只会是 unknown,靠次数上限兜底
+    if (fb !== 'unknown') break;
+    greenKey = await greenSlotFn(fbShot, scale);
+    if (greenKey) {
+      fb = 'wrong'; // 自己槽位未变色但别槽见绿 → 答错(极少数漏检按错处理,无害)
+      break;
+    }
   }
   if (fb === 'correct') {
     ctx.log('答对了 ✓');
@@ -196,11 +203,11 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
   }
   if (fb === 'wrong') {
     ctx.log('答错了 ✗');
-    const greenKey = await greenSlotFn(fbShot, scale);
-    if (license && greenKey) {
-      const green = screen.options.find((o) => o.key === greenKey);
+    const revealed = greenKey ?? (await greenSlotFn(fbShot, scale));
+    if (license && revealed) {
+      const green = screen.options.find((o) => o.key === revealed);
       if (green) {
-        ctx.log(`正确答案是 ${greenKey}(${green.text}),已入库(revealed)`);
+        ctx.log(`正确答案是 ${revealed}(${green.text}),已入库(revealed)`);
         await deps.bank.reportCorrect(license.token, normalized, green.text, 'revealed');
       }
     }
