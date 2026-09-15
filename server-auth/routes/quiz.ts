@@ -13,7 +13,7 @@ export function upsertSql(source: string): string {
 // 与 quizMatch.ts（core 侧）保持一致：归一化后两侧题干可比对。
 // 题库 question 列存归一化文本，POST 上报与客户端查询两侧都先归一化。
 export function normalizeQuestion(q: string): string {
-  return String(q ?? '').trim().replace(/[\s,，。.?？!！:：;、"“”'‘’()（）【】\[\]-]/g, '');
+  return String(q ?? '').trim().replace(/[\s,，。.?？!！:：;、"“”'‘’()（）【】\[\]|-]/g, '');
 }
 
 /**

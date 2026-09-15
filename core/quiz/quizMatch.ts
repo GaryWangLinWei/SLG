@@ -1,4 +1,4 @@
-const PUNCT = /[\s,，。.?？!！:：;、"“”'‘’()（）【】\[\]-]/g;
+const PUNCT = /[\s,，。.?？!！:：;、"“”'‘’()（）【】\[\]|-]/g;
 
 export function normalizeQuestion(s: string): string {
   return s.replace(PUNCT, '');
