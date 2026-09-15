@@ -179,7 +179,7 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
   let fbShot: Buffer = Buffer.alloc(0);
   let scale = 1;
   let greenKey: 'A' | 'B' | 'C' | 'D' | null = null;
-  for (const wait of [0.5, 0.35, 0.35, 0.35, 0.45, 0.5, 0.5, 0.5, 0.5]) {
+  for (const wait of [0.2, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3]) { // 总窗口 ~2s:0.2s 起拍,之后每 0.3s 一拍
     await ctx.sleep(wait);
     fbShot = await ctx.getScreenshot();
     scale = 1;
