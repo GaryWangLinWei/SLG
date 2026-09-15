@@ -130,9 +130,15 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
       return 'no_api_key';
     }
     ctx.log('题库未命中,调用豆包…');
-    const ai = await deps.doubao.askQuizAnswer(
+    let ai = await deps.doubao.askQuizAnswer(
       screenshot, screen.question, screen.options.map((o) => o.text)
     );
+    if (!ai) {
+      ctx.log('豆包首次调用失败,重试一次…');
+      ai = await deps.doubao.askQuizAnswer(
+        screenshot, screen.question, screen.options.map((o) => o.text)
+      );
+    }
     if (!ai) {
       ctx.log('豆包未返回答案');
       await saveDebug(screenshot, 'ai_fail');
