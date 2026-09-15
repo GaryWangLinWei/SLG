@@ -161,17 +161,22 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
   ctx.log(`点击选项 ${option.key}(${option.text})`);
   await ctx.tap(box.x + box.w / 2, box.y + box.h / 2);
 
-  // 5. 反馈判定
-  await ctx.sleep(1.5);
-  const fbShot = await ctx.getScreenshot();
+  // 5. 反馈判定:红/绿高亮在点击后 ~0.5-1s 出现、超 ~1s 切下一题,故轮询抢拍
   const { detectFn = detectFeedback, greenSlotFn = getGreenOptionSlot } = deps;
-  // fbShot 实际宽度可能与 1600×900 基准有缩放差;读元数据换算,tap 坐标仍按 1600×900 惯例
+  let fb: 'correct' | 'wrong' | 'unknown' = 'unknown';
+  let fbShot: Buffer = Buffer.alloc(0);
   let scale = 1;
-  try {
-    const meta = await sharp(fbShot).metadata();
-    if (meta.width) scale = meta.width / 1600;
-  } catch { /* 读失败按 1 处理 */ }
-  const fb = await detectFn(fbShot, SLOT_BOXES[option.key], scale);
+  for (const wait of [0.5, 0.35, 0.35, 0.35, 0.45]) {
+    await ctx.sleep(wait);
+    fbShot = await ctx.getScreenshot();
+    scale = 1;
+    try {
+      const meta = await sharp(fbShot).metadata();
+      if (meta.width) scale = meta.width / 1600;
+    } catch { /* 读失败按 1 处理 */ }
+    fb = await detectFn(fbShot, SLOT_BOXES[option.key], scale);
+    if (fb !== 'unknown') break; // 已切下一题时槽位恢复普通底色,继续轮询也只会是 unknown,靠次数上限兜底
+  }
   if (fb === 'correct') {
     ctx.log('答对了 ✓');
     // source 固定 'ai':服务端按上报去重,题库命中重复上报无害
