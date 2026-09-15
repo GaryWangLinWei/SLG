@@ -119,6 +119,8 @@ export interface HomeFeatures {
   switchProfileIds: string[];  // dev: 最多 4 个；prod: 最多 2 个
   /** 豆包 API Key：国士无双自动答题（quiz-master action）用，用户在首页填 */
   quizDoubaoApiKey: string;
+  /** 豆包模型接入点 ID（ep-… 或模型名），留空用代码默认值 */
+  quizDoubaoModel: string;
 }
 
 export const DEFAULT_HOME_FEATURES: HomeFeatures = {
@@ -214,6 +216,7 @@ export const DEFAULT_HOME_FEATURES: HomeFeatures = {
   switchIntervalMinutes: [30, 30],
   switchProfileIds: ['', ''],
   quizDoubaoApiKey: '',
+  quizDoubaoModel: '',
 };
 
 /**

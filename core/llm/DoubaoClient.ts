@@ -14,6 +14,7 @@ export class DoubaoClient {
       `只返回正确选项的原文文本,不要任何解释或标点。`;
     const body = {
       model: this.model,
+      thinking: { type: 'disabled' }, // 答题对延迟敏感,关闭深度思考
       messages: [
         {
           role: 'user',

@@ -361,8 +361,8 @@ export function useHomeLoop() {
   };
 
   // 切 profile 时保留的全局字段（不属于任何单个账号）
-  // quizDoubaoApiKey 是设备级密钥，不随账号配置切换被冲掉
-  const GLOBAL_FIELDS = ['autoSwitchAccount', 'switchMode', 'switchIntervalMinutes', 'switchProfileIds', 'quizDoubaoApiKey'] as const;
+  // quizDoubaoApiKey/quizDoubaoModel 是设备级配置，不随账号配置切换被冲掉
+  const GLOBAL_FIELDS = ['autoSwitchAccount', 'switchMode', 'switchIntervalMinutes', 'switchProfileIds', 'quizDoubaoApiKey', 'quizDoubaoModel'] as const;
   const preserveGlobalFields = (prev: any, next: any) => {
     const out = { ...next };
     for (const k of GLOBAL_FIELDS) {

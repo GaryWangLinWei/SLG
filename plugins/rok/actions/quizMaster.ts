@@ -46,11 +46,19 @@ function resolveApiKey(ctx: PluginContext): string {
   return rok?.quizConfig?.doubaoApiKey ?? legacy?.doubaoApiKey ?? '';
 }
 
+const DEFAULT_DOUBAO_MODEL = 'doubao-seed-1-6-vision-250815';
+
+function resolveModel(ctx: PluginContext): string {
+  const rok = ctx.getConfig<any>('rokConfig', {}) as { quizConfig?: { doubaoModel?: string } } | undefined;
+  const legacy = ctx.getConfig<any>('quizConfig', {}) as { doubaoModel?: string } | undefined;
+  return rok?.quizConfig?.doubaoModel ?? legacy?.doubaoModel ?? DEFAULT_DOUBAO_MODEL;
+}
+
 function defaultDeps(ctx: PluginContext): QuizDeps {
   const apiKey = resolveApiKey(ctx);
   return {
     bank: new QuestionBank(AUTH_SERVER_URL),
-    doubao: new DoubaoClient(apiKey),
+    doubao: new DoubaoClient(apiKey, resolveModel(ctx)),
     getToken: getLicenseToken,
   };
 }
