@@ -9,8 +9,8 @@ export class DoubaoClient {
 
   async askQuizAnswer(screenshot: Buffer, question: string, options: string[]): Promise<{ question: string; answerKey: 'A' | 'B' | 'C' | 'D' } | null> {
     const prompt =
-      `这是万国觉醒国士无双答题界面截图。OCR 初步识别的题目:「${question}」,选项:A=${options[0]} B=${options[1]} C=${options[2]} D=${options[3]}(OCR 可能有错别字,以截图为准)。\n` +
-      `请回答两个问题并只输出一行 JSON,不要任何其他文字:\n` +
+      `这是万国觉醒国士无双答题界面截图。OCR 初步识别的题目:「${question}」(可能有错别字,以截图为准)。\n` +
+      `请自行阅读截图中的题目与 A/B/C/D 四个选项,回答两个问题并只输出一行 JSON,不要任何其他文字:\n` +
       `{"question":"截图中的完整题目原文","answer":"正确选项字母,仅 A/B/C/D 之一"}`;
     const body = {
       model: this.model,
