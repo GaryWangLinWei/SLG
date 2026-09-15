@@ -148,7 +148,8 @@ function pushLog(msg: string) {
   }
 }
 // 直接追加已带时间戳的原始日志行（来自后端 task.logs），不再重复加时间戳。
-function appendLogLines(lines: string[]) {
+// 导出供独立一次性操作（如国士无双答题）把任务日志写进首页日志面板。
+export function appendLogLines(lines: string[]) {
   if (lines.length === 0) return;
   loopLogs = [...loopLogs, ...lines];
   if (logSetter) {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
-import { useHomeLoop, MAX_SWITCH_SLOTS, setLoopCompletedBuildings, setLoopCompletedTechs } from '../home/useHomeLoop';
+import { useHomeLoop, MAX_SWITCH_SLOTS, setLoopCompletedBuildings, setLoopCompletedTechs, appendLogLines } from '../home/useHomeLoop';
 import { FEATURES, type FeatureDef } from '../home/featureRegistry';
 import type { PanelOptions } from '../home/types';
 import { formatGemStatus } from '../home/gemStatus';
@@ -38,14 +38,15 @@ export function HomePage() {
       const taskId = res.task.id;
       await api.tasks.run(taskId);
       const result = await api.tasks.get(taskId);
-      const tail = result.task.logs?.slice(-10).join('\n');
+      // 结果写进首页日志面板（后端 task.logs 已带时间戳），不再弹 alert
+      const logs = result.task.logs ?? [];
       if (result.task.status === 'error') {
-        alert(`答题失败${tail ? '：\n' + tail : ''}`);
+        appendLogLines([...logs, `[${new Date().toLocaleTimeString()}] ❌ 答题任务失败`]);
       } else {
-        alert(tail || '答题完成');
+        appendLogLines(logs.length > 0 ? logs : [`[${new Date().toLocaleTimeString()}] 答题完成（无日志返回）`]);
       }
     } catch (e: any) {
-      alert(`答题失败：${e?.message ?? e}`);
+      appendLogLines([`[${new Date().toLocaleTimeString()}] ❌ 答题失败：${e?.message ?? e}`]);
     } finally {
       setQuizRunning(false);
     }
