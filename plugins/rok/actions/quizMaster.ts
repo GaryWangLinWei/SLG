@@ -40,10 +40,20 @@ async function getLicenseToken(): Promise<{ token: string } | null> {
  * 主路径:TaskService 合成后的 ctx config 形如 `{ rokConfig: { quizConfig: { doubaoApiKey } } }`;
  * 兼容路径:顶层 `quizConfig.doubaoApiKey`(历史形状 / 直接传入 action 参数的场景)。
  */
+/** 本地文件 ~/.slg-automation/quiz.json:{"doubaoApiKey":"...","doubaoModel":"..."},不进前端界面 */
+function readQuizFileConfig(): { doubaoApiKey?: string; doubaoModel?: string } {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(os.homedir(), '.slg-automation', 'quiz.json'), 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
 function resolveApiKey(ctx: PluginContext): string {
+  const file = readQuizFileConfig();
   const rok = ctx.getConfig<any>('rokConfig', {}) as { quizConfig?: { doubaoApiKey?: string } } | undefined;
   const legacy = ctx.getConfig<any>('quizConfig', {}) as { doubaoApiKey?: string } | undefined;
-  return rok?.quizConfig?.doubaoApiKey ?? legacy?.doubaoApiKey ?? '';
+  return file.doubaoApiKey ?? rok?.quizConfig?.doubaoApiKey ?? legacy?.doubaoApiKey ?? '';
 }
 
 /** 答案文本与选项匹配:先精确包含,再 Jaro 相似度兜底(OCR 错别字容错),阈值 0.8 取最优 */
@@ -64,9 +74,10 @@ export function matchOptionText(
 const DEFAULT_DOUBAO_MODEL = 'doubao-seed-1-6-vision-250815';
 
 function resolveModel(ctx: PluginContext): string {
+  const file = readQuizFileConfig();
   const rok = ctx.getConfig<any>('rokConfig', {}) as { quizConfig?: { doubaoModel?: string } } | undefined;
   const legacy = ctx.getConfig<any>('quizConfig', {}) as { doubaoModel?: string } | undefined;
-  return rok?.quizConfig?.doubaoModel ?? legacy?.doubaoModel ?? DEFAULT_DOUBAO_MODEL;
+  return file.doubaoModel ?? rok?.quizConfig?.doubaoModel ?? legacy?.doubaoModel ?? DEFAULT_DOUBAO_MODEL;
 }
 
 function defaultDeps(ctx: PluginContext): QuizDeps {

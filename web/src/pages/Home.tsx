@@ -32,9 +32,8 @@ export function HomePage() {
     if (!loop.currentAccountId || quizRunning) return;
     setQuizRunning(true);
     try {
-      const res = await api.tasks.create(loop.currentAccountId, 'com.rok.automation', 'quiz-master', {
-        rokConfig: { quizConfig: { doubaoApiKey: loop.features.quizDoubaoApiKey, doubaoModel: loop.features.quizDoubaoModel } },
-      });
+      const res = await api.tasks.create(loop.currentAccountId, 'com.rok.automation', 'quiz-master', {});
+      // 豆包 key/模型不进前端:后端从本地文件 ~/.slg-automation/quiz.json 读取
       const taskId = res.task.id;
       await api.tasks.run(taskId);
       const result = await api.tasks.get(taskId);
@@ -137,28 +136,9 @@ export function HomePage() {
           className="flex flex-wrap items-center gap-3 rounded-[var(--radius)] border px-4 py-3"
           style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', boxShadow: 'var(--card-shadow)' }}
         >
-          <label className="flex min-w-[200px] flex-1 items-center gap-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
-            模型 ID（留空用默认）
-            <input
-              type="text"
-              value={loop.features.quizDoubaoModel}
-              onChange={e => loop.setFeatures({ ...loop.features, quizDoubaoModel: e.target.value })}
-              placeholder="ep-… / doubao-…"
-              className="min-w-0 flex-1 rounded-[var(--radius-sm)] border px-2 py-1.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
-              style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}
-            />
-          </label>
-          <label className="flex min-w-[240px] flex-1 items-center gap-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
-            豆包 API Key（国士无双答题）
-            <input
-              type="password"
-              value={loop.features.quizDoubaoApiKey}
-              onChange={e => loop.setFeatures({ ...loop.features, quizDoubaoApiKey: e.target.value })}
-              placeholder="火山方舟 API Key"
-              className="min-w-0 flex-1 rounded-[var(--radius-sm)] border px-2 py-1.5 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
-              style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}
-            />
-          </label>
+          <p className="flex-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
+            豆包 API Key 与模型 ID 存放于本地 ~/.slg-automation/quiz.json，不在界面显示
+          </p>
           <button
             type="button"
             onClick={() => void handleQuizMaster()}

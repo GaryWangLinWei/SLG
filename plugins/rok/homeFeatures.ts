@@ -117,9 +117,8 @@ export interface HomeFeatures {
   /** 每个槽位各自的切号间隔（分钟），下标与 switchProfileIds 对应 */
   switchIntervalMinutes: number[];
   switchProfileIds: string[];  // dev: 最多 4 个；prod: 最多 2 个
-  /** 豆包 API Key：国士无双自动答题（quiz-master action）用，用户在首页填 */
+  /** 已废弃:豆包 API Key/模型移出前端,由本地文件 ~/.slg-automation/quiz.json 提供;字段保留兼容旧配置 */
   quizDoubaoApiKey: string;
-  /** 豆包模型接入点 ID（ep-… 或模型名），留空用代码默认值 */
   quizDoubaoModel: string;
 }
 
@@ -217,6 +216,7 @@ export const DEFAULT_HOME_FEATURES: HomeFeatures = {
   switchProfileIds: ['', ''],
   quizDoubaoApiKey: '',
   quizDoubaoModel: '',
+
 };
 
 /**
