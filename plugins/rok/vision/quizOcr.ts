@@ -14,7 +14,7 @@ export interface QuizScreen {
 }
 
 // 1600×900 布局(依据样图 plugins/rok/templates/quiz/sample-practice-feedback.png);若截图尺寸不同按比例缩放坐标
-const QUESTION_REGION = { x: 408, y: 220, w: 520, h: 46 };
+const QUESTION_REGION = { x: 405, y: 215, w: 780, h: 85 }; // 放宽到两行高度:长题干/换行题此前被截断,导致题库查询不命中
 const OPTION_REGIONS: Record<QuizOption['key'], { x: number; y: number; w: number; h: number }> = {
   A: { x: 410, y: 380, w: 465, h: 60 },
   B: { x: 945, y: 380, w: 420, h: 60 },
