@@ -1,4 +1,4 @@
-import { Moon, Smartphone } from 'lucide-react';
+import { Moon, Smartphone, GraduationCap } from 'lucide-react';
 import type { RunningControlView } from '../../utils/runningControlView';
 import type { PanelFeatures } from '../types';
 
@@ -27,6 +27,8 @@ interface RunControlBarProps {
   onStart: () => void;
   onStop: () => void;
   onOpenRemoteControl: () => void;
+  /** 进入答题模式(置顶迷你窗);仅 Electron 环境传入,浏览器不显示该按钮 */
+  onEnterQuizMode?: () => void;
 }
 
 /** 次级控件（夜间下线 / 远程控制）共用样式 */
@@ -59,6 +61,7 @@ export function RunControlBar({
   onStart,
   onStop,
   onOpenRemoteControl,
+  onEnterQuizMode,
 }: RunControlBarProps) {
   const running = view.action === 'stop' || view.action === 'stopping';
 
@@ -242,6 +245,19 @@ export function RunControlBar({
           <Smartphone className="h-3.5 w-3.5" />
           <span>远程控制</span>
         </button>
+
+        {onEnterQuizMode && (
+          <button
+            type="button"
+            onClick={onEnterQuizMode}
+            className={SECONDARY_CONTROL_CLASS}
+            title="弹出置顶迷你窗,可叠在游戏画面上答题"
+            style={{ borderColor: 'var(--border-default)', color: 'var(--text-secondary)' }}
+          >
+            <GraduationCap className="h-3.5 w-3.5" />
+            <span>答题模式</span>
+          </button>
+        )}
 
         {renderAction()}
       </div>

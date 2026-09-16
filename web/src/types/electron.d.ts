@@ -16,6 +16,8 @@ interface ElectronAPI {
   installUpdate: () => Promise<void>;
   checkUpdate: () => Promise<void>;
   openExternal: (url: string) => Promise<void>;
+  enterQuizMode: () => Promise<void>;
+  exitQuizMode: () => Promise<void>;
 }
 
 declare global {

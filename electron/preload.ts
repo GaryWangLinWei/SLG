@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   installUpdate: () => ipcRenderer.invoke('install-update'),
   checkUpdate: () => ipcRenderer.invoke('check-update'),
   openExternal: (url: string) => ipcRenderer.invoke('open-external', url),
+  enterQuizMode: () => ipcRenderer.invoke('quiz-mode:enter'),
+  exitQuizMode: () => ipcRenderer.invoke('quiz-mode:exit'),
 });
 
 declare global {
@@ -36,6 +38,8 @@ declare global {
       installUpdate: () => Promise<void>;
       checkUpdate: () => Promise<void>;
       openExternal: (url: string) => Promise<void>;
+      enterQuizMode: () => Promise<void>;
+      exitQuizMode: () => Promise<void>;
     };
   }
 }

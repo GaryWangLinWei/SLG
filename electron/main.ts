@@ -303,6 +303,60 @@ ipcMain.handle('get-app-version', () => {
   return app.getVersion();
 });
 
+// ── 答题模式:置顶迷你窗口,叠在游戏画面上 ──────────────────────────
+let quizWindow: BrowserWindow | null = null;
+
+function getQuizWindow(): BrowserWindow {
+  if (quizWindow) return quizWindow;
+  quizWindow = new BrowserWindow({
+    width: 260,
+    height: 170,
+    title: '答题模式',
+    frame: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    resizable: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: false,
+      backgroundThrottling: false
+    },
+    backgroundColor: '#111827',
+    show: false
+  });
+  quizWindow.setMenu(null);
+  // 'screen-saver' 层级确保盖住全屏/无边框的游戏窗口
+  quizWindow.setAlwaysOnTop(true, 'screen-saver');
+  if (isDev) {
+    quizWindow.loadURL('http://localhost:5173/#/quiz-mode');
+  } else {
+    quizWindow.loadFile(path.join(__dirname, '../../web/dist/index.html'), { hash: 'quiz-mode' });
+  }
+  quizWindow.once('ready-to-show', () => {
+    quizWindow?.show();
+  });
+  // 兜底:任何途径关闭迷你窗(含退出按钮)都恢复主窗口,避免用户失去入口
+  quizWindow.on('closed', () => {
+    quizWindow = null;
+    if (mainWindow) {
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+  return quizWindow;
+}
+
+ipcMain.handle('quiz-mode:enter', () => {
+  mainWindow?.hide();
+  getQuizWindow().focus();
+});
+
+ipcMain.handle('quiz-mode:exit', () => {
+  quizWindow?.close();
+});
+
 function assertTrustedRunningIntentSender(event: Electron.IpcMainInvokeEvent): void {
   const senderUrl = event.senderFrame?.url;
   const webDistPath = path.join(__dirname, '../../web/dist');

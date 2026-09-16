@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../api/client';
-import { useHomeLoop, MAX_SWITCH_SLOTS, setLoopCompletedBuildings, setLoopCompletedTechs, appendLogLines } from '../home/useHomeLoop';
+import { useHomeLoop, MAX_SWITCH_SLOTS, setLoopCompletedBuildings, setLoopCompletedTechs } from '../home/useHomeLoop';
 import { FEATURES, type FeatureDef } from '../home/featureRegistry';
 import type { PanelOptions } from '../home/types';
 import { formatGemStatus } from '../home/gemStatus';
@@ -19,36 +18,10 @@ export function HomePage() {
   const [openPanelId, setOpenPanelId] = useState<string | null>(null);
   const openDef: FeatureDef | null = FEATURES.find(d => d.id === openPanelId) ?? null;
 
-  /** 国士无双答题按钮是否正在执行（防止连点、期间禁用按钮） */
-  const [quizRunning, setQuizRunning] = useState(false);
-
-  /**
-   * 手动触发一次国士无双答题（quiz-master action）。
-   * 不进 hasAnyFeature、不进挂机子循环：独立一次性任务。
-   * 读 key 用 loop.features——click handler 每次渲染重建，拿到的都是当帧状态；
-   * featuresRef 是 useHomeLoop 内部的 ref，未对外暴露。
-   */
-  const handleQuizMaster = async () => {
-    if (!loop.currentAccountId || quizRunning) return;
-    setQuizRunning(true);
-    try {
-      const res = await api.tasks.create(loop.currentAccountId, 'com.rok.automation', 'quiz-master', {});
-      // 豆包 key/模型不进前端:后端从本地文件 ~/.slg-automation/quiz.json 读取
-      const taskId = res.task.id;
-      await api.tasks.run(taskId);
-      const result = await api.tasks.get(taskId);
-      // 结果写进首页日志面板（后端 task.logs 已带时间戳），不再弹 alert
-      const logs = result.task.logs ?? [];
-      if (result.task.status === 'error') {
-        appendLogLines([...logs, `[${new Date().toLocaleTimeString()}] ❌ 答题任务失败`]);
-      } else {
-        appendLogLines(logs.length > 0 ? logs : [`[${new Date().toLocaleTimeString()}] 答题完成（无日志返回）`]);
-      }
-    } catch (e: any) {
-      appendLogLines([`[${new Date().toLocaleTimeString()}] ❌ 答题失败：${e?.message ?? e}`]);
-    } finally {
-      setQuizRunning(false);
-    }
+  /** 国士无双答题任务链抽到 quizTask.ts,Home 与答题模式小窗共用 */
+  const isElectron = typeof window !== 'undefined' && 'electronAPI' in window;
+  const handleEnterQuizMode = () => {
+    void window.electronAPI?.enterQuizMode();
   };
 
   const options: PanelOptions = {
@@ -105,6 +78,7 @@ export function HomePage() {
           onStart={() => void loop.handleStartAll()}
           onStop={loop.handleStop}
           onOpenRemoteControl={loop.handleOpenRemoteControl}
+          onEnterQuizMode={isElectron ? handleEnterQuizMode : undefined}
         />
 
         <AccountScheduleBar
@@ -131,23 +105,7 @@ export function HomePage() {
           onOpenPanel={def => setOpenPanelId(def.id)}
         />
 
-        {/* 国士无双答题：独立一次性操作，不属于功能卡片体系 */}
-        <div
-          className="flex flex-wrap items-center gap-3 rounded-[var(--radius)] border px-4 py-3"
-          style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', boxShadow: 'var(--card-shadow)' }}
-        >
-          <p className="flex-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
-            豆包 API Key 与模型 ID 存放于本地 ~/.slg-automation/quiz.json，不在界面显示
-          </p>
-          <button
-            type="button"
-            onClick={() => void handleQuizMaster()}
-            disabled={quizRunning}
-            className="btn-primary rounded-[var(--radius-sm)] px-6 py-2 text-sm font-bold disabled:cursor-not-allowed"
-          >
-            {quizRunning ? '答题中…' : '国士无双答题'}
-          </button>
-        </div>
+        {/* 国士无双答题入口已移至顶部控制条的「答题模式」(置顶迷你窗),完整日志仍在下方日志面板 */}
 
         <LogPanel logs={loop.logs} containerRef={loop.logContainerRef} />
       </div>

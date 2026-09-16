@@ -7,6 +7,7 @@ import { ConfigPage } from './pages/Config';
 import ActivationPage from './pages/Activation';
 import RemoteAccessPage from './pages/RemoteAccess';
 import MobilePage from './pages/Mobile';
+import { QuizModePage } from './pages/QuizModePage';
 import { AccountProvider } from './contexts/AccountContext';
 import { LicenseProvider, useLicense } from './contexts/LicenseContext';
 import { editionCapabilities } from './edition';
@@ -488,6 +489,17 @@ function AppContent() {
     <Routes>
       <Route path="/remote-access" element={<RemoteAccessPage />} />
       <Route path="/mobile" element={<MobilePage />} />
+      {/* 答题模式迷你窗:套 AccountProvider 拿 currentAccountId,但不渲染 NavBar */}
+      <Route
+        path="/quiz-mode"
+        element={
+          <LicenseGate>
+            <AccountProvider>
+              <QuizModePage />
+            </AccountProvider>
+          </LicenseGate>
+        }
+      />
       {shouldRedirectToRemote && <Route path="/" element={<Navigate to="/remote-access" replace />} />}
       <Route
         path="*"
