@@ -58,3 +58,32 @@ export async function getGreenOptionSlot(screenshot: Buffer, scale: number): Pro
   }
   return null;
 }
+
+// 奖励宝箱固定出现区域(1600×900,宝箱亮绿边框特征),见用户实测截图 2026-09-16
+const CHEST_REGION = { x: 710, y: 330, w: 160, h: 120 };
+
+/**
+ * 检测奖励宝箱是否出现。宝箱只在答对时弹出,颜色判定全 unknown 时的最终兜底:
+ * 统计区域内亮绿像素占比(宝箱边框),普通羊皮纸底色不含这种高饱和亮绿。
+ */
+export async function detectRewardChest(screenshot: Buffer, scale: number): Promise<boolean> {
+  const { data, info } = await sharp(screenshot)
+    .extract({
+      left: Math.round(CHEST_REGION.x * scale),
+      top: Math.round(CHEST_REGION.y * scale),
+      width: Math.round(CHEST_REGION.w * scale),
+      height: Math.round(CHEST_REGION.h * scale),
+    })
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  let brightGreen = 0;
+  const n = info.width * info.height;
+  for (let i = 0; i < n; i++) {
+    const r = data[i * 3];
+    const g = data[i * 3 + 1];
+    const b = data[i * 3 + 2];
+    if (g > 140 && g > r * 1.3 && g > b * 1.3) brightGreen++;
+  }
+  return brightGreen / n > 0.05;
+}
