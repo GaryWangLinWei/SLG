@@ -43,7 +43,8 @@ async function getLicenseToken(): Promise<{ token: string } | null> {
 /** 本地文件 ~/.slg-automation/quiz.json:{"doubaoApiKey":"...","doubaoModel":"..."},不进前端界面 */
 function readQuizFileConfig(): { doubaoApiKey?: string; doubaoModel?: string } {
   try {
-    return JSON.parse(fs.readFileSync(path.join(os.homedir(), '.slg-automation', 'quiz.json'), 'utf8'));
+    const file = process.env.SLG_QUIZ_CONFIG_FILE ?? path.join(os.homedir(), '.slg-automation', 'quiz.json');
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch {
     return {};
   }
@@ -118,20 +119,34 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
   ctx.log(`题目:${screen.question}`);
   ctx.log(`选项:${screen.options.map((o) => `${o.key}=${o.text}`).join(' | ')}`);
 
-  // 3. 题库 → 豆包
+  // 3. 题库 → 豆包。选项顺序会打乱,题库答案文本必须靠 OCR 选项文本定位;
+  //    OCR 选项是噪声时文本定位失败,升级调豆包(读图返回字母,不依赖 OCR)。
   let normalized = normalizeQuestion(screen.question);
   let bankAnswer = deps.bank.query(normalized);
-  // 题库命中:直接得答案文本与槽位;未命中:豆包返回题干原文+答案字母
-  let answer: string;
-  let answerKey: 'A' | 'B' | 'C' | 'D' | null = null;
-  if (!bankAnswer) {
+  let option: { key: 'A' | 'B' | 'C' | 'D'; text: string } | null = null;
+  let answer = bankAnswer ?? '';
+  let bankHitByText = false;
+
+  if (bankAnswer) {
+    ctx.log(`题库命中:${bankAnswer}`);
+    option = matchOptionText(bankAnswer, screen.options);
+    bankHitByText = !!option;
+  }
+
+  if (!option) {
+    if (bankAnswer && !bankHitByText) ctx.log('题库答案无法在 OCR 选项中定位,升级调用豆包…');
     const apiKey = resolveApiKey(ctx);
     if (!apiKey) {
-      ctx.log('题库未命中且未配置豆包 API key');
-      await saveDebug(screenshot, 'no_api_key');
-      return 'no_api_key';
+      if (!bankAnswer) {
+        ctx.log('题库未命中且未配置豆包 API key');
+        await saveDebug(screenshot, 'no_api_key');
+        return 'no_api_key';
+      }
+      ctx.log('未配置豆包 API key,无法兜底定位');
+      await saveDebug(screenshot, 'match_fail');
+      return 'click_failed';
     }
-    ctx.log('题库未命中,调用豆包…');
+    if (!bankAnswer) ctx.log('题库未命中,调用豆包…');
     let ai = await deps.doubao.askQuizAnswer(
       screenshot, screen.question, screen.options.map((o) => o.text)
     );
@@ -144,11 +159,11 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
     if (!ai) {
       ctx.log('豆包未返回答案');
       await saveDebug(screenshot, 'ai_fail');
-      return 'no_answer';
+      return bankAnswer ? 'click_failed' : 'no_answer';
     }
-    answerKey = ai.answerKey;
-    answer = screen.options.find((o) => o.key === answerKey)?.text ?? answerKey;
-    // 豆包读的题干更准,若与 OCR 归一化不同,以豆包为准做入库匹配
+    answer = screen.options.find((o) => o.key === ai.answerKey)?.text ?? ai.answerKey;
+    option = screen.options.find((o) => o.key === ai.answerKey) ?? null;
+    // 豆包读的题干更准,用于入库/匹配;若校准后命中题库而当前走的是 AI 直答,仍按 AI 字母点击
     const aiNormalized = normalizeQuestion(ai.question);
     if (aiNormalized && aiNormalized !== normalized) {
       ctx.log(`豆包校准题干:${ai.question}`);
@@ -156,21 +171,12 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
       const bankRetry = deps.bank.query(aiNormalized);
       if (bankRetry) {
         bankAnswer = bankRetry;
-        answer = bankRetry;
-        answerKey = null;
-        ctx.log(`豆包题干命中题库:${answer}`);
+        ctx.log(`豆包题干命中题库:${bankRetry}`);
       }
     }
-    ctx.log(`豆包答案:${answerKey ?? answer}`);
-  } else {
-    answer = bankAnswer;
-    ctx.log(`题库命中:${answer}`);
+    ctx.log(`豆包答案:${ai.answerKey}`);
   }
 
-  // 4. 定位选项槽位 → 点击:AI 路径按字母直取;题库路径按文本模糊匹配
-  const option = answerKey
-    ? screen.options.find((o) => o.key === answerKey) ?? null
-    : matchOptionText(answer, screen.options);
   if (!option) {
     ctx.log(`答案「${answer}」无法定位到选项,不点击`);
     await saveDebug(screenshot, 'match_fail');
@@ -206,7 +212,7 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
   if (fb === 'correct') {
     ctx.log('答对了 ✓');
     // source 固定 'ai':服务端按上报去重,题库命中重复上报无害
-    if (license) await deps.bank.reportCorrect(license.token, normalized, option.text, 'ai');
+    if (license) await deps.bank.reportCorrect(license.token, normalized, bankAnswer ?? option.text, 'ai');
     return 'answered_correct';
   }
   if (fb === 'wrong') {

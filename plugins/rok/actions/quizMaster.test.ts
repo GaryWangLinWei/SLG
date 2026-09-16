@@ -1,7 +1,12 @@
+import * as os from 'os';
+import * as path from 'path';
 import { runQuizMaster, QuizDeps } from './quizMaster';
 import { readQuizScreen } from '../vision/quizOcr';
 import { detectFeedback, getGreenOptionSlot } from '../vision/quizFeedback';
 import { QuizScreen } from '../vision/quizOcr';
+
+// 隔离本机真实的 ~/.slg-automation/quiz.json,保证测试不依赖本地密钥文件
+process.env.SLG_QUIZ_CONFIG_FILE = path.join(os.tmpdir(), 'quiz-config-not-exist-for-test.json');
 
 // OCR 与反馈判定依赖 sharp/真实截图,编排测试统一 mock;
 // deps 里不传 detectFn/greenSlotFn 时实现回退到这两个模块的默认导出。
