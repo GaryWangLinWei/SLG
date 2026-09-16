@@ -126,6 +126,7 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
   let option: { key: 'A' | 'B' | 'C' | 'D'; text: string } | null = null;
   let answer = bankAnswer ?? '';
   let bankHitByText = false;
+  let aiOptionTexts: Partial<Record<'A' | 'B' | 'C' | 'D', string>> = {};
 
   if (bankAnswer) {
     ctx.log(`题库命中:${bankAnswer}`);
@@ -161,8 +162,9 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
       await saveDebug(screenshot, 'ai_fail');
       return bankAnswer ? 'click_failed' : 'no_answer';
     }
-    answer = screen.options.find((o) => o.key === ai.answerKey)?.text ?? ai.answerKey;
+    answer = ai.optionTexts?.[ai.answerKey] ?? screen.options.find((o) => o.key === ai.answerKey)?.text ?? ai.answerKey;
     option = screen.options.find((o) => o.key === ai.answerKey) ?? null;
+    aiOptionTexts = ai.optionTexts ?? {}; // 豆包读图的四选项原文,入库优先用它(比 OCR 文本准)
     // 豆包读的题干更准,用于入库/匹配;若校准后命中题库而当前走的是 AI 直答,仍按 AI 字母点击
     const aiNormalized = normalizeQuestion(ai.question);
     if (aiNormalized && aiNormalized !== normalized) {
@@ -211,18 +213,20 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
   }
   if (fb === 'correct') {
     ctx.log('答对了 ✓');
-    // source 固定 'ai':服务端按上报去重,题库命中重复上报无害
-    if (license) await deps.bank.reportCorrect(license.token, normalized, bankAnswer ?? option.text, 'ai');
+    // 入库答案文本优先级:题库标准文本 > 豆包读图原文 > 被点选项 OCR 文本
+    const reportText = bankAnswer ?? aiOptionTexts[option.key] ?? option.text;
+    if (license) await deps.bank.reportCorrect(license.token, normalized, reportText, 'ai');
     return 'answered_correct';
   }
   if (fb === 'wrong') {
     ctx.log('答错了 ✗');
     const revealed = greenKey ?? (await greenSlotFn(fbShot, scale));
     if (license && revealed) {
-      const green = screen.options.find((o) => o.key === revealed);
-      if (green) {
-        ctx.log(`正确答案是 ${revealed}(${green.text}),已入库(revealed)`);
-        await deps.bank.reportCorrect(license.token, normalized, green.text, 'revealed');
+      // 入库答案文本优先级:豆包读图原文 > 绿槽 OCR 文本
+      const reportText = aiOptionTexts[revealed] ?? screen.options.find((o) => o.key === revealed)?.text;
+      if (reportText) {
+        ctx.log(`正确答案是 ${revealed}(${reportText}),已入库(revealed)`);
+        await deps.bank.reportCorrect(license.token, normalized, reportText, 'revealed');
       }
     }
     return 'answered_wrong';

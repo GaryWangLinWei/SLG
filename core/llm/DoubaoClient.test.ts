@@ -5,7 +5,8 @@ describe('DoubaoClient.askQuizAnswer', () => {
   afterEach(() => jest.restoreAllMocks());
 
   const okBody = (content: string) => ({ choices: [{ message: { content } }] });
-  const json = '{"question":"题目原文","answer":"D"}';
+  const json =
+    '{"question":"题目原文","answer":"D","options":{"A":"甲","B":"乙","C":"丙","D":"丁"}}';
 
   it('解析模型返回的 JSON,给出题干与答案字母', async () => {
     fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({
@@ -13,7 +14,11 @@ describe('DoubaoClient.askQuizAnswer', () => {
     } as any);
     const client = new DoubaoClient('key');
     const answer = await client.askQuizAnswer(Buffer.from('img'), '题目', ['甲', '乙', '丙', '丁']);
-    expect(answer).toEqual({ question: '题目原文', answerKey: 'D' });
+    expect(answer).toEqual({
+      question: '题目原文',
+      answerKey: 'D',
+      optionTexts: { A: '甲', B: '乙', C: '丙', D: '丁' },
+    });
   });
 
   it('容忍 ```json 围栏与前后杂文本', async () => {
@@ -24,6 +29,7 @@ describe('DoubaoClient.askQuizAnswer', () => {
     await expect(client.askQuizAnswer(Buffer.from('x'), 'q', ['a', 'b', 'c', 'd'])).resolves.toEqual({
       question: '题目原文',
       answerKey: 'D',
+      optionTexts: { A: '甲', B: '乙', C: '丙', D: '丁' },
     });
   });
 
