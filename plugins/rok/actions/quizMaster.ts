@@ -8,7 +8,7 @@ import { DoubaoClient } from '../../../core/llm/DoubaoClient';
 import { loadLicense } from '../../../core/license/LicenseStorage';
 import { readQuizScreen } from '../vision/quizOcr';
 import { SLOT_BOXES, SlotRegion } from '../vision/quizSlots';
-import { detectFeedback, getGreenOptionSlot, detectRewardChest } from '../vision/quizFeedback';
+import { detectFeedback, getGreenOptionSlot } from '../vision/quizFeedback';
 import sharp from 'sharp';
 
 // 与 core/license/LicenseService.ts 保持同一来源(env 可覆盖)
@@ -24,7 +24,6 @@ export interface QuizDeps {
   getToken: () => Promise<{ token: string } | null>;
   detectFn?: (screenshot: Buffer, slot: SlotRegion, scale: number) => Promise<'correct' | 'wrong' | 'unknown'>;
   greenSlotFn?: (screenshot: Buffer, scale: number) => Promise<'A' | 'B' | 'C' | 'D' | null>;
-  rewardFn?: (screenshot: Buffer, scale: number) => Promise<boolean>;
 }
 
 async function getLicenseToken(): Promise<{ token: string } | null> {
@@ -191,7 +190,7 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
 
   // 5. 反馈判定:红/绿高亮在点击后 ~0.5-1s 出现、超 ~1s 切下一题,故轮询抢拍。
   // 除被点槽位外同时扫绿色槽:自己槽位没抢到红但别槽见绿,同样可判错并拿 revealed 答案。
-  const { detectFn = detectFeedback, greenSlotFn = getGreenOptionSlot, rewardFn = detectRewardChest } = deps;
+  const { detectFn = detectFeedback, greenSlotFn = getGreenOptionSlot } = deps;
   let fb: 'correct' | 'wrong' | 'unknown' = 'unknown';
   let fbShot: Buffer = Buffer.alloc(0);
   let scale = 1;
@@ -211,12 +210,6 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
     greenKey = await greenSlotFn(fbShot, scale);
     if (greenKey) {
       fb = 'wrong'; // 自己槽位未变色但别槽见绿 → 答错(极少数漏检按错处理,无害)
-      break;
-    }
-    // 最终兜底:奖励宝箱只在答对时弹出,颜色全 unknown 时见宝箱即判对
-    if (await rewardFn(fbShot, scale)) {
-      fb = 'correct';
-      ctx.log('检测到奖励弹窗,判定答对');
       break;
     }
   }

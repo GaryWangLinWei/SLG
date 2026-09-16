@@ -16,13 +16,11 @@ jest.mock('../vision/quizOcr', () => ({
 jest.mock('../vision/quizFeedback', () => ({
   detectFeedback: jest.fn(),
   getGreenOptionSlot: jest.fn(),
-  detectRewardChest: jest.fn(),
 }));
 
 const mockedReadQuizScreen = readQuizScreen as jest.Mock;
 const mockedDetectFeedback = detectFeedback as jest.Mock;
 const mockedGetGreenOptionSlot = getGreenOptionSlot as jest.Mock;
-const mockedDetectRewardChest = require('../vision/quizFeedback').detectRewardChest as jest.Mock;
 
 const screen: QuizScreen = {
   question: '统帅孙武的觉醒技能将增强哪个技能的效果',
@@ -39,7 +37,6 @@ beforeEach(() => {
   mockedReadQuizScreen.mockResolvedValue(JSON.parse(JSON.stringify(screen)));
   mockedDetectFeedback.mockResolvedValue('correct');
   mockedGetGreenOptionSlot.mockResolvedValue(null);
-  mockedDetectRewardChest.mockResolvedValue(false);
 });
 
 function makeCtx(overrides: Partial<Record<string, any>> = {}) {
@@ -62,7 +59,6 @@ function makeDeps(overrides: Partial<QuizDeps> = {}): QuizDeps {
     bank: { refresh: jest.fn(), query: jest.fn().mockReturnValue(null), reportCorrect: jest.fn() } as any,
     doubao: { askQuizAnswer: jest.fn().mockResolvedValue({ question: screen.question, answerKey: 'D' }) } as any,
     getToken: jest.fn().mockResolvedValue(null), // 无 token:不上报但不影响答题
-    rewardFn: jest.fn().mockResolvedValue(false), // 默认无奖励弹窗,避免影响对错判定
     ...overrides,
   };
 }
@@ -187,18 +183,5 @@ describe('runQuizMaster', () => {
     const result = await runQuizMaster(ctx, deps);
     expect(result).toBe('answered_wrong');
     expect(deps.bank.reportCorrect).not.toHaveBeenCalled();
-  });
-
-  it('颜色全 unknown 但检测到奖励宝箱:判定答对并入库', async () => {
-    const { ctx } = makeCtx();
-    mockedDetectFeedback.mockResolvedValue('unknown');
-    mockedGetGreenOptionSlot.mockResolvedValue(null);
-    const deps = makeDeps({
-      rewardFn: jest.fn().mockResolvedValue(true),
-      getToken: jest.fn().mockResolvedValue({ token: 'tok' }),
-    });
-    const result = await runQuizMaster(ctx, deps);
-    expect(result).toBe('answered_correct');
-    expect(deps.bank.reportCorrect).toHaveBeenCalledTimes(1);
   });
 });
