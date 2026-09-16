@@ -26,16 +26,24 @@ export function QuizModePage() {
   };
 
   return (
-    <div className="flex h-screen flex-col items-center justify-center gap-2 p-3 select-none" style={{ background: 'var(--bg-surface)' }}>
+    <div
+      className="flex h-screen flex-col items-center justify-center gap-2 p-3 select-none"
+      style={{ background: 'var(--bg-surface)', WebkitAppRegion: 'drag' } as React.CSSProperties}
+    >
       <button
         type="button"
         onClick={() => void handleAnswer()}
         disabled={running || !currentAccountId}
         className="btn-primary w-full rounded-[var(--radius-sm)] py-3 text-base font-bold disabled:cursor-not-allowed disabled:opacity-50"
+        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
       >
         {running ? '答题中…' : '国士无双答题'}
       </button>
-      <p className="min-h-[1.25rem] w-full truncate text-center text-xs" style={{ color: 'var(--text-secondary)' }} title={result ?? undefined}>
+      <p
+        className="min-h-[1.25rem] w-full truncate text-center text-xs"
+        style={{ color: 'var(--text-secondary)', WebkitAppRegion: 'drag' } as React.CSSProperties}
+        title={result ?? undefined}
+      >
         {result ?? (currentAccountId ? '' : '未选择账号配置')}
       </p>
       {isElectron && (
@@ -43,7 +51,7 @@ export function QuizModePage() {
           type="button"
           onClick={() => void window.electronAPI!.exitQuizMode()}
           className="w-full rounded-[var(--radius-sm)] border py-1.5 text-xs"
-          style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-secondary)' }}
+          style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-secondary)', WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         >
           退出答题模式
         </button>
