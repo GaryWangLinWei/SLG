@@ -7,13 +7,20 @@ export interface QuizTaskResult {
   summary: string;
 }
 
-/** 从后端日志提取一行摘要(优先对错判定行,兜底最后一条) */
+/** 从后端日志提取一行摘要(对错判定 + 入库状态,兜底最后一条) */
 function summarize(logs: string[], ok: boolean): string {
-  const verdict = [...logs].reverse().find((l) => /答对了|答错了|无法判定|豆包未返回|OCR 未能读出|无法定位|未配置豆包/.test(l));
-  if (verdict) return verdict.replace(/^\[[^\]]*\]\s*/, '');
-  if (!ok) return '任务执行失败';
-  const last = logs[logs.length - 1];
-  return last ? last.replace(/^\[[^\]]*\]\s*/, '') : '答题完成';
+  const strip = (l: string) => l.replace(/^\[[^\]]*\]\s*/, '').replace(/\[PluginContext\]\s*/g, '');
+  const rev = [...logs].reverse();
+  const verdict = rev.find((l) => /答对了|答错了|无法判定|豆包未返回|OCR 未能读出|无法定位|未配置豆包/.test(l));
+  if (!verdict) {
+    if (!ok) return '任务执行失败';
+    const last = logs[logs.length - 1];
+    return last ? strip(last) : '答题完成';
+  }
+  const lib = rev.find((l) => /已入库|不入库/.test(l));
+  const parts = [strip(verdict)];
+  if (lib && lib !== verdict) parts.push(strip(lib));
+  return parts.join('；');
 }
 
 /**

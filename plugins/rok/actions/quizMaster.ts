@@ -213,22 +213,36 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
   }
   if (fb === 'correct') {
     ctx.log('答对了 ✓');
+    if (!license) {
+      ctx.log('未连接许可,不入库');
+      return 'answered_correct';
+    }
     // 入库答案文本优先级:题库标准文本 > 豆包读图原文 > 被点选项 OCR 文本
     const reportText = bankAnswer ?? aiOptionTexts[option.key] ?? option.text;
-    if (license) await deps.bank.reportCorrect(license.token, normalized, reportText, 'ai');
+    await deps.bank.reportCorrect(license.token, normalized, reportText, 'ai');
+    ctx.log('已入库');
     return 'answered_correct';
   }
   if (fb === 'wrong') {
     ctx.log('答错了 ✗');
     const revealed = greenKey ?? (await greenSlotFn(fbShot, scale));
-    if (license && revealed) {
-      // 入库答案文本优先级:豆包读图原文 > 绿槽 OCR 文本
-      const reportText = aiOptionTexts[revealed] ?? screen.options.find((o) => o.key === revealed)?.text;
-      if (reportText) {
-        ctx.log(`正确答案是 ${revealed}(${reportText}),已入库(revealed)`);
-        await deps.bank.reportCorrect(license.token, normalized, reportText, 'revealed');
-      }
+    if (!license) {
+      ctx.log('未连接许可,正确答案不入库');
+      return 'answered_wrong';
     }
+    if (!revealed) {
+      ctx.log('未能读取揭晓的正确答案,不入库');
+      return 'answered_wrong';
+    }
+    // 入库答案文本优先级:豆包读图原文 > 绿槽 OCR 文本
+    const reportText = aiOptionTexts[revealed] ?? screen.options.find((o) => o.key === revealed)?.text;
+    if (!reportText) {
+      ctx.log('未能读取正确答案文本,不入库');
+      return 'answered_wrong';
+    }
+    ctx.log(`正确答案是 ${revealed}(${reportText})`);
+    await deps.bank.reportCorrect(license.token, normalized, reportText, 'revealed');
+    ctx.log('已入库(revealed)');
     return 'answered_wrong';
   }
   ctx.log('无法判定对错,不上报');
