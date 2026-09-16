@@ -42,11 +42,9 @@ function classify(c: AvgColor): QuizFeedback {
 }
 
 // 判定依据:答对框底色偏绿(g 远高于 r/b),答错框底色偏红(r 远高于 g/b),未着色时三者接近。
-// 整框判不出时,再采槽位左缘竖条判定 —— 答对/答错是整框变色,答对时屏幕中央的奖励弹窗
-// 可能遮挡槽位中右部,但左缘通常露出;奖励不存在时左缘也是普通底色,不影响 unknown 判定。
+// 只采槽位左缘竖条:答对/答错是整框变色,左缘足以判定;且答对时中央奖励弹窗
+// 会遮挡槽位中右部,采整框反而被弹窗颜色干扰,左缘不受影响。
 export async function detectFeedback(screenshot: Buffer, slot: SlotRegion, scale: number): Promise<QuizFeedback> {
-  const full = classify(await averageColor(screenshot, slot, scale));
-  if (full !== 'unknown') return full;
   const leftStrip: SlotRegion = { x: slot.x, y: slot.y + slot.h * 0.25, w: slot.w * 0.18, h: slot.h * 0.5 };
   return classify(await averageColor(screenshot, leftStrip, scale));
 }
