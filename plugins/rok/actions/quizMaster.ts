@@ -196,7 +196,9 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
   let fbShot: Buffer = Buffer.alloc(0);
   let scale = 1;
   let greenKey: 'A' | 'B' | 'C' | 'D' | null = null;
-  for (const wait of [0.2, 0.15, 0.2, 0.25, 0.3, 0.3, 0.3]) { // 总窗口 ~2s:起拍后逐拍压密,对冲截图本身 ~0.5s 的耗时
+  const pollStart = Date.now();
+  for (const wait of [0.2, 0.15, 0.2, 0.25, 0.3, 0.3, 0.3]) { // 有效窗口 2s:高亮 ~0.5-1s 出现、超 ~1s 切下一题,超窗后的截图没有价值
+    if (Date.now() - pollStart > 2000) break; // 墙钟封顶:截图本身耗时 ~0.5s/张,不设上限会拍出大量无效帧
     await ctx.sleep(wait);
     fbShot = await ctx.getScreenshot();
     scale = 1;
