@@ -7,7 +7,7 @@ export interface QuizTaskResult {
   summary: string;
 }
 
-/** 从后端日志提取一行摘要(对错判定 + 入库状态,兜底最后一条) */
+/** 从后端日志提取一行摘要(对错判定 + 来源/入库状态,兜底最后一条) */
 function summarize(logs: string[], ok: boolean): string {
   const strip = (l: string) => l.replace(/^\[[^\]]*\]\s*/, '').replace(/\[PluginContext\]\s*/g, '');
   const rev = [...logs].reverse();
@@ -17,10 +17,12 @@ function summarize(logs: string[], ok: boolean): string {
     const last = logs[logs.length - 1];
     return last ? strip(last) : '答题完成';
   }
+  const text = strip(verdict);
+  // 题库命中的题不用「已入库」字眼,避免让用户误以为是新题
+  if (/题库命中/.test(logs.join('\n')) && /答对了/.test(text)) return `题库命中·${text}`;
   const lib = rev.find((l) => /已入库|不入库/.test(l));
-  const parts = [strip(verdict)];
-  if (lib && lib !== verdict) parts.push(strip(lib));
-  return parts.join('；');
+  if (lib && lib !== verdict) return `${text}；${strip(lib)}`;
+  return text;
 }
 
 /**

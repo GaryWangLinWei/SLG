@@ -212,13 +212,17 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
     }
   }
   if (fb === 'correct') {
+    if (bankAnswer) {
+      ctx.log(`答对了 ✓(答案来自题库:${bankAnswer})`);
+      return 'answered_correct';
+    }
     ctx.log('答对了 ✓');
     if (!license) {
       ctx.log('未连接许可,不入库');
       return 'answered_correct';
     }
-    // 入库答案文本优先级:题库标准文本 > 豆包读图原文 > 被点选项 OCR 文本
-    const reportText = bankAnswer ?? aiOptionTexts[option.key] ?? option.text;
+    // 入库答案文本优先级:豆包读图原文 > 被点选项 OCR 文本
+    const reportText = aiOptionTexts[option.key] ?? option.text;
     await deps.bank.reportCorrect(license.token, normalized, reportText, 'ai');
     ctx.log('已入库');
     return 'answered_correct';
