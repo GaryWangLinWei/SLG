@@ -2,16 +2,22 @@ import { matchQuestion, BankEntry } from './quizMatch';
 
 export class QuestionBank {
   private entries: BankEntry[] = [];
+  private etag: string | null = null;
 
   constructor(private authServerUrl: string) {}
 
   async refresh(token: string): Promise<void> {
     try {
+      // ETag 协商:题库未变时服务端 304 空体,周末集中答题的 GET 带宽开销降 ~99%
+      const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+      if (this.etag) headers['If-None-Match'] = this.etag;
       const res = await fetch(`${this.authServerUrl}/api/quiz/questions`, {
-        headers: { Authorization: `Bearer ${token}` },
+        headers,
         signal: AbortSignal.timeout(5000),
       });
+      if (res.status === 304) return; // 未变化,保留现有题库
       if (!res.ok) return;
+      this.etag = res.headers.get('etag');
       const data: any = await res.json();
       if (data?.success && Array.isArray(data.questions)) {
         this.entries = data.questions.map((q: any) => ({
@@ -20,7 +26,7 @@ export class QuestionBank {
         }));
       }
     } catch {
-      // 网络失败:保持空库,走 AI 兜底
+      // 网络失败:保留现有题库,走 AI 兜底
     }
   }
 

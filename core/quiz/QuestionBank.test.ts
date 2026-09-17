@@ -39,6 +39,30 @@ describe('QuestionBank', () => {
     expect(bank.query('任意题目')).toBeNull();
   });
 
+  it('304 时携带 If-None-Match 并保留现有题库', async () => {
+    fetchSpy = jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: new Headers({ ETag: '"abc123"' }),
+        json: async () => ({
+          success: true,
+          questions: [{ question: '题目甲', answer: '答案乙' }],
+        }),
+      } as any)
+      .mockResolvedValueOnce({ ok: false, status: 304 } as any);
+
+    const bank = new QuestionBank('https://auth.example');
+    await bank.refresh('tok');
+    expect(bank.query('题目甲')).toBe('答案乙');
+
+    await bank.refresh('tok');
+    const [, secondInit] = fetchSpy.mock.calls[1];
+    expect((secondInit as any).headers['If-None-Match']).toBe('"abc123"');
+    expect(bank.query('题目甲')).toBe('答案乙'); // 304 后题库不被清空
+  });
+
   it('reportCorrect POST question/answer/source,失败静默', async () => {
     fetchSpy = jest
       .spyOn(global, 'fetch')

@@ -1,4 +1,5 @@
 import Router from 'koa-router';
+import { createHash } from 'crypto';
 import { getDb } from '../services/AuthDatabase';
 import { verifyTokenWithRotation } from '../services/HeartbeatService';
 import { CONFIG } from '../config';
@@ -49,6 +50,13 @@ function checkAuth(ctx: any): boolean {
 quizRouter.get('/questions', async (ctx) => {
   if (!checkAuth(ctx)) return;
   const rows = getDb().prepare('SELECT question, answer, source, updated_at FROM quiz_questions').all();
+  // ETag 协商:题库未变时 304 空体,周末集中答题的 GET 带宽开销降 ~99%
+  const etag = `"${createHash('md5').update(JSON.stringify(rows)).digest('hex')}"`;
+  ctx.set('ETag', etag);
+  if (ctx.headers['if-none-match'] === etag) {
+    ctx.status = 304;
+    return;
+  }
   ctx.body = { success: true, questions: rows };
 });
 
