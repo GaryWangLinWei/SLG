@@ -1,4 +1,6 @@
+import * as path from 'path';
 import { PluginContext } from '../../../core/plugin';
+import { getTemplatesDir } from '../../../core/resourcePath';
 import { ensureBottomBarState } from '../utils/location';
 
 /**
@@ -119,7 +121,7 @@ const QUEST_ITEM = { x: 141, y: 392 };
 const QUEST_CLOSE = { x: 1365, y: 108 };
 
 // 事件 8 查看活动
-const EVENT_ENTRY = { x: 1547, y: 116 };
+const EVENT_TEMPLATE = path.join(getTemplatesDir(), 'btn_huodong.png'); // 活动入口模板,位置不固定
 const EVENT_SWIPE_REGION: Rect = { x1: 246, y1: 138, x2: 488, y2: 421 };
 const EVENT_TAP_REGION: Rect = { x1: 226, y1: 99, x2: 490, y2: 751 };
 const EVENT_CLOSE = { x: 1387, y: 56 };
@@ -251,7 +253,12 @@ async function viewQuests(ctx: PluginContext): Promise<void> {
 }
 
 async function viewEvents(ctx: PluginContext): Promise<void> {
-  await ctx.tap(EVENT_ENTRY.x, EVENT_ENTRY.y);  // 打开活动界面
+  // 活动入口位置不固定:模板识别,识别不到直接放弃本事件
+  const tapped = await ctx.tapImage(EVENT_TEMPLATE, 0.85);
+  if (!tapped) {
+    ctx.log('  [随机事件] 未识别到活动入口按钮,跳过本次');
+    return;
+  }
   await ctx.sleep(1);
 
   const swipeCount = 1 + Math.floor(Math.random() * 2);  // 1-2 次上滑
