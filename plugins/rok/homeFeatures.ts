@@ -58,6 +58,10 @@ export interface HomeFeatures {
   attackBarbarianFortressEnabled: boolean;
   shareGemEnabled: boolean;
   shareGemStopCondition: 'spiral' | 'count5' | 'count10' | 'count15' | 'count100';
+  /** 丝绸之路：轮询活动标记，开启跟牛车，未开启驻守出发点 */
+  silkRoadEnabled: boolean;
+  silkRoadStartX: number;
+  silkRoadStartY: number;
   gemGatherEnabled: boolean;
   gemGatherMode: 'normal' | 'focus' | 'mixed';
   gemGatherTeams: number[];
@@ -172,6 +176,9 @@ export const DEFAULT_HOME_FEATURES: HomeFeatures = {
   attackBarbarianFortressEnabled: true,
   shareGemEnabled: false,
   shareGemStopCondition: 'spiral',
+  silkRoadEnabled: false,
+  silkRoadStartX: 0,
+  silkRoadStartY: 0,
   gemGatherEnabled: false,
   gemGatherMode: 'normal',
   gemGatherTeams: [1],
