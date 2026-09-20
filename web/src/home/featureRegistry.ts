@@ -18,6 +18,7 @@ import {
   summarizeWorldChat,
   summarizeReconnect,
   summarizeAutoShield,
+  summarizeSilkRoad,
   summarizeNoConfig,
 } from './summaries';
 import { GemGatherPanel } from './panels/GemGatherPanel';
@@ -34,6 +35,7 @@ import { DonateAlliancePanel } from './panels/DonateAlliancePanel';
 import { ReconnectPanel } from './panels/ReconnectPanel';
 import { WorldChatPanel } from './panels/WorldChatPanel';
 import { StationBuyPanel } from './panels/StationBuyPanel';
+import { SilkRoadPanel } from './panels/SilkRoadPanel';
 
 /** HomeFeatures 中所有布尔字段的键名，编译期约束 enabledKey 不会写错 */
 export type BooleanFeatureKey = {
@@ -45,11 +47,12 @@ export type FeatureGroupId =
   | 'military'
   | 'city'
   | 'alliance'
+  | 'hotActivity'
   | 'auxiliary'
   | 'exclusive';
 
 /** 分组标题可用的 lucide 图标名。收成联合类型，拼错在 tsc 阶段就报错。 */
-export type GroupIconName = 'Gem' | 'Swords' | 'Hammer' | 'Users' | 'Settings2' | 'Megaphone';
+export type GroupIconName = 'Gem' | 'Swords' | 'Hammer' | 'Users' | 'Sparkles' | 'Settings2' | 'Megaphone';
 
 export interface FeatureGroup {
   id: FeatureGroupId;
@@ -69,6 +72,7 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
   { id: 'military', title: '军事行动', layout: 'grid', icon: 'Swords' },
   { id: 'city', title: '城内建设', layout: 'grid', icon: 'Hammer' },
   { id: 'alliance', title: '联盟功能', layout: 'grid', icon: 'Users' },
+  { id: 'hotActivity', title: '热门活动', layout: 'grid', icon: 'Sparkles' },
   { id: 'auxiliary', title: '辅助开关', layout: 'compact', icon: 'Settings2' },
   { id: 'exclusive', title: '独占模式', layout: 'exclusive', icon: 'Megaphone' },
 ];
@@ -317,6 +321,17 @@ export const FEATURES: FeatureDef[] = [
     summarize: summarizeReconnect,
     Panel: ReconnectPanel,
     disabledWhen: suppressedByWorldChat,
+  },
+
+  // ── 热门活动 ──
+  {
+    id: 'silkRoad',
+    group: 'hotActivity',
+    title: '丝绸之路',
+    enabledKey: 'silkRoadEnabled',
+    summarize: summarizeSilkRoad,
+    tooltip: '活动开启自动跟牛车，未开启队伍驻守出发点',
+    Panel: SilkRoadPanel,
   },
 
   // ── 独占模式 ──

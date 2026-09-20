@@ -1,4 +1,4 @@
-import { Gem, Swords, Hammer, Users, Settings2, Megaphone, type LucideIcon } from 'lucide-react';
+import { Gem, Swords, Hammer, Users, Sparkles, Settings2, Megaphone, type LucideIcon } from 'lucide-react';
 import type { PanelFeatures, PanelOptions } from '../types';
 import {
   FEATURE_GROUPS,
@@ -17,6 +17,7 @@ const GROUP_ICONS: Record<GroupIconName, LucideIcon> = {
   Swords,
   Hammer,
   Users,
+  Sparkles,
   Settings2,
   Megaphone,
 };
