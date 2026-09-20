@@ -809,6 +809,7 @@ export function useHomeLoop() {
       features.claimTavernChestEnabled ||
       features.stationBuyEnabled ||
       features.donateAllianceTechEnabled ||
+      features.silkRoadEnabled ||
       features.attackDetectEnabled;
     if (!hasAnyFeature) {
       alert('请先开启至少一个功能再运行');
@@ -1778,6 +1779,58 @@ export function useHomeLoop() {
         }
       })();
 
+      // 丝绸之路独占循环 — 开关开启即连续轮询，唯一停止条件是用户停止/切号。
+      // 8s 节奏由 action 内部等待决定，这里只留 1s 缓冲，不叠加额外 CD。
+      const silkRoadLoop = (async () => {
+        // "队伍已在前往出发点"的时间窗：出征后 90s 内视为在途，不重复出征；
+        // 时间窗自愈（切号/出征失败后不会永久卡在 wait）。
+        let goingToStartUntil = 0;
+        while (!isStopped()) {
+          const f = featuresRef.current;
+          if (!f.silkRoadEnabled || f.autoWorldChat) { await sleep(5); continue; }
+          if (offlineActive) { await sleep(30); continue; }
+
+          if (!await acquireLock()) continue;
+          if (offlineActive) { releaseLock(); await sleep(30); continue; }
+          try {
+            const going = Date.now() < goingToStartUntil;
+            const createResult = await createTask(currentAccountId, 'com.rok.automation', 'silk-road-check', {
+              startX: f.silkRoadStartX ?? 0,
+              startY: f.silkRoadStartY ?? 0,
+              goingToStart: going,
+            });
+            if (createResult.success) {
+              runningTaskIdsRef.current = [...runningTaskIdsRef.current, createResult.task.id];
+              setRunningTaskIds([...runningTaskIdsRef.current]);
+              const runResult = await api.tasks.run(createResult.task.id);
+              runningTaskIdsRef.current = runningTaskIdsRef.current.filter(id => id !== createResult.task.id);
+              setRunningTaskIds([...runningTaskIdsRef.current]);
+              const logs = runResult.task?.logs ?? [];
+              const hasExpiredLog = logs.some((l: string) => l.includes('许可证已过期'));
+              if (hasExpiredLog) {
+                pushLog(`⛔ 许可证已到期，停止运行`);
+                loopStopped = true;
+                setExpiredMessage('激活码已到期，请重新激活');
+                refreshStatus();
+              } else {
+                const line = logs.find((l: string) => l.includes('[SILK-ROAD]'));
+                const m = line?.match(/activity=(open|closed) marched=(true|false)/);
+                if (m) {
+                  if (m[1] === 'open') goingToStartUntil = 0;            // 跟车成功，在途状态作废
+                  else if (m[2] === 'true') goingToStartUntil = Date.now() + 90_000;
+                }
+              }
+            }
+          } catch {} finally { releaseLock(); }
+
+          const startWait = monotonicNow();
+          const waitSeq = cooldownResetSeq;
+          while (!isStopped() && cooldownResetSeq === waitSeq && (monotonicNow() - startWait) < 1000) {
+            await sleep(1);
+          }
+        }
+      })();
+
       // 攻击检测独立循环 — 5s 一次，不抢锁；命中后抬旗抢占其它循环，再执行开盾
       const attackLoop = (async () => {
         let first = true;
@@ -2735,7 +2788,7 @@ export function useHomeLoop() {
           await sleep(1);
         }
       }
-      await Promise.all([helpLoop, collectLoop, gatherLoop, rallyLoop, attackBarbarianLoop, exploreLoop, caveLoop, produceMaterialLoop, allianceTerritoryLoop, tavernChestLoop, stationBuyLoop, allianceTechLoop, offlineLoop, attackLoop, accountSwitchLoop, shareGemLoop, stallDiagLoop]);
+      await Promise.all([helpLoop, collectLoop, gatherLoop, rallyLoop, attackBarbarianLoop, exploreLoop, caveLoop, produceMaterialLoop, allianceTerritoryLoop, tavernChestLoop, stationBuyLoop, allianceTechLoop, offlineLoop, attackLoop, accountSwitchLoop, shareGemLoop, silkRoadLoop, stallDiagLoop]);
       if (isCurrentLoopGeneration(myGen, loopGen)) {
         loopRunning = false;
         setLoopRunningState(false);
