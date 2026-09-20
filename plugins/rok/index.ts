@@ -18,6 +18,7 @@ import { attackBarbarian, isAttackLevelMode, AttackLevelMode } from './actions/a
 import { gatherGem } from './actions/gatherGem';
 import { gatherGemFocus } from './actions/gatherGemFocus';
 import { shareGem } from './actions/shareGem';
+import { runSilkRoadCheck } from './actions/silkRoad';
 import { collectSharedGemCoords } from './actions/collectSharedGemCoords';
 import { gatherSharedGem } from './actions/gatherSharedGem';
 import { runQuizMaster } from './actions/quizMaster';
@@ -925,6 +926,21 @@ export const RiseOfKingdomsPlugin: Plugin = {
           poolAccountId: params.poolAccountId,
         });
         ctx.log(`分享宝石矿: → ${outcome.result}，记录 ${outcome.shared} 个`);
+      }
+    },
+    {
+      id: 'silk-road-check',
+      name: '丝绸之路检测',
+      description: '检测丝绸之路活动标记：开启则跟牛车，未开启则保证队伍在出发点附近',
+      run: async (ctx, params: { startX?: number; startY?: number; goingToStart?: boolean } = {}) => {
+        const config = ctx.getConfig('rokConfig', DEFAULT_ROK_CONFIG);
+        const outcome = await runSilkRoadCheck(ctx, config, {
+          startX: params.startX ?? 0,
+          startY: params.startY ?? 0,
+          goingToStart: params.goingToStart ?? false,
+        });
+        // 前端子循环按此行解析活动状态/出征结果，格式勿改
+        ctx.log(`[SILK-ROAD] activity=${outcome.activityOpen ? 'open' : 'closed'} marched=${outcome.marched}`);
       }
     },
     {
