@@ -1,9 +1,4 @@
 ﻿import { PluginContext } from '../../../core/plugin';
-import { ocrService } from '../../../core/ocr/OcrService';
-import { isDebugCaptureEnabled } from '../../../core/debugCapture';
-import * as fs from 'fs/promises';
-import * as path from 'path';
-import sharp from 'sharp';
 import { RokConfig } from '../index';
 import { sharedGemPool } from '../state/sharedGemPool';
 import { GemSearchWeights } from '../utils/gemSearchStrategies';
@@ -11,17 +6,15 @@ import {
   zoomOutToWorld,
   createSpiralState,
   searchAndClickGem,
-  parseCoord,
   splitDigitsToXYCandidates,
   pickNearestToHome,
 } from './gatherGem';
 import { ensureInWorld } from '../utils/location';
 import { locateByCoord } from '../utils/locateCoord';
+import { readCurrentCoord } from '../utils/readCurrentCoord';
 import { maybePlayRandomEvent, RANDOM_EVENT_CHANCE } from './randomEvents';
 
 const WORLD_SWITCH_BUTTON_RECT = { x1: 39, y1: 776, x2: 115, y2: 858 };
-// 记录坐标时的调试截图保存目录（仅 dev / SLG_DEBUG_CAPTURE=1 时写入）
-const COORD_DEBUG_DIR = path.join(process.cwd(), 'temp', 'debug', 'zuobiao');
 
 export interface ShareGemParams {
   poolAccountId?: string;
@@ -78,69 +71,18 @@ async function recordCurrentCoord(
   poolAccountId?: string,
   homeCoord?: { x: number; y: number }
 ): Promise<void> {
-  // 完整坐标区 "1361服 X:421 Y:750"：(330,9)-(538,45)，服务器编号完整纳入。
-  // 开头的"杂音数字"其实就是 1361服 被截断的尾巴——完整纳入后 X:/Y: 锚定提取
-  // 会天然跳过 X: 之前的一切。
-  const coordRegionPath = await ctx.captureRegion(330, 9, 208, 36);
-  // dev 环境把记录坐标时的截图以识别结果命名留档，便于排查 OCR 误读/区域边界
-  const saveDebugShot = async (name: string): Promise<void> => {
-    if (!isDebugCaptureEnabled()) return;
-    try {
-      await fs.mkdir(COORD_DEBUG_DIR, { recursive: true });
-      const dumpPath = path.join(COORD_DEBUG_DIR, `coord_${name}.png`);
-      await fs.copyFile(coordRegionPath, dumpPath);
-      ctx.log(`  [debug] 坐标截图已保存: ${dumpPath}`);
-    } catch { /* 调试留档失败不影响主流程 */ }
-  };
-  // 区域只有 32px 高，白字小字 tesseract 易把 7→T、4→A 还丢数字；放大 3 倍再 OCR
-  const ocrPath = coordRegionPath + '.ocr.png';
-  await sharp(coordRegionPath).resize({ width: 600, kernel: 'lanczos3' }).toFile(ocrPath);
-  try {
-    try {
-      // 完整文本（含 1361服 前缀）。优先 X/Y 锚定提取（\D* 兼容无空格紧凑格式）；
-      // OCR 常把 X/Y 字母本身读错（服→AR、X→%），此时锚定失效，改用"冒号+数字"
-      // 组提取（服务器编号 1361 无冒号、不会被误收），取最后两组为 X、Y。
-      const coordText = await ocrService.readText(ocrPath);
-      const labelMatch = coordText.match(/x\s*[:：]?\s*(\d+)\D*y\s*[:：]?\s*(\d+)/i);
-      let cleanText: string | null = null;
-      if (labelMatch) {
-        cleanText = `X:${labelMatch[1]} Y:${labelMatch[2]}`;
-      } else {
-        const groups = [...coordText.matchAll(/[:：]\s*(\d+)/g)].map(m => m[1]);
-        if (groups.length >= 2) {
-          cleanText = `X:${groups[groups.length - 2]} Y:${groups[groups.length - 1]}`;
-          ctx.log(`  [坐标] 标签字母读错，改用冒号数字组提取: ${cleanText}（readText="${coordText}"）`);
-        }
-      }
-      if (!cleanText) {
-        // 两种提取都失败（如 X/Y 全被读成字母）——readCoordinates 兜底会把 1361
-        // 也读进去，宁可漏一条（下一轮补）也不记录被服务器编号污染的垃圾坐标。
-        ctx.log(`  ⚠️ [坐标] 无法提取坐标（readText="${coordText}"），跳过记录`);
-        await saveDebugShot(`nolabel_${Date.now()}`);
-        return;
-      }
-      const curCoord = parseCoord(cleanText);
-      if (curCoord) {
-        await saveDebugShot(curCoord);
-        sharedCoords.push(curCoord);
-        if (accountId) {
-          const addedCoords = addSharedGemCoordToPool(accountId, cleanText, poolAccountId, homeCoord);
-          if (addedCoords.length > 0) {
-            const label = addedCoords.length === 1
-              ? `x: ${addedCoords[0].x} y: ${addedCoords[0].y}`
-              : addedCoords.map(c => `(${c.x},${c.y})`).join(' / ');
-            ctx.log(`  [坐标] 记录已分享: ${label}`);
-            ctx.log(`  [pool] 新增坐标 ${addedCoords.length} 个，当前 ${sharedGemPool.size(poolAccountId ?? accountId)}`);
-          }
-        }
-      }
-    } catch (e) {
-      ctx.log(`  ⚠️ 坐标 OCR 失败，跳过记录: ${(e as Error).message}`);
-      await saveDebugShot(`ocr_fail_${Date.now()}`);
-    }
-  } finally {
-    await fs.unlink(coordRegionPath).catch(() => {});
-    await fs.unlink(ocrPath).catch(() => {});
+  const curCoord = await readCurrentCoord(ctx);
+  if (!curCoord) return;
+  sharedCoords.push(`${curCoord.x}${curCoord.y}`);
+  if (!accountId) return;
+  const cleanText = `X:${curCoord.x} Y:${curCoord.y}`;
+  const addedCoords = addSharedGemCoordToPool(accountId, cleanText, poolAccountId, homeCoord);
+  if (addedCoords.length > 0) {
+    const label = addedCoords.length === 1
+      ? `x: ${addedCoords[0].x} y: ${addedCoords[0].y}`
+      : addedCoords.map(c => `(${c.x},${c.y})`).join(' / ');
+    ctx.log(`  [坐标] 记录已分享: ${label}`);
+    ctx.log(`  [pool] 新增坐标 ${addedCoords.length} 个，当前 ${sharedGemPool.size(poolAccountId ?? accountId)}`);
   }
 }
 
