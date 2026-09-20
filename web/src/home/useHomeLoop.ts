@@ -1792,8 +1792,9 @@ export function useHomeLoop() {
 
           if (!await acquireLock()) continue;
           if (offlineActive) { releaseLock(); await sleep(30); continue; }
+          await ensureGameRunning();
           try {
-            const going = Date.now() < goingToStartUntil;
+            const going = monotonicNow() < goingToStartUntil;
             const createResult = await createTask(currentAccountId, 'com.rok.automation', 'silk-road-check', {
               startX: f.silkRoadStartX ?? 0,
               startY: f.silkRoadStartY ?? 0,
@@ -1817,7 +1818,7 @@ export function useHomeLoop() {
                 const m = line?.match(/activity=(open|closed) marched=(true|false)/);
                 if (m) {
                   if (m[1] === 'open') goingToStartUntil = 0;            // 跟车成功，在途状态作废
-                  else if (m[2] === 'true') goingToStartUntil = Date.now() + 90_000;
+                  else if (m[2] === 'true') goingToStartUntil = monotonicNow() + 90_000;
                 }
               }
             }
