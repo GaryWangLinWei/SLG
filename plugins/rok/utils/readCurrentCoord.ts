@@ -4,7 +4,6 @@ import { isDebugCaptureEnabled } from '../../../core/debugCapture';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import sharp from 'sharp';
-import { parseCoord } from '../actions/gatherGem';
 
 // 记录坐标时的调试截图保存目录（仅 dev / SLG_DEBUG_CAPTURE=1 时写入）
 const COORD_DEBUG_DIR = path.join(process.cwd(), 'temp', 'debug', 'zuobiao');
@@ -38,30 +37,23 @@ export async function readCurrentCoord(ctx: PluginContext): Promise<{ x: number;
       // 组提取（服务器编号 1361 无冒号、不会被误收），取最后两组为 X、Y。
       const coordText = await ocrService.readText(ocrPath);
       const labelMatch = coordText.match(/x\s*[:：]?\s*(\d+)\D*y\s*[:：]?\s*(\d+)/i);
-      let cleanText: string | null = null;
       if (labelMatch) {
-        cleanText = `X:${labelMatch[1]} Y:${labelMatch[2]}`;
-      } else {
-        const groups = [...coordText.matchAll(/[:：]\s*(\d+)/g)].map(m => m[1]);
-        if (groups.length >= 2) {
-          cleanText = `X:${groups[groups.length - 2]} Y:${groups[groups.length - 1]}`;
-          ctx.log(`  [坐标] 标签字母读错，改用冒号数字组提取: ${cleanText}（readText="${coordText}"）`);
-        }
+        await saveDebugShot(`${labelMatch[1]}_${labelMatch[2]}`);
+        return { x: parseInt(labelMatch[1], 10), y: parseInt(labelMatch[2], 10) };
       }
-      if (!cleanText) {
-        // 两种提取都失败——宁可返回 null 由调用方兜底，也不返回被服务器编号污染的垃圾坐标。
-        ctx.log(`  ⚠️ [坐标] 无法提取坐标（readText="${coordText}"）`);
-        await saveDebugShot(`nolabel_${Date.now()}`);
-        return null;
+      // 标签字母读错时兜底：改用"冒号+数字"组提取，取最后两组为 X、Y
+      const groups = [...coordText.matchAll(/[:：]\s*(\d+)/g)].map(m => m[1]);
+      if (groups.length >= 2) {
+        const x = groups[groups.length - 2];
+        const y = groups[groups.length - 1];
+        ctx.log(`  [坐标] 标签字母读错，改用冒号数字组提取: X:${x} Y:${y}（readText="${coordText}"）`);
+        await saveDebugShot(`${x}_${y}`);
+        return { x: parseInt(x, 10), y: parseInt(y, 10) };
       }
-      const coordDigits = parseCoord(cleanText);
-      if (!coordDigits) return null;
-      // cleanText 已规范为 "X:数字 Y:数字"，直接切分为坐标对象
-      const m = cleanText.match(/X:(\d+) Y:(\d+)/);
-      if (!m) return null;
-      const curCoord = { x: parseInt(m[1], 10), y: parseInt(m[2], 10) };
-      await saveDebugShot(cleanText);
-      return curCoord;
+      // 两种提取都失败——宁可返回 null 由调用方兜底，也不返回被服务器编号污染的垃圾坐标。
+      ctx.log(`  ⚠️ [坐标] 无法提取坐标（readText="${coordText}"）`);
+      await saveDebugShot(`nolabel_${Date.now()}`);
+      return null;
     } catch (e) {
       ctx.log(`  ⚠️ 坐标 OCR 失败: ${(e as Error).message}`);
       await saveDebugShot(`ocr_fail_${Date.now()}`);
