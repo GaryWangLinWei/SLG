@@ -62,6 +62,8 @@ export interface HomeFeatures {
   silkRoadEnabled: boolean;
   silkRoadStartX: number;
   silkRoadStartY: number;
+  /** 收取真香瓜：城内 4 视角扫描点击收取（限时活动） */
+  collectMelonEnabled: boolean;
   gemGatherEnabled: boolean;
   gemGatherMode: 'normal' | 'focus' | 'mixed';
   gemGatherTeams: number[];
@@ -179,6 +181,7 @@ export const DEFAULT_HOME_FEATURES: HomeFeatures = {
   silkRoadEnabled: false,
   silkRoadStartX: 0,
   silkRoadStartY: 0,
+  collectMelonEnabled: false,
   gemGatherEnabled: false,
   gemGatherMode: 'normal',
   gemGatherTeams: [1],
