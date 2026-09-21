@@ -324,7 +324,7 @@ export const FEATURES: FeatureDef[] = [
     disabledWhen: suppressedByWorldChat,
   },
 
-  // ── 热门活动 ──
+  // ── 限时活动 ──
   {
     id: 'silkRoad',
     group: 'hotActivity',
