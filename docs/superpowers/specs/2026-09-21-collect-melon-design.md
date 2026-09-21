@@ -18,8 +18,8 @@
 `plugins/rok/actions/collectMelon.ts` 的 `collectMelon(ctx, config): Promise<{ found: boolean }>`：
 
 1. `resetCityView(ctx, config)`（`plugins/rok/utils/location.ts`）重置城内视角
-2. 用 `ctx.findAllImages([nangua1, nangua2 模板路径], 0.7, undefined, [0.7, 0.8, 0.9, 1])` 多尺度匹配两张模板；模板位于 `plugins/rok/templates/event/zhengxianggua/`（nangua1.png、nangua2.png），经 `getTemplatesDir()` 拼接。先核对 `findAllImages` 实际签名（templatePaths、threshold、searchRegion、scales 顺序）后按实使用
-3. 命中任意一个（任一模板任一尺度）→ 点击该结果中心 → 等 2s → 返回 `{ found: true }`
+2. 用 `ctx.findAllImages([nangua1, nangua2 模板路径], 0.7, undefined, [0.7, 0.8, 0.9, 1, 1.1])` 多尺度匹配两张模板；模板位于 `plugins/rok/templates/event/zhengxianggua/`（nangua1.png、nangua2.png），经 `getTemplatesDir()` 拼接。先核对 `findAllImages` 实际签名（templatePaths、threshold、searchRegion、scales 顺序）后按实使用
+3. 命中任意一个（任一模板任一尺度，尺度范围 [0.7, 0.8, 0.9, 1, 1.1]）→ 点击该结果中心 → 等 2s → 返回 `{ found: true }`
 4. 未命中 → 依次滑动切换视角，每次滑动后等 2s 再执行步骤 2 的匹配：
    - 视角 2：(1237, 423) → (909, 429)
    - 视角 3：(711, 216) → (1190, 694)
