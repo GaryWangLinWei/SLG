@@ -19,6 +19,7 @@ import { gatherGem } from './actions/gatherGem';
 import { gatherGemFocus } from './actions/gatherGemFocus';
 import { shareGem } from './actions/shareGem';
 import { runSilkRoadCheck } from './actions/silkRoad';
+import { collectMelon } from './actions/collectMelon';
 import { collectSharedGemCoords } from './actions/collectSharedGemCoords';
 import { gatherSharedGem } from './actions/gatherSharedGem';
 import { runQuizMaster } from './actions/quizMaster';
@@ -941,6 +942,17 @@ export const RiseOfKingdomsPlugin: Plugin = {
         });
         // 前端子循环按此行解析活动状态/出征结果，格式勿改
         ctx.log(`[SILK-ROAD] activity=${outcome.activityOpen ? 'open' : 'closed'} marched=${outcome.marched}`);
+      }
+    },
+    {
+      id: 'collect-melon',
+      name: '收取真香瓜',
+      description: '城内 4 视角扫描真香瓜并点击收取（限时活动）',
+      run: async (ctx) => {
+        const config = ctx.getConfig('rokConfig', DEFAULT_ROK_CONFIG);
+        const outcome = await collectMelon(ctx, config);
+        // 前端子循环/日志按此行解析结果，格式勿改
+        ctx.log(`[MELON] found=${outcome.found}`);
       }
     },
     {
