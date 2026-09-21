@@ -19,6 +19,7 @@ import {
   summarizeReconnect,
   summarizeAutoShield,
   summarizeSilkRoad,
+  summarizeMelon,
   summarizeNoConfig,
 } from './summaries';
 import { GemGatherPanel } from './panels/GemGatherPanel';
@@ -72,7 +73,7 @@ export const FEATURE_GROUPS: FeatureGroup[] = [
   { id: 'military', title: '军事行动', layout: 'grid', icon: 'Swords' },
   { id: 'city', title: '城内建设', layout: 'grid', icon: 'Hammer' },
   { id: 'alliance', title: '联盟功能', layout: 'grid', icon: 'Users' },
-  { id: 'hotActivity', title: '热门活动', layout: 'grid', icon: 'Sparkles' },
+  { id: 'hotActivity', title: '限时活动', layout: 'grid', icon: 'Sparkles' },
   { id: 'auxiliary', title: '辅助开关', layout: 'compact', icon: 'Settings2' },
   { id: 'exclusive', title: '独占模式', layout: 'exclusive', icon: 'Megaphone' },
 ];
@@ -332,6 +333,14 @@ export const FEATURES: FeatureDef[] = [
     summarize: summarizeSilkRoad,
     tooltip: '活动开启自动跟牛车，未开启队伍驻守出发点',
     Panel: SilkRoadPanel,
+  },
+  {
+    id: 'collectMelon',
+    group: 'hotActivity',
+    title: '收取真香瓜',
+    enabledKey: 'collectMelonEnabled',
+    summarize: summarizeMelon,
+    tooltip: '城内 4 视角扫描真香瓜，每 30 分钟执行一次',
   },
 
   // ── 独占模式 ──
