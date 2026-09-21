@@ -810,6 +810,7 @@ export function useHomeLoop() {
       features.stationBuyEnabled ||
       features.donateAllianceTechEnabled ||
       features.silkRoadEnabled ||
+      features.collectMelonEnabled ||
       features.attackDetectEnabled;
     if (!hasAnyFeature) {
       alert('请先开启至少一个功能再运行');
@@ -1832,6 +1833,47 @@ export function useHomeLoop() {
         }
       })();
 
+      // 收取真香瓜循环 — 限时活动，开关开启时每 30 分钟扫描收取一次。
+      const melonLoop = (async () => {
+        while (!isStopped()) {
+          const f = featuresRef.current;
+          if (!f.collectMelonEnabled || f.autoWorldChat) { await sleep(5); continue; }
+          if (offlineActive) { await sleep(30); continue; }
+
+          if (!await acquireLock()) continue;
+          if (offlineActive) { releaseLock(); await sleep(30); continue; }
+          try {
+            await ensureGameRunning();
+            const createResult = await createTask(currentAccountId, 'com.rok.automation', 'collect-melon');
+            if (createResult.success) {
+              runningTaskIdsRef.current = [...runningTaskIdsRef.current, createResult.task.id];
+              setRunningTaskIds([...runningTaskIdsRef.current]);
+              const runResult = await api.tasks.run(createResult.task.id);
+              runningTaskIdsRef.current = runningTaskIdsRef.current.filter(id => id !== createResult.task.id);
+              setRunningTaskIds([...runningTaskIdsRef.current]);
+              const logs = runResult.task?.logs ?? [];
+              const hasExpiredLog = logs.some((l: string) => l.includes('许可证已过期'));
+              if (hasExpiredLog) {
+                pushLog(`⛔ 许可证已到期，停止运行`);
+                loopStopped = true;
+                setExpiredMessage('激活码已到期，请重新激活');
+                refreshStatus();
+              } else if (logs.some((l: string) => l.includes('[MELON] found=true'))) {
+                pushLog(`🍈 真香瓜收取成功`);
+              }
+            }
+          } catch {} finally { releaseLock(); }
+
+          // 30 分钟 ± 15% 抖动
+          const startWait = monotonicNow();
+          const waitSeq = cooldownResetSeq;
+          const melonCd = 30 * 60_000 * (0.85 + Math.random() * 0.3);
+          while (!isStopped() && cooldownResetSeq === waitSeq && (monotonicNow() - startWait) < melonCd) {
+            await sleep(1);
+          }
+        }
+      })();
+
       // 攻击检测独立循环 — 5s 一次，不抢锁；命中后抬旗抢占其它循环，再执行开盾
       const attackLoop = (async () => {
         let first = true;
@@ -2789,7 +2831,7 @@ export function useHomeLoop() {
           await sleep(1);
         }
       }
-      await Promise.all([helpLoop, collectLoop, gatherLoop, rallyLoop, attackBarbarianLoop, exploreLoop, caveLoop, produceMaterialLoop, allianceTerritoryLoop, tavernChestLoop, stationBuyLoop, allianceTechLoop, offlineLoop, attackLoop, accountSwitchLoop, shareGemLoop, silkRoadLoop, stallDiagLoop]);
+      await Promise.all([helpLoop, collectLoop, gatherLoop, rallyLoop, attackBarbarianLoop, exploreLoop, caveLoop, produceMaterialLoop, allianceTerritoryLoop, tavernChestLoop, stationBuyLoop, allianceTechLoop, offlineLoop, attackLoop, accountSwitchLoop, shareGemLoop, silkRoadLoop, melonLoop, stallDiagLoop]);
       if (isCurrentLoopGeneration(myGen, loopGen)) {
         loopRunning = false;
         setLoopRunningState(false);
