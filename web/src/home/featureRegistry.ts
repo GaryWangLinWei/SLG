@@ -19,7 +19,6 @@ import {
   summarizeReconnect,
   summarizeAutoShield,
   summarizeSilkRoad,
-  summarizeMelon,
   summarizeNoConfig,
 } from './summaries';
 import { GemGatherPanel } from './panels/GemGatherPanel';
@@ -333,14 +332,6 @@ export const FEATURES: FeatureDef[] = [
     summarize: summarizeSilkRoad,
     tooltip: '活动开启自动跟牛车，未开启队伍驻守出发点',
     Panel: SilkRoadPanel,
-  },
-  {
-    id: 'collectMelon',
-    group: 'hotActivity',
-    title: '收取真香瓜',
-    enabledKey: 'collectMelonEnabled',
-    summarize: summarizeMelon,
-    tooltip: '城内 4 视角扫描真香瓜，每 30 分钟执行一次',
   },
 
   // ── 独占模式 ──

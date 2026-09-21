@@ -136,10 +136,6 @@ export function summarizeSilkRoad(f: HomeFeatures): string {
   return `出发点 (${f.silkRoadStartX ?? 0},${f.silkRoadStartY ?? 0})`;
 }
 
-export function summarizeMelon(_f: HomeFeatures): string {
-  return '每 30 分钟';
-}
-
 /** 帮助盟友、领取领土收益、领取酒馆宝箱、迷雾探索、山洞探索：确实没有任何参数 */
 export function summarizeNoConfig(_f: HomeFeatures): string {
   return '无需配置';
