@@ -44,7 +44,7 @@ export function BarbarianPanel({ features, setFeatures, disabled }: PanelProps) 
           </>
         )}
 
-        {/* 野蛮人等级范围 + 次数 */}
+        {/* 野蛮人等级范围 */}
         <div className="flex items-center gap-2">
           <span className="text-xs whitespace-nowrap w-16" style={{ color: 'var(--text-secondary)' }}>等级范围</span>
           <input type="number" min={1} max={55}
@@ -58,33 +58,16 @@ export function BarbarianPanel({ features, setFeatures, disabled }: PanelProps) 
             disabled={disabled}
             onChange={(e) => setFeatures({ ...features, attackBarbarianLevelMax: Math.min(55, Math.max(1, Number(e.target.value) || 1)) })}
             className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs w-16" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
-          <span className="text-xs whitespace-nowrap ml-3" style={{ color: 'var(--text-secondary)' }}>次数</span>
+        </div>
+
+        {/* 每轮打野次数 */}
+        <div className="flex items-center gap-2">
+          <span className="text-xs whitespace-nowrap w-16" style={{ color: 'var(--text-secondary)' }}>每轮打野次数</span>
           <input type="number" min={1}
             value={features.attackBarbarianCount}
             disabled={disabled}
             onChange={(e) => setFeatures({ ...features, attackBarbarianCount: Math.max(1, Number(e.target.value) || 1) })}
-            className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs w-20" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
-        </div>
-
-        {/* 派遣队伍 + 队伍页 */}
-        <div className="flex items-center gap-2">
-          <span className="text-xs whitespace-nowrap w-16" style={{ color: 'var(--text-secondary)' }}>派遣第</span>
-          <select value={features.attackBarbarianTeam}
-            disabled={disabled}
-            onChange={(e) => setFeatures({ ...features, attackBarbarianTeam: Number(e.target.value) })}
-            className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs w-14" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}>
-            {TEAM_NUMBERS.map(t => (<option key={t} value={t}>{t}</option>))}
-          </select>
-          <span className="text-xs whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>队伍</span>
-          <span className="text-xs whitespace-nowrap ml-3" style={{ color: 'var(--text-secondary)' }}>队伍页</span>
-          <select
-            value={features.attackBarbarianTeamPage}
-            disabled={disabled}
-            onChange={(e) => setFeatures({ ...features, attackBarbarianTeamPage: e.target.value as TeamPageChoice })}
-            className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs w-16" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}
-          >
-            {TEAM_PAGE_OPTIONS.map(opt => (<option key={opt.value} value={opt.value}>{opt.label}</option>))}
-          </select>
+            className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs w-16" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
         </div>
 
         {/* 循环间隔 */}
@@ -106,6 +89,27 @@ export function BarbarianPanel({ features, setFeatures, disabled }: PanelProps) 
             onChange={(e) => setFeatures({ ...features, attackBarbarianLoopCount: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
             className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs w-16" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
           <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>最多打多少批，0 表示无限循环</span>
+        </div>
+
+        {/* 派遣队伍 + 队伍页 */}
+        <div className="flex items-center gap-2">
+          <span className="text-xs whitespace-nowrap w-16" style={{ color: 'var(--text-secondary)' }}>派遣第</span>
+          <select value={features.attackBarbarianTeam}
+            disabled={disabled}
+            onChange={(e) => setFeatures({ ...features, attackBarbarianTeam: Number(e.target.value) })}
+            className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs w-14" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}>
+            {TEAM_NUMBERS.map(t => (<option key={t} value={t}>{t}</option>))}
+          </select>
+          <span className="text-xs whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>队伍</span>
+          <span className="text-xs whitespace-nowrap ml-3" style={{ color: 'var(--text-secondary)' }}>队伍页</span>
+          <select
+            value={features.attackBarbarianTeamPage}
+            disabled={disabled}
+            onChange={(e) => setFeatures({ ...features, attackBarbarianTeamPage: e.target.value as TeamPageChoice })}
+            className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs w-16" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}
+          >
+            {TEAM_PAGE_OPTIONS.map(opt => (<option key={opt.value} value={opt.value}>{opt.label}</option>))}
+          </select>
         </div>
 
         {/* 使用体力药水 */}
