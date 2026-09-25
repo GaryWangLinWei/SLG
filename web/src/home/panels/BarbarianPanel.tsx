@@ -58,16 +58,18 @@ export function BarbarianPanel({ features, setFeatures, disabled }: PanelProps) 
             disabled={disabled}
             onChange={(e) => setFeatures({ ...features, attackBarbarianLevelMax: Math.min(55, Math.max(1, Number(e.target.value) || 1)) })}
             className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs w-16" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
+          <span className="text-xs" style={{ color: 'var(--text-primary)' }}>级</span>
         </div>
 
         {/* 每轮打野次数 */}
         <div className="flex items-center gap-2">
-          <span className="text-xs whitespace-nowrap w-16" style={{ color: 'var(--text-secondary)' }}>每轮打野次数</span>
+          <span className="text-xs whitespace-nowrap w-16" style={{ color: 'var(--text-secondary)' }}>每轮打野</span>
           <input type="number" min={1}
             value={features.attackBarbarianCount}
             disabled={disabled}
             onChange={(e) => setFeatures({ ...features, attackBarbarianCount: Math.max(1, Number(e.target.value) || 1) })}
             className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs w-16" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
+          <span className="text-xs" style={{ color: 'var(--text-primary)' }}>次数</span>
         </div>
 
         {/* 循环间隔 */}
