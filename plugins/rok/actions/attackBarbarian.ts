@@ -675,6 +675,8 @@ async function runVisionAttack(
 
         let mr: 'marched' | 'team_unavailable' | 'stamina_insufficient' | 'no_march_button';
         if (first) {
+          // 编队按钮没点到时只跳过当前候选继续尝试（屏内可能还有其他目标），
+          // 不像回退段那样直接收尾 return——回退段失败说明面板里已无候选。
           if (!await tapBiandui(ctx)) { await closeAndCity(ctx); continue; }
           mr = await selectTeamAndMarch(ctx, team, teamPage, usePotion, '[vision首次]');
           if (mr === 'team_unavailable') { await closeAndCity(ctx); return { result: 'team_unavailable' }; }
@@ -709,15 +711,18 @@ async function runVisionAttack(
       const lv = fallbackOrderWithinRange(startLevel, allowedLevels)[0];
       // 每次都重开面板：上一轮 searchWithinRange 结束时面板已被关闭（点攻击按钮离开）
       const r = await searchWithinRange(ctx, lv, allowedLevels, true, params.fortressEnabled === true);
-      if (!r) { await backFromSearchPanel(ctx); break; }
+      // 面板内无候选 → 关面板+回城后直接收尾（backFromSearchPanel 已点两次切换，
+      // 不能再落到段尾的 backToCity 多敲第三次把画面切回世界视图），对齐 search 模式语义
+      if (!r) { await backFromSearchPanel(ctx); return { result: attacked >= 1 ? 'success' : 'not_found' }; }
       const gr = first
         ? await (async () => {
+            // 回退段首次编队失败 = 面板无候选且无队伍可派，直接收尾 return（与 vision 主循环的 continue 不同）
             if (!await tapBiandui(ctx)) { await closeAndCity(ctx); return 'no_march_button' as const; }
             return await selectTeamAndMarch(ctx, team, teamPage, usePotion, '[回退首次]');
           })()
         : await marchFromGarrison(ctx, usePotion);
       first = false;
-      if (gr === 'no_march_button') { await closeAndCity(ctx); break; }
+      if (gr === 'no_march_button') { await closeAndCity(ctx); return { result: attacked >= 1 ? 'success' : 'not_found' }; }
       if (gr === 'team_unavailable') { await closeAndCity(ctx); return { result: 'team_unavailable' }; }
       if (gr === 'stamina_insufficient') {
         await finishAfterStaminaInsufficient(ctx);
