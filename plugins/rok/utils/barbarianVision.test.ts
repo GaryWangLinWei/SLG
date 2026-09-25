@@ -2,9 +2,56 @@
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
-import { BadgeLevelReader, extractBadgeWindowPng, segmentDigitGlyphs } from './barbarianVision';
+import { BadgeLevelReader, collectVisionTargets, extractBadgeWindowPng, segmentDigitGlyphs } from './barbarianVision';
 
 const FIXTURES = path.join(__dirname, '__fixtures__', 'barbarian');
+
+function makeCtx(dets: Array<{ x: number; y: number; width: number; height: number; confidence: number }>) {
+  return {
+    getScreenshot: jest.fn().mockResolvedValue(Buffer.from('shot')),
+    detectImage: jest.fn().mockResolvedValue(dets),
+  };
+}
+
+describe('collectVisionTargets', () => {
+  const reader = { readLevel: jest.fn() } as any;
+
+  it('范围命中 + uncertain(attack) 进入候选，范围外丢弃，按置信度降序', async () => {
+    reader.readLevel
+      .mockResolvedValueOnce({ level: 24, confidence: 0.9 })   // det conf 0.95 → in-range
+      .mockResolvedValueOnce({ level: 50, confidence: 0.9 })   // det conf 0.90 → out of range
+      .mockResolvedValueOnce(null);                            // det conf 0.85 → uncertain
+    const ctx = makeCtx([
+      { x: 200, y: 200, width: 30, height: 26, confidence: 0.85 },
+      { x: 400, y: 200, width: 30, height: 26, confidence: 0.95 },
+      { x: 600, y: 200, width: 30, height: 26, confidence: 0.90 },
+    ]);
+    const targets = await collectVisionTargets(ctx, reader, new Set([24, 25]), 'attack');
+    expect(targets.map((t) => t.conf)).toEqual([0.95, 0.85]);
+    expect(targets[0].level).toBe(24);
+    expect(targets[1].level).toBeNull();
+  });
+
+  it('uncertain=skip 时只留确定命中的', async () => {
+    reader.readLevel.mockReset();
+    reader.readLevel
+      .mockResolvedValueOnce({ level: 24, confidence: 0.9 })
+      .mockResolvedValueOnce(null);
+    const ctx = makeCtx([
+      { x: 400, y: 200, width: 30, height: 26, confidence: 0.95 },
+      { x: 200, y: 200, width: 30, height: 26, confidence: 0.85 },
+    ]);
+    const targets = await collectVisionTargets(ctx, reader, new Set([24]), 'skip');
+    expect(targets.length).toBe(1);
+    expect(targets[0].conf).toBe(0.95);
+  });
+
+  it('检测异常时抛出（由调用方捕获降级）', async () => {
+    const ctx = makeCtx([]);
+    (ctx.detectImage as jest.Mock).mockRejectedValue(new Error('model gone'));
+    await expect(collectVisionTargets(ctx, reader, new Set([24]), 'attack')).rejects.toThrow('model gone');
+  });
+});
 
 describe('segmentDigitGlyphs', () => {
   it.each([
