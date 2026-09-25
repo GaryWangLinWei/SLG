@@ -31,6 +31,7 @@ import { sendWorldChat, sendWorldChatFirstRun } from './actions/sendWorldChat';
 import { killGame } from './actions/killGame';
 import { launchGame } from './actions/launchGame';
 import { checkGameRunning } from './actions/checkGameRunning';
+import { detectBarbarian } from './actions/detectBarbarian';
 import { checkAttack } from './actions/checkAttack';
 import { autoShield } from './actions/autoShield';
 import { switchAccount } from './actions/switchAccount';
@@ -773,9 +774,10 @@ export const RiseOfKingdomsPlugin: Plugin = {
       id: 'attack-barbarian',
       name: '自动打野',
       description: '搜索并攻击野蛮人，循环复用驻扎队伍连续攻击',
-      run: async (ctx, params: { level?: number; count?: number; team?: number; teamPage?: TeamPage; usePotion?: boolean; levelMode?: AttackLevelMode; fortressEnabled?: boolean } = {}) => {
+      run: async (ctx, params: { level?: number; count?: number; team?: number; teamPage?: TeamPage; usePotion?: boolean; levelMode?: AttackLevelMode; fortressEnabled?: boolean; mode?: 'search' | 'vision'; visionMaxSweeps?: number; visionUncertainLevel?: 'attack' | 'skip' } = {}) => {
         if (await ensureNoPopupBlocking(ctx, 'attack-barbarian')) return;
         const config = ctx.getConfig('rokConfig', DEFAULT_ROK_CONFIG);
+        const homeFeatures = config.homeFeatures ?? DEFAULT_HOME_FEATURES;
         const outcome = await attackBarbarian(ctx, config, {
           level: params.level ?? 5,
           count: Math.max(1, params.count ?? 5),
@@ -784,6 +786,9 @@ export const RiseOfKingdomsPlugin: Plugin = {
           usePotion: params.usePotion === true,
           levelMode: isAttackLevelMode(params.levelMode) ? params.levelMode : 'plusMinus2',
           fortressEnabled: params.fortressEnabled === true,
+          mode: params.mode ?? (homeFeatures.attackBarbarianMode === 'vision' ? 'vision' : 'search'),
+          visionMaxSweeps: params.visionMaxSweeps ?? homeFeatures.attackBarbarianVisionMaxSweeps,
+          visionUncertainLevel: params.visionUncertainLevel ?? homeFeatures.attackBarbarianVisionUncertainLevel,
         });
         ctx.log(`自动打野: ${outcome.result}`);
       }
@@ -999,6 +1004,7 @@ export const RiseOfKingdomsPlugin: Plugin = {
     killGame,
     launchGame,
     checkGameRunning,
+    detectBarbarian,
     {
       id: 'check-attack',
       name: '检测被攻击',

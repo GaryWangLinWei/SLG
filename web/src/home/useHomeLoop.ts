@@ -688,11 +688,14 @@ export function useHomeLoop() {
     }
   };
 
-  const handleConnectDevice = async () => {
-    if (!currentAccountId) return;
+  /** 连接设备；返回是否连接成功（调用方可据此决定后续动作） */
+  const handleConnectDevice = async (): Promise<boolean> => {
+    if (!currentAccountId) return false;
     setDeviceLoading(true);
+    let connected = false;
     try {
       const result = await api.device.connect(currentAccountId);
+      connected = result.connected;
       setDeviceConnected(result.connected);
       if (result.connected) {
         // 新连接 → 重置运行状态
@@ -710,6 +713,7 @@ export function useHomeLoop() {
       console.error('连接失败', e);
     }
     setDeviceLoading(false);
+    return connected;
   };
 
   const startAllImpl = async (source: 'local' | 'remote' = 'local') => {
@@ -1468,7 +1472,7 @@ export function useHomeLoop() {
             if (offlineActive) { releaseLock(); barbarianPreempt = false; await sleep(30); continue; }
             await ensureGameRunning();
             try {
-              const createResult = await createTask(currentAccountId, 'com.rok.automation', 'attack-barbarian', { level: featuresRef.current.attackBarbarianLevel, count: featuresRef.current.attackBarbarianCount, team: featuresRef.current.attackBarbarianTeam, teamPage: featuresRef.current.attackBarbarianTeamPage, usePotion: featuresRef.current.attackBarbarianUsePotion, levelMode: featuresRef.current.attackBarbarianLevelMode, fortressEnabled: featuresRef.current.attackBarbarianFortressEnabled });
+              const createResult = await createTask(currentAccountId, 'com.rok.automation', 'attack-barbarian', { level: featuresRef.current.attackBarbarianLevel, count: featuresRef.current.attackBarbarianCount, team: featuresRef.current.attackBarbarianTeam, teamPage: featuresRef.current.attackBarbarianTeamPage, usePotion: featuresRef.current.attackBarbarianUsePotion, levelMode: featuresRef.current.attackBarbarianLevelMode, fortressEnabled: featuresRef.current.attackBarbarianFortressEnabled, mode: featuresRef.current.attackBarbarianMode, visionMaxSweeps: featuresRef.current.attackBarbarianVisionMaxSweeps, visionUncertainLevel: featuresRef.current.attackBarbarianVisionUncertainLevel });
               if (createResult.success) {
                 ran = true;
                 runningTaskIdsRef.current = [...runningTaskIdsRef.current, createResult.task.id];
