@@ -106,6 +106,42 @@ export function BarbarianPanel({ features, setFeatures, disabled }: PanelProps) 
           <span className="text-xs whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>行动力不足时使用体力药水</span>
         </div>
 
+        {/* 打野方式 */}
+        <div className="flex items-center gap-2">
+          <span className="text-xs whitespace-nowrap w-16" style={{ color: 'var(--text-secondary)' }}>打野方式</span>
+          <select value={features.attackBarbarianMode}
+            disabled={disabled}
+            onChange={(e) => setFeatures({ ...features, attackBarbarianMode: e.target.value as HomeFeatures['attackBarbarianMode'] })}
+            className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}>
+            <option value="search">搜索面板</option>
+            <option value="vision">视野识别</option>
+          </select>
+        </div>
+        {features.attackBarbarianMode === 'vision' && (
+          <>
+            {/* 扫描屏数 */}
+            <div className="flex items-center gap-2">
+              <span className="text-xs whitespace-nowrap w-16" style={{ color: 'var(--text-secondary)' }}>扫描屏数</span>
+              <input type="number" min={0} max={12}
+                value={features.attackBarbarianVisionMaxSweeps}
+                disabled={disabled}
+                onChange={(e) => setFeatures({ ...features, attackBarbarianVisionMaxSweeps: Math.max(0, Math.min(12, Number(e.target.value) || 0)) })}
+                className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs w-16" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
+            </div>
+            {/* 读不出等级时 */}
+            <div className="flex items-center gap-2">
+              <span className="text-xs whitespace-nowrap w-16" style={{ color: 'var(--text-secondary)' }}>读不出等级时</span>
+              <select value={features.attackBarbarianVisionUncertainLevel}
+                disabled={disabled}
+                onChange={(e) => setFeatures({ ...features, attackBarbarianVisionUncertainLevel: e.target.value as HomeFeatures['attackBarbarianVisionUncertainLevel'] })}
+                className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}>
+                <option value="attack">照常攻击</option>
+                <option value="skip">跳过</option>
+              </select>
+            </div>
+          </>
+        )}
+
         {/* 已开启野蛮人城寨 */}
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2">
