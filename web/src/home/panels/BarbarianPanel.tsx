@@ -80,7 +80,7 @@ export function BarbarianPanel({ features, setFeatures, disabled }: PanelProps) 
             onChange={(e) => setFeatures({ ...features, attackBarbarianIntervalMinutes: Math.max(1, Number(e.target.value) || 1) })}
             className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs w-16" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
           <span className="text-xs whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>分钟</span>
-          <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>跑完一批后等待多久再打</span>
+          <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>跑完一轮后等待时间</span>
         </div>
 
         {/* 循环次数 */}
@@ -90,7 +90,7 @@ export function BarbarianPanel({ features, setFeatures, disabled }: PanelProps) 
             disabled={disabled}
             onChange={(e) => setFeatures({ ...features, attackBarbarianLoopCount: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
             className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs w-16" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
-          <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>最多打多少批，0 表示无限循环</span>
+          <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>最多打多少轮，0表示无限循环</span>
         </div>
 
         {/* 派遣队伍 + 队伍页 */}
