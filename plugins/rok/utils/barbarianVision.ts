@@ -1,8 +1,43 @@
 // plugins/rok/utils/barbarianVision.ts
+import * as fs from 'fs/promises';
+import * as path from 'path';
 import sharp from 'sharp';
 
 export interface AxeBox { x: number; y: number; w: number; h: number }
 export interface GlyphBox { x: number; y: number; w: number; h: number }
+
+interface Component { minX: number; minY: number; maxX: number; maxY: number; area: number }
+
+/** mask 内 [from, to) 起点范围的 4 邻接连通域（BFS），返回各组件包围盒与面积 */
+function componentsIn(mask: Uint8Array, W: number, H: number, from: number, to: number): Component[] {
+  const visited = new Uint8Array(W * H);
+  const out: Component[] = [];
+  for (let start = from; start < to; start++) {
+    if (visited[start] || !mask[start]) continue;
+    const stack = [start];
+    visited[start] = 1;
+    let minX = W, minY = H, maxX = 0, maxY = 0, area = 0;
+    while (stack.length) {
+      const cur = stack.pop()!;
+      const cx = cur % W;
+      const cy = (cur / W) | 0;
+      area++;
+      if (cx < minX) minX = cx;
+      if (cx > maxX) maxX = cx;
+      if (cy < minY) minY = cy;
+      if (cy > maxY) maxY = cy;
+      const neighbors = [cur - 1, cur + 1, cur - W, cur + W];
+      for (const nb of neighbors) {
+        if (nb < 0 || nb >= W * H || visited[nb] || !mask[nb]) continue;
+        if ((nb === cur - 1 && cur % W === 0) || (nb === cur + 1 && (cur + 1) % W === 0)) continue;
+        visited[nb] = 1;
+        stack.push(nb);
+      }
+    }
+    out.push({ minX, minY, maxX, maxY, area });
+  }
+  return out;
+}
 
 /**
  * 徽章窗口：斧头框 ±2px 横向、框底 -20%h ~ +55%h 纵向，4x 最近邻放大。
@@ -54,69 +89,26 @@ export async function segmentDigitGlyphs(
       const s = mx === 0 ? 0 : Math.round(((mx - mn) * 255) / mx);
       white[i] = s < 90 && mx > 150 ? 1 : 0;
     }
-    // 连通域（4 邻接 BFS，白块）
-    const visited = new Uint8Array(W * H);
-    let best = { area: 0, x: 0, y: 0, w: 0, h: 0 };
-    for (let start = 0; start < W * H; start++) {
-      if (visited[start] || !white[start]) continue;
-      const stack = [start];
-      visited[start] = 1;
-      let minX = W, minY = H, maxX = 0, maxY = 0, area = 0;
-      while (stack.length) {
-        const cur = stack.pop()!;
-        const cx = cur % W;
-        const cy = (cur / W) | 0;
-        area++;
-        if (cx < minX) minX = cx;
-        if (cx > maxX) maxX = cx;
-        if (cy < minY) minY = cy;
-        if (cy > maxY) maxY = cy;
-        const neighbors = [cur - 1, cur + 1, cur - W, cur + W];
-        for (const nb of neighbors) {
-          if (nb < 0 || nb >= W * H || visited[nb] || !white[nb]) continue;
-          if ((nb === cur - 1 && cur % W === 0) || (nb === cur + 1 && (cur + 1) % W === 0)) continue;
-          visited[nb] = 1;
-          stack.push(nb);
-        }
-      }
-      if (area > best.area) best = { area, x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+    // 连通域（4 邻接 BFS，白块），取最大者
+    let best: Component | null = null;
+    for (const c of componentsIn(white, W, H, 0, W * H)) {
+      if (!best || c.area > best.area) best = c;
     }
-    if (best.area < 200 || best.w < 40 || best.h < 24) return null;
+    if (!best || best.area < 200 || best.maxX - best.minX + 1 < 40 || best.maxY - best.minY + 1 < 24) return null;
+    const bh = best.maxY - best.minY + 1;
     // 徽章 bbox 内的暗像素 → 数字组件
     const dark = new Uint8Array(W * H);
-    for (let yy = best.y; yy < best.y + best.h; yy++) {
-      for (let xx = best.x; xx < best.x + best.w; xx++) {
+    for (let yy = best.minY; yy < best.maxY + 1; yy++) {
+      for (let xx = best.minX; xx < best.maxX + 1; xx++) {
         const i = yy * W + xx;
         if (V[i] < 130) dark[i] = 1;
       }
     }
-    const visited2 = new Uint8Array(W * H);
     const comps: GlyphBox[] = [];
-    for (let start = best.y * W + best.x; start < (best.y + best.h) * W; start++) {
-      if (visited2[start] || !dark[start]) continue;
-      const stack = [start];
-      visited2[start] = 1;
-      let minX = W, minY = H, maxX = 0, maxY = 0, area = 0;
-      while (stack.length) {
-        const cur = stack.pop()!;
-        const cx = cur % W;
-        const cy = (cur / W) | 0;
-        area++;
-        if (cx < minX) minX = cx;
-        if (cx > maxX) maxX = cx;
-        if (cy < minY) minY = cy;
-        if (cy > maxY) maxY = cy;
-        const neighbors = [cur - 1, cur + 1, cur - W, cur + W];
-        for (const nb of neighbors) {
-          if (nb < 0 || nb >= W * H || visited2[nb] || !dark[nb]) continue;
-          if ((nb === cur - 1 && cur % W === 0) || (nb === cur + 1 && (cur + 1) % W === 0)) continue;
-          visited2[nb] = 1;
-          stack.push(nb);
-        }
-      }
-      const w = maxX - minX + 1;
-      const h = maxY - minY + 1;
-      if (area >= 250 && h >= 28) comps.push({ x: minX, y: minY, w, h });
+    for (const c of componentsIn(dark, W, H, best.minY * W + best.minX, (best.minY + bh) * W)) {
+      const w = c.maxX - c.minX + 1;
+      const h = c.maxY - c.minY + 1;
+      if (c.area >= 250 && h >= 28) comps.push({ x: c.minX, y: c.minY, w, h });
     }
     comps.sort((a, b) => a.x - b.x);
     // 粘连切分：宽 > 高*0.9 的组件按中间 50% 区域最浅列谷切分
@@ -146,5 +138,43 @@ export async function segmentDigitGlyphs(
     return out.length >= 1 && out.length <= 2 ? out : null;
   } catch {
     return null;
+  }
+}
+
+export interface BadgeReadResult { level: number; confidence: number }
+
+/**
+ * 阶段 1：readLevel 恒返回 null（等级过滤未启用），同时把徽章窗口落盘采集，
+ * 供后续人工标注 + CNN 训练（spec §徽章等级识别模块）。
+ * 注：只要窗口提取成功即落盘（不要求分割成功）——采集阶段宁多勿漏，标注时再人工剔除。
+ */
+export class BadgeLevelReader {
+  private seq = 0;
+
+  constructor(
+    private outDir: string,
+    private maxFiles: number = 200,
+  ) {}
+
+  async readLevel(screenshot: Buffer, axe: AxeBox, detConfidence: number): Promise<BadgeReadResult | null> {
+    try {
+      const win = await extractBadgeWindowPng(screenshot, axe);
+      if (!win) return null;
+      const glyphs = await segmentDigitGlyphs(win);
+      // 阶段 2 接入点：glyphs + win 喂分类器。当前仅采集。
+      await this.collect(win, axe, detConfidence);
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async collect(winPng: Buffer, axe: AxeBox, detConfidence: number): Promise<void> {
+    await fs.mkdir(this.outDir, { recursive: true });
+    const existing = (await fs.readdir(this.outDir)).filter((f) => f.endsWith('.png'));
+    if (existing.length >= this.maxFiles) return;
+    // seq 保证同毫秒内同名不覆盖（Date.now() 精度不足）
+    const name = `badge_${Date.now()}_${this.seq++}_${axe.x}_${axe.y}_${Math.round(detConfidence * 100)}.png`;
+    await fs.writeFile(path.join(this.outDir, name), winPng);
   }
 }

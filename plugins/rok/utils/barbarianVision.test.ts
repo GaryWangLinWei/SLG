@@ -1,6 +1,8 @@
 // plugins/rok/utils/barbarianVision.test.ts
+import * as fs from 'fs/promises';
+import * as os from 'os';
 import * as path from 'path';
-import { extractBadgeWindowPng, segmentDigitGlyphs } from './barbarianVision';
+import { BadgeLevelReader, extractBadgeWindowPng, segmentDigitGlyphs } from './barbarianVision';
 
 const FIXTURES = path.join(__dirname, '__fixtures__', 'barbarian');
 
@@ -32,6 +34,36 @@ describe('extractBadgeWindowPng', () => {
     const win = await extractBadgeWindowPng(screenshot, { x: 100, y: 400, w: 30, h: 26 });
     const meta = await sharp(win!).metadata();
     expect(meta.width).toBe((30 + 4) * 4);
-    expect(meta.height).toBeGreaterThanOrEqual(19 * 4 - 4);
+    // gy1 = y + floor(h*0.8) = 420, gy2 = y + h + floor(h*0.55) = 440 → 高 20，4x = 80
+    expect(meta.height).toBe(20 * 4);
+  });
+});
+
+describe('BadgeLevelReader（阶段1：采集落盘）', () => {
+  const makeScreenshot = async () => {
+    const sharp = (await import('sharp')).default;
+    return sharp({
+      create: { width: 1600, height: 900, channels: 3, background: { r: 100, g: 180, b: 80 } },
+    }).png().toBuffer();
+  };
+
+  it('readLevel 返回 null 并把徽章窗口写入 outDir', async () => {
+    const outDir = await fs.mkdtemp(path.join(os.tmpdir(), 'barb-'));
+    const reader = new BadgeLevelReader(outDir);
+    const screenshot = await makeScreenshot();
+    const r = await reader.readLevel(screenshot, { x: 100, y: 400, w: 30, h: 26 }, 0.9);
+    expect(r).toBeNull();
+    const files = await fs.readdir(outDir);
+    expect(files.filter((f) => f.endsWith('.png')).length).toBe(1);
+  });
+
+  it('超过 maxFiles 后不再新增', async () => {
+    const outDir = await fs.mkdtemp(path.join(os.tmpdir(), 'barb-'));
+    const reader = new BadgeLevelReader(outDir, 3);
+    const screenshot = await makeScreenshot();
+    const axe = { x: 100, y: 400, w: 30, h: 26 };
+    for (let i = 0; i < 5; i++) await reader.readLevel(screenshot, axe, 0.9);
+    const files = await fs.readdir(outDir);
+    expect(files.filter((f) => f.endsWith('.png')).length).toBe(3);
   });
 });
