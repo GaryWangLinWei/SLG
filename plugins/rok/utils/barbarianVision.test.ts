@@ -9,7 +9,8 @@ const FIXTURES = path.join(__dirname, '__fixtures__', 'barbarian');
 function makeCtx(dets: Array<{ x: number; y: number; width: number; height: number; confidence: number }>) {
   return {
     getScreenshot: jest.fn().mockResolvedValue(Buffer.from('shot')),
-    detectImage: jest.fn().mockResolvedValue(dets),
+    detectBarbariansWithScreenshot: jest.fn().mockResolvedValue(dets),
+    detectImage: jest.fn(),
   };
 }
 
@@ -27,6 +28,7 @@ describe('collectVisionTargets', () => {
       { x: 600, y: 200, width: 30, height: 26, confidence: 0.90 },
     ]);
     const targets = await collectVisionTargets(ctx, reader, new Set([24, 25]), 'attack');
+    expect(ctx.detectBarbariansWithScreenshot).toHaveBeenCalledWith(0.5, expect.any(Buffer));
     expect(targets.map((t) => t.conf)).toEqual([0.95, 0.85]);
     expect(targets[0].level).toBe(24);
     expect(targets[1].level).toBeNull();
@@ -48,8 +50,14 @@ describe('collectVisionTargets', () => {
 
   it('检测异常时抛出（由调用方捕获降级）', async () => {
     const ctx = makeCtx([]);
-    (ctx.detectImage as jest.Mock).mockRejectedValue(new Error('model gone'));
+    (ctx.detectBarbariansWithScreenshot as jest.Mock).mockRejectedValue(new Error('model gone'));
     await expect(collectVisionTargets(ctx, reader, new Set([24]), 'attack')).rejects.toThrow('model gone');
+  });
+
+  it('防回归：不再调用 detectImage（曾误绑 gem.onnx）', async () => {
+    const ctx = makeCtx([]);
+    await collectVisionTargets(ctx, reader, new Set([24]), 'attack');
+    expect(ctx.detectImage).not.toHaveBeenCalled();
   });
 });
 

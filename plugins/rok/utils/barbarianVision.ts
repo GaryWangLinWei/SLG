@@ -1,6 +1,5 @@
 // plugins/rok/utils/barbarianVision.ts
 import * as fs from 'fs/promises';
-import * as os from 'os';
 import * as path from 'path';
 import sharp from 'sharp';
 
@@ -183,7 +182,7 @@ export class BadgeLevelReader {
 export interface VisionTarget { x: number; y: number; w: number; h: number; conf: number; level: number | null }
 
 /**
- * 截图一次，detectImage 检测斧头（barbarian.onnx），逐个读徽章等级并三档分类：
+ * 截图一次，detectBarbariansWithScreenshot（barbarian.onnx）检测斧头，逐个读徽章等级并三档分类：
  * 命中范围 → 候选；确定不在范围 → 丢弃；读不出 → uncertainMode 决定。
  * 返回候选按检测置信度降序。检测异常向上抛出，由调用方降级回 search。
  */
@@ -194,32 +193,26 @@ export async function collectVisionTargets(
   uncertainMode: 'attack' | 'skip',
 ): Promise<VisionTarget[]> {
   const shot = await ctx.getScreenshot();
-  const tmp = path.join(os.tmpdir(), `vision-${Date.now()}.png`);
-  await fs.writeFile(tmp, shot);
-  try {
-    const dets = (await ctx.detectImage(tmp, 0.5)) as Array<{
-      x: number; y: number; width: number; height: number; confidence: number;
-    }>;
-    // 按检测置信度降序处理，保证候选排序稳定
-    const sorted = [...dets].sort((a, b) => b.confidence - a.confidence);
-    const targets: VisionTarget[] = [];
-    for (const d of sorted) {
-      // Detection 的 x/y 是检测框中心 → 转 AxeBox 左上角
-      const axe: AxeBox = {
-        x: Math.round(d.x - d.width / 2),
-        y: Math.round(d.y - d.height / 2),
-        w: Math.round(d.width),
-        h: Math.round(d.height),
-      };
-      const r = await reader.readLevel(shot, axe, d.confidence);
-      const level = r?.level ?? null;
-      if (level !== null && !allowedLevels.has(level)) continue; // 确定不在范围
-      if (level === null && uncertainMode === 'skip') continue;  // 读不出且配置跳过
-      targets.push({ ...axe, conf: d.confidence, level });
-    }
-    targets.sort((a, b) => b.conf - a.conf);
-    return targets;
-  } finally {
-    await fs.unlink(tmp).catch(() => {});
+  const dets = (await ctx.detectBarbariansWithScreenshot(0.5, shot)) as Array<{
+    x: number; y: number; width: number; height: number; confidence: number;
+  }>;
+  // 按检测置信度降序处理，保证候选排序稳定
+  const sorted = [...dets].sort((a, b) => b.confidence - a.confidence);
+  const targets: VisionTarget[] = [];
+  for (const d of sorted) {
+    // Detection 的 x/y 是检测框中心 → 转 AxeBox 左上角
+    const axe: AxeBox = {
+      x: Math.round(d.x - d.width / 2),
+      y: Math.round(d.y - d.height / 2),
+      w: Math.round(d.width),
+      h: Math.round(d.height),
+    };
+    const r = await reader.readLevel(shot, axe, d.confidence);
+    const level = r?.level ?? null;
+    if (level !== null && !allowedLevels.has(level)) continue; // 确定不在范围
+    if (level === null && uncertainMode === 'skip') continue;  // 读不出且配置跳过
+    targets.push({ ...axe, conf: d.confidence, level });
   }
+  targets.sort((a, b) => b.conf - a.conf);
+  return targets;
 }

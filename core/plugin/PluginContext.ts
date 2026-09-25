@@ -654,11 +654,12 @@ export class PluginContext {
    * 模型输入 1280×1280。会过滤固定 UI 区域（顶栏/小地图/右侧栏/聊天栏/底部按钮）的误检。
    * 游戏坐标按 1600×900 设计。
    */
-  async detectBarbariansWithScreenshot(threshold: number = 0.5): Promise<Detection[]> {
+  async detectBarbariansWithScreenshot(threshold: number = 0.5, screenshot?: Buffer): Promise<Detection[]> {
     this.checkCancellation();
     if (!this.barbarianDetector) return [];
 
-    const screenshotBuffer = await this.device.screenshot();
+    // 支持外部传入截图（如 vision 候选收集，避免重复截图）
+    const screenshotBuffer = screenshot ?? (await this.device.screenshot());
     const tempPath = path.join(os.tmpdir(), `barbarian-${Date.now()}.png`);
     await fs.writeFile(tempPath, screenshotBuffer);
 
