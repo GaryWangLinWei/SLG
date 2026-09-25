@@ -16,7 +16,7 @@ export function BarbarianPanel({ features, setFeatures, disabled }: PanelProps) 
             onChange={(e) => setFeatures({ ...features, attackBarbarianMode: e.target.value as HomeFeatures['attackBarbarianMode'] })}
             className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}>
             <option value="search">搜索面板</option>
-            <option value="vision">视野识别</option>
+            <option value="vision">图像识别</option>
           </select>
           <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>进入K1后无法通过搜索面板刷新野怪，需用图像识别</span>
         </div>
