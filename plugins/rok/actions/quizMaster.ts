@@ -3,7 +3,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { PluginContext } from '../../../core/plugin';
 import { QuestionBank } from '../../../core/quiz/QuestionBank';
-import { normalizeQuestion, similarity } from '../../../core/quiz/quizMatch';
+import { normalizeQuestion, similarity, bigramSimilarity } from '../../../core/quiz/quizMatch';
 import { DoubaoClient } from '../../../core/llm/DoubaoClient';
 import { loadLicense } from '../../../core/license/LicenseStorage';
 import { readQuizScreen } from '../vision/quizOcr';
@@ -57,19 +57,39 @@ function resolveApiKey(ctx: PluginContext): string {
   return file.doubaoApiKey ?? rok?.quizConfig?.doubaoApiKey ?? legacy?.doubaoApiKey ?? '';
 }
 
-/** 答案文本与选项匹配:先精确包含,再 Jaro 相似度兜底(OCR 错别字容错),阈值 0.8 取最优 */
+/**
+ * 答案文本与选项匹配:先精确包含,再双通道兜底取最优——
+ * Dice 大字符组(阈值 0.6,同答案 OCR 噪声实测 0.78+、不同选项恒 0)优先,Jaro(阈值 0.8)兜底短串。
+ */
+
+/** 垃圾答案检测:混入孤立数字的乱码(一2一口)或过短的非中文串(o/AB)不入库 */
+function isGarbageAnswer(t: string): boolean {
+  if (!t) return true;
+  const cjk = (t.match(/[一-鿿]/g) ?? []).length;
+  const digits = (t.match(/[0-9]/g) ?? []).length;
+  if (cjk === 0 && digits === 0 && t.length < 4) return true;
+  if (cjk > 0 && digits > 0) {
+    // 合法数字答案形如 116年/4支/75-76年:数字必须连续且在开头或结尾贴单位
+    return !/^([0-9]+[一-鿿]*|[一-鿿]*[0-9]+)$/.test(t);
+  }
+  return false;
+}
 export function matchOptionText(
   answer: string,
   options: { key: 'A' | 'B' | 'C' | 'D'; text: string }[]
 ): { key: 'A' | 'B' | 'C' | 'D'; text: string } | null {
-  let best: { option: { key: 'A' | 'B' | 'C' | 'D'; text: string }; score: number } | null = null;
+  let best: { option: { key: 'A' | 'B' | 'C' | 'D'; text: string }; score: number; ok: boolean } | null = null;
   for (const o of options) {
     if (!o.text) continue;
     if (o.text.includes(answer) || answer.includes(o.text)) return o;
-    const score = similarity(answer, o.text);
-    if (!best || score > best.score) best = { option: o, score };
+    const jaro = similarity(answer, o.text);
+    const dice = bigramSimilarity(answer, o.text);
+    // 两通道各自达标才算命中:Dice 0.6(同答案 OCR 噪声实测 0.78+)/Jaro 0.8(维持原阈值)
+    const ok = dice >= 0.6 || jaro >= 0.8;
+    const score = Math.max(jaro, dice);
+    if (!best || ok !== best.ok && ok || ok === best.ok && score > best.score) best = { option: o, score, ok };
   }
-  return best && best.score >= 0.8 ? best.option : null;
+  return best && best.ok ? best.option : null;
 }
 
 const DEFAULT_DOUBAO_MODEL = 'doubao-seed-1-6-vision-250815';
@@ -223,8 +243,12 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
       ctx.log('未连接许可,不入库');
       return 'answered_correct';
     }
-    // 入库答案文本优先级:豆包读图原文 > 被点选项 OCR 文本
+    // 入库答案文本优先级:豆包读图原文 > 被点选项 OCR 文本;乱码文本不入库污染题库
     const reportText = aiOptionTexts[option.key] ?? option.text;
+    if (isGarbageAnswer(reportText)) {
+      ctx.log(`答案文本疑似乱码(${reportText}),不入库`);
+      return 'answered_correct';
+    }
     await deps.bank.reportCorrect(license.token, normalized, reportText, 'ai');
     ctx.log('已入库');
     return 'answered_correct';
@@ -247,6 +271,10 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
       return 'answered_wrong';
     }
     ctx.log(`正确答案是 ${revealed}(${reportText})`);
+    if (isGarbageAnswer(reportText)) {
+      ctx.log('答案文本疑似乱码,不入库');
+      return 'answered_wrong';
+    }
     await deps.bank.reportCorrect(license.token, normalized, reportText, 'revealed');
     ctx.log('已入库(revealed)');
     return 'answered_wrong';

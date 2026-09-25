@@ -64,7 +64,7 @@ function makeDeps(overrides: Partial<QuizDeps> = {}): QuizDeps {
 }
 
 describe('runQuizMaster', () => {
-  it('题库命中:点击对应槽位,上报题库', async () => {
+  it('题库命中:点击对应槽位,答案已入库不再重复上报', async () => {
     const { ctx, taps } = makeCtx();
     const deps = makeDeps({
       bank: { refresh: jest.fn(), query: jest.fn().mockReturnValue('孙子兵法'), reportCorrect: jest.fn() } as any,
@@ -75,7 +75,7 @@ describe('runQuizMaster', () => {
     expect(taps).toHaveLength(1);
     expect(taps[0].y).toBeLessThan(600); // 槽位中心在选项区
     expect(deps.bank.refresh).toHaveBeenCalledWith('tok');
-    expect(deps.bank.reportCorrect).toHaveBeenCalledWith('tok', screen.question, '孙子兵法', 'ai');
+    expect(deps.bank.reportCorrect).not.toHaveBeenCalled();
   });
 
   it('题库未命中:走豆包', async () => {
@@ -161,7 +161,8 @@ describe('runQuizMaster', () => {
     });
     const result = await runQuizMaster(ctx, deps);
     expect(result).toBe('answered_correct');
-    expect(deps.bank.reportCorrect).toHaveBeenCalledWith('tok', screen.question, '孙子兵法', 'ai');
+    // 校准后命中题库:按 AI 字母点击,但答案已在库,无需重复上报
+    expect(deps.bank.reportCorrect).not.toHaveBeenCalled();
   });
 
   it('答错时读取绿色正确答案槽位并以 revealed 上报', async () => {

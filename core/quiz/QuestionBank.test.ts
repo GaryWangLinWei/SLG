@@ -8,6 +8,7 @@ describe('QuestionBank', () => {
     fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({
       ok: true,
       status: 200,
+      headers: new Headers(),
       json: async () => ({
         success: true,
         questions: [
