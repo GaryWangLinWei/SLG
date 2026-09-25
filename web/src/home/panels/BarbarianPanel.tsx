@@ -46,18 +46,18 @@ export function BarbarianPanel({ features, setFeatures, disabled }: PanelProps) 
 
         {/* 野蛮人等级范围 + 次数 */}
         <div className="flex items-center gap-2">
-          <span className="text-xs whitespace-nowrap w-16" style={{ color: 'var(--text-secondary)' }}>等级下限</span>
+          <span className="text-xs whitespace-nowrap w-16" style={{ color: 'var(--text-secondary)' }}>等级范围</span>
           <input type="number" min={1} max={55}
             value={features.attackBarbarianLevelMin}
             disabled={disabled}
             onChange={(e) => setFeatures({ ...features, attackBarbarianLevelMin: Math.min(55, Math.max(1, Number(e.target.value) || 1)) })}
-            className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs w-20" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
-          <span className="text-xs whitespace-nowrap ml-3" style={{ color: 'var(--text-secondary)' }}>等级上限</span>
+            className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs w-16" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>~</span>
           <input type="number" min={1} max={55}
             value={features.attackBarbarianLevelMax}
             disabled={disabled}
             onChange={(e) => setFeatures({ ...features, attackBarbarianLevelMax: Math.min(55, Math.max(1, Number(e.target.value) || 1)) })}
-            className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs w-20" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
+            className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs w-16" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
           <span className="text-xs whitespace-nowrap ml-3" style={{ color: 'var(--text-secondary)' }}>次数</span>
           <input type="number" min={1}
             value={features.attackBarbarianCount}
