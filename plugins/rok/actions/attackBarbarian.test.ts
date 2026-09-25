@@ -14,6 +14,12 @@ jest.mock('../../../core/ocr/OcrService', () => ({
   },
 }));
 
+// 驻扎蓝环检测：mock 为始终命中（避免依赖真实截图文件）
+jest.mock('../utils/zhuzhaRing', () => ({
+  ...jest.requireActual('../utils/zhuzhaRing'),
+  detectZhuzhaRingFile: jest.fn(async () => ({ found: true, ratio: 0.5 })),
+}));
+
 describe('levelRange', () => {
   const cases: Array<[number, AttackLevelMode, number[]]> = [
     [10, 'fixed', [10]],
@@ -100,5 +106,31 @@ describe('attackBarbarian vision 模式', () => {
     } as any);
     // 走真实 collectVisionTargets，detectImage 抛错 → 回退 search，mock ctx 上找不到模板 → not_found
     expect(r.result).toBe('not_found');
+  });
+
+  it('vision 无目标 → 回退 search 完成攻击 → success 且召回部队', async () => {
+    const ctx = makeVisionCtx({
+      // 回退 search 链路模板命中：攻击按钮 / 编队按钮 / 城内外切换按钮 均命中；
+      // 治疗按钮与页签指示器不命中（走各自跳过分支）
+      findImageWithLocation: jest.fn(async (tpl: string) => {
+        const p = String(tpl);
+        if (p.includes('btn_treatment') || p.includes('btn_page_indicator')) {
+          return { found: false, confidence: 0 };
+        }
+        return { found: true, x: 500, y: 500, confidence: 0.9 };
+      }),
+      checkButtonStateChange: jest.fn(async () => true),
+    });
+    const collect = jest.fn().mockResolvedValue([]);
+    const r = await attackBarbarian(ctx, { resourceCollect: { worldSwitchButton: { x: 82, y: 814 } } } as any, {
+      level: 24, count: 1, team: 1, teamPage: 'attack', usePotion: false,
+      levelMode: 'fixed', fortressEnabled: false, mode: 'vision',
+      visionMaxSweeps: 0,
+      visionDeps: { collect },
+    } as any);
+    expect(r.result).toBe('success');
+    expect(collect).toHaveBeenCalledTimes(1);
+    // 召回按钮坐标 (924,570)：末次攻击后必须发生召回
+    expect(ctx.tap).toHaveBeenCalledWith(924, 570);
   });
 });

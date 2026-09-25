@@ -707,7 +707,8 @@ async function runVisionAttack(
     const startLevel = pickRandomLevel([...allowedLevels], Math.random);
     for (let i = attacked; i < count; i++) {
       const lv = fallbackOrderWithinRange(startLevel, allowedLevels)[0];
-      const r = await searchWithinRange(ctx, lv, allowedLevels, i === 0 || attacked > 0, params.fortressEnabled === true);
+      // 每次都重开面板：上一轮 searchWithinRange 结束时面板已被关闭（点攻击按钮离开）
+      const r = await searchWithinRange(ctx, lv, allowedLevels, true, params.fortressEnabled === true);
       if (!r) { await backFromSearchPanel(ctx); break; }
       const gr = first
         ? await (async () => {
@@ -724,7 +725,8 @@ async function runVisionAttack(
       }
       const ok = await waitForTopZhuzha(ctx);
       if (!ok) { await backToCity(ctx); return { result: 'zhuzha_timeout' }; }
-      if (i === count - 1) await recallTopGarrison(ctx);
+      attacked++;
+      if (attacked >= count) await recallTopGarrison(ctx);
     }
   }
 
