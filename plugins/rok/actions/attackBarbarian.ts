@@ -13,6 +13,7 @@ import { parseTeamCount } from './rallyFort';
 import * as path from 'path';
 import * as fsp from 'fs/promises';
 import sharp from 'sharp';
+import { BadgeLevelReader, collectVisionTargets, VisionTarget } from '../utils/barbarianVision';
 
 const TEMPLATE_DIR = getTemplatesDir();
 const BARB_MAX_LEVEL = 55;
@@ -72,6 +73,14 @@ export interface AttackBarbarianParams {
   levelMode: AttackLevelMode;
   /** 已开启野蛮人城寨：走完整逻辑（点野蛮人页签 + 按范围设级）；未开启则跳过这两步 */
   fortressEnabled: boolean;
+  /** 打野方式：search=搜索面板（默认），vision=YOLO 全屏扫描 */
+  mode?: 'search' | 'vision';
+  /** vision 模式最大平移次数（额外扫的屏数），默认 4 */
+  visionMaxSweeps?: number;
+  /** vision 模式读不出等级的目标处理：attack=照打（默认），skip=跳过 */
+  visionUncertainLevel?: 'attack' | 'skip';
+  /** vision 模式依赖（测试注入用；生产用默认实现） */
+  visionDeps?: { collect: typeof collectVisionTargets };
 }
 
 const LEVEL_MODE_DELTA: Record<AttackLevelMode, number> = {
@@ -509,6 +518,23 @@ async function finishAfterStaminaInsufficient(ctx: PluginContext): Promise<void>
   await treatWounded(ctx);
 }
 
+/** OCR 队伍计数，满队返回 false；OCR 失败/无法解析时返回 true（不阻塞打野） */
+async function hasFreeTeam(ctx: PluginContext): Promise<boolean> {
+  const shot = await ctx.captureRegion(1507, 169, 55, 31);
+  try {
+    const text = (await ocrService.readTeamCount(shot)).trim();
+    ctx.log(`[预备] 队伍计数 OCR: "${text}"`);
+    const teamCount = parseTeamCount(text);
+    if (teamCount && teamCount.used >= teamCount.total) {
+      ctx.log(`⏭️ 无空闲队伍 (${teamCount.used}/${teamCount.total})，跳过打野`);
+      return false;
+    }
+    return true;
+  } finally {
+    await fsp.unlink(shot).catch(() => {});
+  }
+}
+
 export async function attackBarbarian(
   ctx: PluginContext,
   config: RokConfig,
@@ -525,21 +551,16 @@ export async function attackBarbarian(
   ctx.log(`=== 自动打野 基准Lv.${baseLevel}（${modeLabel}）队伍${team} 共${count}次 野蛮人城寨=${fortressEnabled ? '已开启' : '未开启'} ===`);
 
   // 预备：OCR 队伍计数，满队跳过
-  const shot = await ctx.captureRegion(1507, 169, 55, 31);
-  try {
-    const text = (await ocrService.readTeamCount(shot)).trim();
-    ctx.log(`[预备] 队伍计数 OCR: "${text}"`);
-    const teamCount = parseTeamCount(text);
-    if (teamCount && teamCount.used >= teamCount.total) {
-      ctx.log(`⏭️ 无空闲队伍 (${teamCount.used}/${teamCount.total})，跳过打野`);
-      await backToCity(ctx);
-      return { result: 'team_unavailable' };
-    }
-  } finally {
-    await fsp.unlink(shot).catch(() => {});
+  if (!await hasFreeTeam(ctx)) {
+    await backToCity(ctx);
+    return { result: 'team_unavailable' };
   }
 
   await ensureInWorld(ctx, config, { resetView: false });
+
+  if (params.mode === 'vision') {
+    return runVisionAttack(ctx, params, allowedLevels, count);
+  }
 
   for (let i = 0; i < count; i++) {
     // 每次攻击都在允许范围内随机一个搜索起点等级
@@ -606,4 +627,110 @@ export async function attackBarbarian(
 
   ctx.log(`=== 自动打野完成，共 ${count} 次 ===`);
   return { result: 'success' };
+}
+
+/** vision 扫描的平移序列（蛇形）：右 → 下 → 左 → 下，每次约半屏 */
+const VISION_SWEEPS: Array<[number, number, number, number]> = [
+  [1100, 450, 500, 450],
+  [800, 650, 800, 250],
+  [500, 450, 1100, 450],
+  [800, 250, 800, 650],
+];
+
+async function sweepMap(ctx: PluginContext, sweep: number): Promise<void> {
+  const [x1, y1, x2, y2] = VISION_SWEEPS[(sweep - 1) % VISION_SWEEPS.length];
+  ctx.log(`  [vision] 平移地图 (${x1},${y1})→(${x2},${y2})`);
+  await ctx.swipe(x1, y1, x2, y2, 600);
+  await ctx.sleep(1.5);
+}
+
+async function runVisionAttack(
+  ctx: PluginContext,
+  params: AttackBarbarianParams,
+  allowedLevels: Set<number>,
+  count: number,
+): Promise<{ result: AttackBarbarianResult }> {
+  const { team, teamPage, usePotion } = params;
+  const maxSweeps = Math.max(0, Math.round(params.visionMaxSweeps ?? 4));
+  const uncertain = params.visionUncertainLevel === 'skip' ? 'skip' as const : 'attack' as const;
+  const reader = new BadgeLevelReader(path.join(process.cwd(), 'temp', 'barbarian_levels'));
+  const collect = params.visionDeps?.collect ?? collectVisionTargets;
+
+  ctx.log(`=== 自动打野(vision) 共${count}次 maxSweeps=${maxSweeps} uncertain=${uncertain} ===`);
+  let attacked = 0;
+  let first = true;
+
+  try {
+    for (let sweep = 0; sweep <= maxSweeps && attacked < count; sweep++) {
+      if (sweep > 0) await sweepMap(ctx, sweep);
+      const targets: VisionTarget[] = await collect(ctx, reader, allowedLevels, uncertain);
+      ctx.log(`  [vision] 第${sweep + 1}屏 候选 ${targets.length} 个`);
+      for (const t of targets) {
+        if (attacked >= count) break;
+        const cx = Math.round(t.x + t.w / 2);
+        const cy = Math.round(t.y + t.h / 2);
+        ctx.log(`  [vision] 点击斧头 (${cx},${cy}) conf=${t.conf.toFixed(2)}${t.level !== null ? ` Lv${t.level}` : ''}`);
+        await ctx.tap(cx, cy);
+        await ctx.sleep(1.5);
+
+        let mr: 'marched' | 'team_unavailable' | 'stamina_insufficient' | 'no_march_button';
+        if (first) {
+          if (!await tapBiandui(ctx)) { await closeAndCity(ctx); continue; }
+          mr = await selectTeamAndMarch(ctx, team, teamPage, usePotion, '[vision首次]');
+          if (mr === 'team_unavailable') { await closeAndCity(ctx); return { result: 'team_unavailable' }; }
+          first = false;
+        } else {
+          mr = await marchFromGarrison(ctx, usePotion);
+          if (mr === 'no_march_button') { await closeAndCity(ctx); return { result: 'no_march_button' }; }
+        }
+        if (mr === 'stamina_insufficient') {
+          await finishAfterStaminaInsufficient(ctx);
+          return { result: 'stamina_insufficient' };
+        }
+        attacked++;
+        ctx.log(`  等待队伍驻扎...`);
+        const ok = await waitForTopZhuzha(ctx);
+        if (!ok) {
+          ctx.log(`  ⚠️ 等待驻扎超时`);
+          await backToCity(ctx);
+          return { result: 'zhuzha_timeout' };
+        }
+        if (attacked >= count) await recallTopGarrison(ctx);
+      }
+    }
+  } catch (e) {
+    ctx.log(`  ⚠️ [vision] 异常，剩余次数回退搜索面板: ${(e as Error).message}`);
+  }
+
+  if (attacked < count) {
+    ctx.log(`  [vision] 已攻击 ${attacked}/${count}，回退搜索面板补足`);
+    const startLevel = pickRandomLevel([...allowedLevels], Math.random);
+    for (let i = attacked; i < count; i++) {
+      const lv = fallbackOrderWithinRange(startLevel, allowedLevels)[0];
+      const r = await searchWithinRange(ctx, lv, allowedLevels, i === 0 || attacked > 0, params.fortressEnabled === true);
+      if (!r) { await backFromSearchPanel(ctx); break; }
+      const gr = first
+        ? await (async () => {
+            if (!await tapBiandui(ctx)) { await closeAndCity(ctx); return 'no_march_button' as const; }
+            return await selectTeamAndMarch(ctx, team, teamPage, usePotion, '[回退首次]');
+          })()
+        : await marchFromGarrison(ctx, usePotion);
+      first = false;
+      if (gr === 'no_march_button') { await closeAndCity(ctx); break; }
+      if (gr === 'team_unavailable') { await closeAndCity(ctx); return { result: 'team_unavailable' }; }
+      if (gr === 'stamina_insufficient') {
+        await finishAfterStaminaInsufficient(ctx);
+        return { result: 'stamina_insufficient' };
+      }
+      const ok = await waitForTopZhuzha(ctx);
+      if (!ok) { await backToCity(ctx); return { result: 'zhuzha_timeout' }; }
+      if (i === count - 1) await recallTopGarrison(ctx);
+    }
+  }
+
+  await backToCity(ctx);
+  ctx.log(`  --- 治疗伤兵 ---`);
+  await treatWounded(ctx);
+  ctx.log(`=== 自动打野(vision)完成 ${attacked}/${count} ===`);
+  return { result: attacked >= 1 ? 'success' : 'not_found' };
 }

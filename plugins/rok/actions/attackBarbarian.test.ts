@@ -1,9 +1,18 @@
 import {
+  attackBarbarian,
   levelRange,
   fallbackOrderWithinRange,
   pickRandomLevel,
   AttackLevelMode,
 } from './attackBarbarian';
+
+// 预检会走 ocrService.readTeamCount；mock 掉避免真实 OCR。返回有空闲队伍的计数。
+jest.mock('../../../core/ocr/OcrService', () => ({
+  ocrService: {
+    readTeamCount: jest.fn().mockResolvedValue('0/3'),
+    readChineseText: jest.fn().mockResolvedValue(''),
+  },
+}));
 
 describe('levelRange', () => {
   const cases: Array<[number, AttackLevelMode, number[]]> = [
@@ -47,5 +56,49 @@ describe('pickRandomLevel', () => {
   });
   it('固定模式候选唯一，必返回该等级', () => {
     expect(pickRandomLevel([10], () => 0.99)).toBe(10);
+  });
+});
+
+describe('attackBarbarian vision 模式', () => {
+  function makeVisionCtx(over: Record<string, any> = {}) {
+    return {
+      log: jest.fn(),
+      getConfig: (k: string, d?: any) => (k === 'rokConfig' ? { attackBarbarianVisionMaxSweeps: 0 } : d),
+      getScreenshot: jest.fn().mockResolvedValue(Buffer.from('shot')),
+      detectImage: jest.fn().mockResolvedValue([]),
+      // 预检 captureRegion 返回伪路径（unlink 失败会被 catch 吞掉）
+      captureRegion: jest.fn(async () => 'D:/SLG/temp/fake_shot.png'),
+      detectState: jest.fn(async () => ({ state: 'world', diffs: { city: 0, world: 1 } })),
+      tap: jest.fn(async () => {}),
+      tapRect: jest.fn(async () => {}),
+      sleep: jest.fn(async () => {}),
+      swipe: jest.fn(async () => {}),
+      findImageWithLocation: jest.fn(async () => ({ found: false, confidence: 0 })),
+      ...over,
+    } as any;
+  }
+
+  it('扫描无目标 → not_found', async () => {
+    const ctx = makeVisionCtx();
+    const collect = jest.fn().mockResolvedValue([]);
+    const r = await attackBarbarian(ctx, { resourceCollect: { worldSwitchButton: { x: 82, y: 814 } } } as any, {
+      level: 24, count: 1, team: 1, teamPage: 'attack', usePotion: false,
+      levelMode: 'fixed', fortressEnabled: false, mode: 'vision',
+      visionMaxSweeps: 0,
+      visionDeps: { collect },
+    } as any);
+    expect(r.result).toBe('not_found');
+    expect(collect).toHaveBeenCalledTimes(1); // maxSweeps=0 只扫一轮
+  });
+
+  it('检测异常时回退 search：不抛异常', async () => {
+    const ctx = makeVisionCtx();
+    (ctx.detectImage as jest.Mock).mockRejectedValue(new Error('model gone'));
+    const r = await attackBarbarian(ctx, { resourceCollect: { worldSwitchButton: { x: 82, y: 814 } } } as any, {
+      level: 24, count: 1, team: 1, teamPage: 'attack', usePotion: false,
+      levelMode: 'fixed', fortressEnabled: false, mode: 'vision',
+    } as any);
+    // 走真实 collectVisionTargets，detectImage 抛错 → 回退 search，mock ctx 上找不到模板 → not_found
+    expect(r.result).toBe('not_found');
   });
 });
