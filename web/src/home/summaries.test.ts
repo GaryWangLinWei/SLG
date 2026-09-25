@@ -93,21 +93,21 @@ describe('summarizeCollectResources', () => {
 });
 
 describe('summarizeBarbarian', () => {
-  it('默认为 ±2 等级模式', () => {
-    expect(summarizeBarbarian(f())).toBe('L5±2 · 5次 · 队伍1');
+  it('默认等级范围', () => {
+    expect(summarizeBarbarian(f())).toBe('L3~7 · 5次 · 队伍1');
   });
 
-  it('固定等级模式不带后缀', () => {
-    expect(summarizeBarbarian(f({ attackBarbarianLevelMode: 'fixed' }))).toBe('L5 · 5次 · 队伍1');
+  it('自定义等级范围', () => {
+    expect(summarizeBarbarian(f({ attackBarbarianLevelMin: 3, attackBarbarianLevelMax: 7 }))).toBe('L3~7 · 5次 · 队伍1');
   });
 
-  it('±1 模式与自定义次数、队伍', () => {
+  it('自定义范围与次数、队伍', () => {
     expect(summarizeBarbarian(f({
-      attackBarbarianLevelMode: 'plusMinus1',
-      attackBarbarianLevel: 4,
+      attackBarbarianLevelMin: 3,
+      attackBarbarianLevelMax: 5,
       attackBarbarianCount: 20,
       attackBarbarianTeam: 3,
-    }))).toBe('L4±1 · 20次 · 队伍3');
+    }))).toBe('L3~5 · 20次 · 队伍3');
   });
 });
 

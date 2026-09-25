@@ -2,15 +2,7 @@ import type { HomeFeatures, TeamPageChoice } from '../../../../plugins/rok/homeF
 import { TEAM_PAGE_OPTIONS } from '../teamPage';
 import type { PanelProps } from '../types';
 
-type LevelMode = HomeFeatures['attackBarbarianLevelMode'];
-
 const TEAM_NUMBERS = [1, 2, 3, 4, 5];
-
-const LEVEL_MODE_OPTIONS: Array<{ value: LevelMode; label: string }> = [
-  { value: 'fixed', label: '固定' },
-  { value: 'plusMinus1', label: '±1' },
-  { value: 'plusMinus2', label: '±2' },
-];
 
 export function BarbarianPanel({ features, setFeatures, disabled }: PanelProps) {
   return (
@@ -52,13 +44,19 @@ export function BarbarianPanel({ features, setFeatures, disabled }: PanelProps) 
           </>
         )}
 
-        {/* 野蛮人等级 + 次数 */}
+        {/* 野蛮人等级范围 + 次数 */}
         <div className="flex items-center gap-2">
-          <span className="text-xs whitespace-nowrap w-16" style={{ color: 'var(--text-secondary)' }}>野蛮人等级</span>
+          <span className="text-xs whitespace-nowrap w-16" style={{ color: 'var(--text-secondary)' }}>等级下限</span>
           <input type="number" min={1} max={55}
-            value={features.attackBarbarianLevel}
+            value={features.attackBarbarianLevelMin}
             disabled={disabled}
-            onChange={(e) => setFeatures({ ...features, attackBarbarianLevel: Math.min(55, Math.max(1, Number(e.target.value) || 1)) })}
+            onChange={(e) => setFeatures({ ...features, attackBarbarianLevelMin: Math.min(55, Math.max(1, Number(e.target.value) || 1)) })}
+            className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs w-20" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
+          <span className="text-xs whitespace-nowrap ml-3" style={{ color: 'var(--text-secondary)' }}>等级上限</span>
+          <input type="number" min={1} max={55}
+            value={features.attackBarbarianLevelMax}
+            disabled={disabled}
+            onChange={(e) => setFeatures({ ...features, attackBarbarianLevelMax: Math.min(55, Math.max(1, Number(e.target.value) || 1)) })}
             className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs w-20" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
           <span className="text-xs whitespace-nowrap ml-3" style={{ color: 'var(--text-secondary)' }}>次数</span>
           <input type="number" min={1}
@@ -87,20 +85,6 @@ export function BarbarianPanel({ features, setFeatures, disabled }: PanelProps) 
           >
             {TEAM_PAGE_OPTIONS.map(opt => (<option key={opt.value} value={opt.value}>{opt.label}</option>))}
           </select>
-        </div>
-
-        {/* 打野等级范围 */}
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-2">
-            <span className="text-xs whitespace-nowrap w-16" style={{ color: 'var(--text-secondary)' }}>等级范围</span>
-            <select value={features.attackBarbarianLevelMode}
-              disabled={disabled}
-              onChange={(e) => setFeatures({ ...features, attackBarbarianLevelMode: e.target.value as LevelMode })}
-              className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}>
-              {LEVEL_MODE_OPTIONS.map(opt => (<option key={opt.value} value={opt.value}>{opt.label}</option>))}
-            </select>
-          </div>
-          <span className="text-[11px] pl-6" style={{ color: 'var(--text-muted)' }}>建议选择加减等级打野，防止一直打同一等级的野怪，跑太远</span>
         </div>
 
         {/* 循环间隔 */}

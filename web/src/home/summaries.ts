@@ -48,14 +48,8 @@ export function summarizeCollectResources(f: HomeFeatures): string {
   return `每 ${f.collectResourcesIntervalMinutes} 分钟`;
 }
 
-const BARBARIAN_LEVEL_SUFFIX: Record<HomeFeatures['attackBarbarianLevelMode'], string> = {
-  fixed: '',
-  plusMinus1: '±1',
-  plusMinus2: '±2',
-};
-
 export function summarizeBarbarian(f: HomeFeatures): string {
-  const level = `L${f.attackBarbarianLevel}${BARBARIAN_LEVEL_SUFFIX[f.attackBarbarianLevelMode]}`;
+  const level = `L${f.attackBarbarianLevelMin}~${f.attackBarbarianLevelMax}`;
   return `${level} · ${f.attackBarbarianCount}次 · 队伍${f.attackBarbarianTeam}`;
 }
 

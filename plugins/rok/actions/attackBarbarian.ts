@@ -62,15 +62,22 @@ export type AttackBarbarianResult =
   | 'success' | 'not_found' | 'no_march_button' | 'no_biandui'
   | 'team_unavailable' | 'stamina_insufficient' | 'zhuzha_timeout';
 
-export type AttackLevelMode = 'fixed' | 'plusMinus1' | 'plusMinus2';
+/** 等级范围 clamp 到 [1, BARB_MAX_LEVEL] 后的合法区间（升序） */
+export function clampLevelRange(minLevel: number, maxLevel: number): number[] {
+  const lo = Math.min(BARB_MAX_LEVEL, Math.max(1, Math.round(Math.min(minLevel, maxLevel))));
+  const hi = Math.min(BARB_MAX_LEVEL, Math.max(1, Math.round(Math.max(minLevel, maxLevel))));
+  const out: number[] = [];
+  for (let lv = lo; lv <= hi; lv++) out.push(lv);
+  return out;
+}
 
 export interface AttackBarbarianParams {
-  level: number;
+  levelMin: number;
+  levelMax: number;
   count: number;
   team: number;
   teamPage: TeamPage;
   usePotion: boolean;
-  levelMode: AttackLevelMode;
   /** 已开启野蛮人城寨：走完整逻辑（点野蛮人页签 + 按范围设级）；未开启则跳过这两步 */
   fortressEnabled: boolean;
   /** 打野方式：search=搜索面板（默认），vision=YOLO 全屏扫描 */
@@ -81,26 +88,6 @@ export interface AttackBarbarianParams {
   visionUncertainLevel?: 'attack' | 'skip';
   /** vision 模式依赖（测试注入用；生产用默认实现） */
   visionDeps?: { collect: typeof collectVisionTargets };
-}
-
-const LEVEL_MODE_DELTA: Record<AttackLevelMode, number> = {
-  fixed: 0,
-  plusMinus1: 1,
-  plusMinus2: 2,
-};
-
-export function isAttackLevelMode(v: unknown): v is AttackLevelMode {
-  return v === 'fixed' || v === 'plusMinus1' || v === 'plusMinus2';
-}
-
-/** 按模式得到本次打野允许的等级范围（已 clamp 到 [1, maxLevel]），升序 */
-export function levelRange(target: number, maxLevel: number, mode: AttackLevelMode): number[] {
-  const delta = LEVEL_MODE_DELTA[mode];
-  const lo = Math.max(1, target - delta);
-  const hi = Math.min(maxLevel, target + delta);
-  const out: number[] = [];
-  for (let lv = lo; lv <= hi; lv++) out.push(lv);
-  return out;
 }
 
 /** 在范围内从 start 开始按就近（±1, ±2...）排列，不越出 range */
@@ -543,12 +530,10 @@ export async function attackBarbarian(
   const { team, teamPage, usePotion } = params;
   const fortressEnabled = params.fortressEnabled === true;
   const count = Math.max(1, Math.round(params.count) || 1);
-  const baseLevel = Math.min(Math.max(1, Math.round(params.level)), BARB_MAX_LEVEL);
-  const levelMode = isAttackLevelMode(params.levelMode) ? params.levelMode : 'plusMinus2';
-  // 本轮允许的等级范围（固定/±1/±2），每次攻击在范围内随机起点，搜不到只在本范围内回退
-  const allowedLevels = new Set(levelRange(baseLevel, BARB_MAX_LEVEL, levelMode));
-  const modeLabel = levelMode === 'fixed' ? '固定' : `±${LEVEL_MODE_DELTA[levelMode]}`;
-  ctx.log(`=== 自动打野 基准Lv.${baseLevel}（${modeLabel}）队伍${team} 共${count}次 野蛮人城寨=${fortressEnabled ? '已开启' : '未开启'} ===`);
+  // 本轮允许的等级范围 [min,max]（clamp 到 [1,55]），每次攻击在范围内随机起点，搜不到只在本范围内回退
+  const allowedLevels = new Set(clampLevelRange(params.levelMin, params.levelMax));
+  const rangeLabel = `${Math.min(...allowedLevels)}~${Math.max(...allowedLevels)}`;
+  ctx.log(`=== 自动打野 Lv.${rangeLabel} 队伍${team} 共${count}次 野蛮人城寨=${fortressEnabled ? '已开启' : '未开启'} ===`);
 
   // 预备：OCR 队伍计数，满队跳过
   if (!await hasFreeTeam(ctx)) {
@@ -564,9 +549,8 @@ export async function attackBarbarian(
 
   for (let i = 0; i < count; i++) {
     // 每次攻击都在允许范围内随机一个搜索起点等级
-    const candidates = levelRange(baseLevel, BARB_MAX_LEVEL, levelMode);
-    const startLevel = pickRandomLevel(candidates, Math.random);
-    ctx.log(`--- 第 ${i + 1}/${count} 次攻击，本次搜索 Lv.${startLevel}（范围 ${candidates[0]}-${candidates[candidates.length - 1]}）---`);
+    const startLevel = pickRandomLevel([...allowedLevels], Math.random);
+    ctx.log(`--- 第 ${i + 1}/${count} 次攻击，本次搜索 Lv.${startLevel}（范围 ${rangeLabel}）---`);
 
     if (i === 0) {
       await ctx.tapRect(SEARCH_ENTRY_RECT.x1, SEARCH_ENTRY_RECT.y1, SEARCH_ENTRY_RECT.x2, SEARCH_ENTRY_RECT.y2);

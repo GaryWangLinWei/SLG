@@ -417,13 +417,19 @@ export function useHomeLoop() {
         if (!isTeamPageChoice(merged.rallyFortTeamPage)) merged.rallyFortTeamPage = DEFAULT_FEATURES.rallyFortTeamPage;
         if (!isTeamPageChoice(merged.resourceGatherTeamPage)) merged.resourceGatherTeamPage = DEFAULT_FEATURES.resourceGatherTeamPage;
         if (!isTeamPageChoice(merged.gemGatherTeamPage)) merged.gemGatherTeamPage = DEFAULT_FEATURES.gemGatherTeamPage;
-        if (typeof merged.attackBarbarianLevel !== 'number') merged.attackBarbarianLevel = DEFAULT_FEATURES.attackBarbarianLevel;
+        // 旧配置迁移：level+levelMode → levelMin/levelMax（旧字段存在且新字段缺失时）
+        if (typeof merged.attackBarbarianLevel === 'number' && typeof merged.attackBarbarianLevelMin !== 'number') {
+          const delta = merged.attackBarbarianLevelMode === 'fixed' ? 0 : merged.attackBarbarianLevelMode === 'plusMinus1' ? 1 : 2;
+          merged.attackBarbarianLevelMin = Math.max(1, merged.attackBarbarianLevel - delta);
+          merged.attackBarbarianLevelMax = Math.min(55, merged.attackBarbarianLevel + delta);
+        }
+        if (typeof merged.attackBarbarianLevelMin !== 'number') merged.attackBarbarianLevelMin = DEFAULT_FEATURES.attackBarbarianLevelMin;
+        if (typeof merged.attackBarbarianLevelMax !== 'number') merged.attackBarbarianLevelMax = DEFAULT_FEATURES.attackBarbarianLevelMax;
         if (typeof merged.attackBarbarianCount !== 'number') merged.attackBarbarianCount = DEFAULT_FEATURES.attackBarbarianCount;
         if (typeof merged.attackBarbarianTeam !== 'number') merged.attackBarbarianTeam = DEFAULT_FEATURES.attackBarbarianTeam;
         if (!isTeamPageChoice(merged.attackBarbarianTeamPage)) merged.attackBarbarianTeamPage = DEFAULT_FEATURES.attackBarbarianTeamPage;
         if (typeof merged.attackBarbarianUsePotion !== 'boolean') merged.attackBarbarianUsePotion = DEFAULT_FEATURES.attackBarbarianUsePotion;
         if (typeof merged.attackBarbarianIntervalMinutes !== 'number') merged.attackBarbarianIntervalMinutes = DEFAULT_FEATURES.attackBarbarianIntervalMinutes;
-        if (!['fixed', 'plusMinus1', 'plusMinus2'].includes(merged.attackBarbarianLevelMode)) merged.attackBarbarianLevelMode = DEFAULT_FEATURES.attackBarbarianLevelMode;
         if (typeof merged.attackBarbarianFortressEnabled !== 'boolean') merged.attackBarbarianFortressEnabled = DEFAULT_FEATURES.attackBarbarianFortressEnabled;
         if (typeof merged.autoAttackBarbarian !== 'boolean') merged.autoAttackBarbarian = DEFAULT_FEATURES.autoAttackBarbarian;
         if (typeof merged.rallyFortDowngrade !== 'boolean') merged.rallyFortDowngrade = DEFAULT_FEATURES.rallyFortDowngrade;
@@ -800,7 +806,7 @@ export function useHomeLoop() {
       features.autoExplore ||
       (features.autoWorldChat && features.worldChatMessages.some((m: string) => m.trim())) ||
       (features.autoRallyFort && features.rallyFortLevel > 0) ||
-      (features.autoAttackBarbarian && features.attackBarbarianLevel > 0 && !isFeatureLocked('attackBarbarian')) ||
+      (features.autoAttackBarbarian && features.attackBarbarianLevelMin > 0 && !isFeatureLocked('attackBarbarian')) ||
       (features.gemGatherEnabled && (features.gemGatherEnabled && features.gemGatherMode === 'focus')) ||
       (features.gemGatherEnabled && features.gemGatherTeams.some((t: number) => t)) ||
       features.autoCaveExplore ||
@@ -967,7 +973,7 @@ export function useHomeLoop() {
       if (f.collectResources) exp.add('collect');
       if (f.gatherResources && f.gatherTasks.some((t: any) => t.type)) exp.add('gather');
       if (f.autoRallyFort && f.rallyFortLevel > 0) exp.add('rally-fort');
-      if (f.autoAttackBarbarian && f.attackBarbarianLevel > 0 && !isFeatureLocked('attackBarbarian') && !barbarianExhausted) exp.add('attack-barbarian');
+      if (f.autoAttackBarbarian && f.attackBarbarianLevelMin > 0 && !isFeatureLocked('attackBarbarian') && !barbarianExhausted) exp.add('attack-barbarian');
       if (f.joinRallyEnabled && !isFeatureLocked('joinRally')) exp.add('join-rally');
       if (f.autoCaveExplore) exp.add('cave');
       if (f.gemGatherEnabled && f.shareGemEnabled && !isFeatureLocked('shareGem')) exp.add('share-gem');
@@ -1453,7 +1459,7 @@ export function useHomeLoop() {
           // 切号后重置循环次数计数，并解除打野耗尽标记（让新账号重新开始打野）
           if (cooldownResetSeq !== countSeq) { countSeq = cooldownResetSeq; ranCount = 0; barbarianExhausted = false; }
           if (offlineActive) { await sleep(30); continue; }
-          const enabled = featuresRef.current.autoAttackBarbarian && featuresRef.current.attackBarbarianLevel > 0 && !featuresRef.current.autoWorldChat && !isFeatureLocked('attackBarbarian') && !barbarianExhausted;
+          const enabled = featuresRef.current.autoAttackBarbarian && featuresRef.current.attackBarbarianLevelMin > 0 && !featuresRef.current.autoWorldChat && !isFeatureLocked('attackBarbarian') && !barbarianExhausted;
           if (enabled && !isStopped()) {
             // 抬抢占旗：让其它普通循环在 acquireLock 处让路，打野优先拿锁
             barbarianPreempt = true;
@@ -1472,7 +1478,7 @@ export function useHomeLoop() {
             if (offlineActive) { releaseLock(); barbarianPreempt = false; await sleep(30); continue; }
             await ensureGameRunning();
             try {
-              const createResult = await createTask(currentAccountId, 'com.rok.automation', 'attack-barbarian', { level: featuresRef.current.attackBarbarianLevel, count: featuresRef.current.attackBarbarianCount, team: featuresRef.current.attackBarbarianTeam, teamPage: featuresRef.current.attackBarbarianTeamPage, usePotion: featuresRef.current.attackBarbarianUsePotion, levelMode: featuresRef.current.attackBarbarianLevelMode, fortressEnabled: featuresRef.current.attackBarbarianFortressEnabled, mode: featuresRef.current.attackBarbarianMode, visionMaxSweeps: featuresRef.current.attackBarbarianVisionMaxSweeps, visionUncertainLevel: featuresRef.current.attackBarbarianVisionUncertainLevel });
+              const createResult = await createTask(currentAccountId, 'com.rok.automation', 'attack-barbarian', { levelMin: featuresRef.current.attackBarbarianLevelMin, levelMax: featuresRef.current.attackBarbarianLevelMax, count: featuresRef.current.attackBarbarianCount, team: featuresRef.current.attackBarbarianTeam, teamPage: featuresRef.current.attackBarbarianTeamPage, usePotion: featuresRef.current.attackBarbarianUsePotion, fortressEnabled: featuresRef.current.attackBarbarianFortressEnabled, mode: featuresRef.current.attackBarbarianMode, visionMaxSweeps: featuresRef.current.attackBarbarianVisionMaxSweeps, visionUncertainLevel: featuresRef.current.attackBarbarianVisionUncertainLevel });
               if (createResult.success) {
                 ran = true;
                 runningTaskIdsRef.current = [...runningTaskIdsRef.current, createResult.task.id];
@@ -1497,7 +1503,7 @@ export function useHomeLoop() {
                   setExpiredMessage('激活码已到期，请重新激活');
                   refreshStatus();
                 } else {
-                  pushLog(`${isSuccess ? '✅' : isStamina ? '🔋' : '⚠️'} 打野 Lv.${featuresRef.current.attackBarbarianLevel} ×${featuresRef.current.attackBarbarianCount} 队伍${featuresRef.current.attackBarbarianTeam} ${isSuccess ? '完成' : isStamina ? '行动力不足' : '未完成'}`);
+                  pushLog(`${isSuccess ? '✅' : isStamina ? '🔋' : '⚠️'} 打野 Lv.${featuresRef.current.attackBarbarianLevelMin}~${featuresRef.current.attackBarbarianLevelMax} ×${featuresRef.current.attackBarbarianCount} 队伍${featuresRef.current.attackBarbarianTeam} ${isSuccess ? '完成' : isStamina ? '行动力不足' : '未完成'}`);
                   markRoundDone('attack-barbarian', isSuccess);
                 }
               }

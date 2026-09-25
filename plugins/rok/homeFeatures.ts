@@ -43,7 +43,8 @@ export interface HomeFeatures {
   rallyFortFallbackTroopType: 'any' | 'infantry' | 'cavalry' | 'archer';
   rallyFortTroopType: 'any' | 'infantry' | 'cavalry' | 'archer';
   autoAttackBarbarian: boolean;
-  attackBarbarianLevel: number;
+  attackBarbarianLevelMin: number;
+  attackBarbarianLevelMax: number;
   attackBarbarianCount: number;
   attackBarbarianTeam: number;
   attackBarbarianTeamPage: TeamPageChoice;
@@ -53,7 +54,6 @@ export interface HomeFeatures {
   /** 自动打野循环次数：最多执行多少批，0 表示无限循环 */
   attackBarbarianLoopCount: number;
   /** 打野等级范围：固定 / ±1 / ±2，每次攻击在范围内随机起点 */
-  attackBarbarianLevelMode: 'fixed' | 'plusMinus1' | 'plusMinus2';
   /** 已开启野蛮人城寨：勾选则点野蛮人页签并按等级设级，未勾选则跳过这两步 */
   attackBarbarianFortressEnabled: boolean;
   /** 打野方式：search = 传统滑动搜索，vision = YOLO 视觉检测 */
@@ -171,14 +171,14 @@ export const DEFAULT_HOME_FEATURES: HomeFeatures = {
   rallyFortFallbackTroopType: 'any',
   rallyFortTroopType: 'any',
   autoAttackBarbarian: false,
-  attackBarbarianLevel: 5,
+  attackBarbarianLevelMin: 3,
+  attackBarbarianLevelMax: 7,
   attackBarbarianCount: 5,
   attackBarbarianTeam: 1,
   attackBarbarianTeamPage: 'attack',
   attackBarbarianUsePotion: true,
   attackBarbarianIntervalMinutes: 10,
   attackBarbarianLoopCount: 0,
-  attackBarbarianLevelMode: 'plusMinus2',
   attackBarbarianFortressEnabled: true,
   attackBarbarianMode: 'search',
   attackBarbarianVisionMaxSweeps: 4,

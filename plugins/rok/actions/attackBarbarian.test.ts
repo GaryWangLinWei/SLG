@@ -1,9 +1,8 @@
 import {
   attackBarbarian,
-  levelRange,
+  clampLevelRange,
   fallbackOrderWithinRange,
   pickRandomLevel,
-  AttackLevelMode,
 } from './attackBarbarian';
 
 // 预检会走 ocrService.readTeamCount；mock 掉避免真实 OCR。返回有空闲队伍的计数。
@@ -20,17 +19,17 @@ jest.mock('../utils/zhuzhaRing', () => ({
   detectZhuzhaRingFile: jest.fn(async () => ({ found: true, ratio: 0.5 })),
 }));
 
-describe('levelRange', () => {
-  const cases: Array<[number, AttackLevelMode, number[]]> = [
-    [10, 'fixed', [10]],
-    [10, 'plusMinus1', [9, 10, 11]],
-    [10, 'plusMinus2', [8, 9, 10, 11, 12]],
-    [1, 'plusMinus1', [1, 2]],          // clamp 下界
-    [40, 'plusMinus2', [38, 39, 40]],   // clamp 上界
-    [2, 'plusMinus2', [1, 2, 3, 4]],
+describe('clampLevelRange', () => {
+  const cases: Array<[number, number, number[]]> = [
+    [10, 10, [10]],
+    [9, 11, [9, 10, 11]],
+    [8, 12, [8, 9, 10, 11, 12]],
+    [1, 2, [1, 2]],           // clamp 下界
+    [38, 40, [38, 39, 40]],   // clamp 上界
+    [12, 8, [8, 9, 10, 11, 12]], // min>max 自动交换
   ];
-  it.each(cases)('目标 %p / %s → %p', (target, mode, expected) => {
-    expect(levelRange(target, 40, mode)).toEqual(expected);
+  it.each(cases)('范围 %p~%p → %p', (minLevel, maxLevel, expected) => {
+    expect(clampLevelRange(minLevel, maxLevel)).toEqual(expected);
   });
 });
 
@@ -88,8 +87,8 @@ describe('attackBarbarian vision 模式', () => {
     const ctx = makeVisionCtx();
     const collect = jest.fn().mockResolvedValue([]);
     const r = await attackBarbarian(ctx, { resourceCollect: { worldSwitchButton: { x: 82, y: 814 } } } as any, {
-      level: 24, count: 1, team: 1, teamPage: 'attack', usePotion: false,
-      levelMode: 'fixed', fortressEnabled: false, mode: 'vision',
+      levelMin: 24, levelMax: 24, count: 1, team: 1, teamPage: 'attack', usePotion: false,
+      fortressEnabled: false, mode: 'vision',
       visionMaxSweeps: 0,
       visionDeps: { collect },
     } as any);
@@ -101,8 +100,8 @@ describe('attackBarbarian vision 模式', () => {
     const ctx = makeVisionCtx();
     (ctx.detectImage as jest.Mock).mockRejectedValue(new Error('model gone'));
     const r = await attackBarbarian(ctx, { resourceCollect: { worldSwitchButton: { x: 82, y: 814 } } } as any, {
-      level: 24, count: 1, team: 1, teamPage: 'attack', usePotion: false,
-      levelMode: 'fixed', fortressEnabled: false, mode: 'vision',
+      levelMin: 24, levelMax: 24, count: 1, team: 1, teamPage: 'attack', usePotion: false,
+      fortressEnabled: false, mode: 'vision',
     } as any);
     // 走真实 collectVisionTargets，detectImage 抛错 → 回退 search，mock ctx 上找不到模板 → not_found
     expect(r.result).toBe('not_found');
@@ -123,8 +122,8 @@ describe('attackBarbarian vision 模式', () => {
     });
     const collect = jest.fn().mockResolvedValue([]);
     const r = await attackBarbarian(ctx, { resourceCollect: { worldSwitchButton: { x: 82, y: 814 } } } as any, {
-      level: 24, count: 1, team: 1, teamPage: 'attack', usePotion: false,
-      levelMode: 'fixed', fortressEnabled: false, mode: 'vision',
+      levelMin: 24, levelMax: 24, count: 1, team: 1, teamPage: 'attack', usePotion: false,
+      fortressEnabled: false, mode: 'vision',
       visionMaxSweeps: 0,
       visionDeps: { collect },
     } as any);
