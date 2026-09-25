@@ -12,14 +12,16 @@ export class PluginManager {
   private stateDetector?: YoloDetector;
   private heroDetector?: YoloDetector;
   private bigGemDetector?: YoloDetector;
+  private barbarianDetector?: YoloDetector;
 
-  constructor(device: Device, vision: Vision, yoloDetector?: YoloDetector, stateDetector?: YoloDetector, heroDetector?: YoloDetector, bigGemDetector?: YoloDetector) {
+  constructor(device: Device, vision: Vision, yoloDetector?: YoloDetector, stateDetector?: YoloDetector, heroDetector?: YoloDetector, bigGemDetector?: YoloDetector, barbarianDetector?: YoloDetector) {
     this.device = device;
     this.vision = vision;
     this.yoloDetector = yoloDetector;
     this.stateDetector = stateDetector;
     this.heroDetector = heroDetector;
     this.bigGemDetector = bigGemDetector;
+    this.barbarianDetector = barbarianDetector;
   }
 
   register(plugin: Plugin): void {
@@ -58,7 +60,7 @@ export class PluginManager {
     const action = plugin.actions.find(a => a.id === actionId);
     if (!action) throw new Error(`Action ${actionId} not found in plugin ${pluginId}`);
 
-    const ctx = new PluginContext(this.device, this.vision, config, checkStop, logCallback, this.yoloDetector, this.stateDetector, this.heroDetector, this.bigGemDetector);
+    const ctx = new PluginContext(this.device, this.vision, config, checkStop, logCallback, this.yoloDetector, this.stateDetector, this.heroDetector, this.bigGemDetector, this.barbarianDetector);
     await action.run(ctx, config);
   }
 }

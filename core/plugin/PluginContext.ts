@@ -6,6 +6,27 @@ import { Device, SwipeHumanOptions } from '../device';
 import { Vision } from '../vision';
 import { YoloDetector, Detection } from '../vision/YoloDetector';
 
+/**
+ * 固定 UI 区域（1600×900 坐标）：野蛮人不会出现在这些区域，
+ * 用于过滤 YOLO 在 UI 元素（红色角标/聊天链接/工具栏图标）上的偶发误检。
+ */
+const BARBARIAN_UI_EXCLUDE_REGIONS: Array<[number, number, number, number]> = [
+  [0, 0, 1600, 55],      // 顶栏（服务器/坐标/资源）
+  [1320, 0, 1600, 180],  // 右上小地图
+  [1465, 180, 1600, 740],// 右侧指挥官栏
+  [0, 755, 1600, 900],   // 底部聊天栏
+  [1230, 680, 1600, 900],// 右下功能按钮
+  [0, 700, 260, 900],    // 左下主城按钮
+];
+
+function isInUiRegion(x: number, y: number): boolean {
+  // 检测框中心落在 UI 区域内则丢弃；截图非 1600×900 时按宽高比归一后仍可用
+  for (const [x1, y1, x2, y2] of BARBARIAN_UI_EXCLUDE_REGIONS) {
+    if (x >= x1 && x <= x2 && y >= y1 && y <= y2) return true;
+  }
+  return false;
+}
+
 export class PluginContext {
   private logOutput: (msg: string) => void;
   private cache: Map<string, { x: number; y: number }> = new Map();
@@ -18,7 +39,8 @@ export class PluginContext {
     private yoloDetector?: YoloDetector,
     private stateDetector?: YoloDetector,
     private heroDetector?: YoloDetector,
-    private bigGemDetector?: YoloDetector
+    private bigGemDetector?: YoloDetector,
+    private barbarianDetector?: YoloDetector
   ) {
     this.logOutput = logCallback ?? ((msg: string) => console.log(msg));
   }
@@ -625,6 +647,27 @@ export class PluginContext {
     this.checkCancellation();
     if (!this.stateDetector) return [];
     return this.stateDetector.detect(imagePath, threshold, 0.45, classIndices);
+  }
+
+  /**
+   * 截图并用野蛮人模型（barbarian.onnx）检测地图上的野蛮人斧头标记，自动清理临时文件。
+   * 模型输入 1280×1280。会过滤固定 UI 区域（顶栏/小地图/右侧栏/聊天栏/底部按钮）的误检。
+   * 游戏坐标按 1600×900 设计。
+   */
+  async detectBarbariansWithScreenshot(threshold: number = 0.5): Promise<Detection[]> {
+    this.checkCancellation();
+    if (!this.barbarianDetector) return [];
+
+    const screenshotBuffer = await this.device.screenshot();
+    const tempPath = path.join(os.tmpdir(), `barbarian-${Date.now()}.png`);
+    await fs.writeFile(tempPath, screenshotBuffer);
+
+    try {
+      const dets = await this.barbarianDetector.detect(tempPath, threshold, 0.45, [0]);
+      return dets.filter(d => !isInUiRegion(d.x, d.y));
+    } finally {
+      await fs.unlink(tempPath).catch(() => {});
+    }
   }
 
   /**

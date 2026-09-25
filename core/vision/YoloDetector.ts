@@ -11,6 +11,24 @@ export function extractSquareModelSize(dims?: readonly unknown[]): number {
   return Number.isFinite(h) && Number.isFinite(w) && h > 0 && h === w ? h : 640;
 }
 
+/**
+ * 从 InferenceSession 读取方形输入尺寸（如 640/1280）。
+ * onnxruntime-node 各版本 inputMetadata 形状不一：可能是
+ *   - 字典 { [inputName]: { dimensions: [...] } }（旧代码假设）
+ *   - 数组 [{ name, shape: [1,3,H,W] }]
+ * 也可能完全缺失（回退 640，gem/state/hero 等旧模型均为 640）。
+ */
+export function extractSessionModelSize(session: ort.InferenceSession): number {
+  const inputName = session.inputNames[0];
+  const meta = (session as any).inputMetadata;
+  if (Array.isArray(meta)) {
+    const entry = meta.find((m: any) => m?.name === inputName) ?? meta[0];
+    return extractSquareModelSize(entry?.shape ?? entry?.dimensions);
+  }
+  const dims = meta?.[inputName]?.dimensions ?? meta?.[inputName]?.shape;
+  return extractSquareModelSize(dims);
+}
+
 export class YoloDetector {
   private session: ort.InferenceSession | null = null;
   private modelSize: number = 640;
@@ -31,9 +49,8 @@ export class YoloDetector {
       executionProviders: ['cpu'],
     });
 
+    this.modelSize = extractSessionModelSize(this.session);
     const inputName = this.session.inputNames[0];
-    const inputMetadata = (this.session as any).inputMetadata?.[inputName];
-    this.modelSize = extractSquareModelSize(inputMetadata?.dimensions);
 
     // 预热：跑一次空推理让 ONNX 初始化内部 buffer
     const dummyInput = new Float32Array(3 * this.modelSize * this.modelSize);

@@ -20,6 +20,7 @@ class PluginService {
   private stateDetector: YoloDetector | null = null;
   private heroDetector: YoloDetector | null = null;
   private bigGemDetector: YoloDetector | null = null;
+  private barbarianDetector: YoloDetector | null = null;
 
   async initYoloDetector(): Promise<void> {
     const modelPath = path.join(getModelsDir(), 'gem.onnx');
@@ -57,6 +58,15 @@ class PluginService {
       console.warn('[PluginService] bigGem model not found at', bigGemModelPath, '- bigGem detection disabled:', err.message);
       this.bigGemDetector = null;
     }
+
+    const barbarianModelPath = path.join(getModelsDir(), 'barbarian.onnx');
+    try {
+      this.barbarianDetector = await YoloDetector.create(barbarianModelPath);
+      console.log('[PluginService] barbarian detector initialized');
+    } catch (err: any) {
+      console.warn('[PluginService] barbarian model not found at', barbarianModelPath, '- barbarian detection disabled:', err.message);
+      this.barbarianDetector = null;
+    }
   }
 
   /**
@@ -67,7 +77,7 @@ class PluginService {
     const device = deviceService.getDevice(accountId);
     if (!device) throw new Error(`账号 ${accountId} 设备未连接，请先连接`);
 
-    const manager = new PluginManager(device, this.vision, this.yoloDetector ?? undefined, this.stateDetector ?? undefined, this.heroDetector ?? undefined, this.bigGemDetector ?? undefined);
+    const manager = new PluginManager(device, this.vision, this.yoloDetector ?? undefined, this.stateDetector ?? undefined, this.heroDetector ?? undefined, this.bigGemDetector ?? undefined, this.barbarianDetector ?? undefined);
     ALL_PLUGINS.forEach(p => manager.register(p));
     return manager;
   }
