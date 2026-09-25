@@ -18,6 +18,7 @@ export function BarbarianPanel({ features, setFeatures, disabled }: PanelProps) 
             <option value="search">搜索面板</option>
             <option value="vision">视野识别</option>
           </select>
+          <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>进入K1后无法通过搜索面板刷新野怪，需用图像识别</span>
         </div>
         {features.attackBarbarianMode === 'vision' && (
           <>
