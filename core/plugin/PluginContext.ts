@@ -656,7 +656,10 @@ export class PluginContext {
    */
   async detectBarbariansWithScreenshot(threshold: number = 0.5, screenshot?: Buffer): Promise<Detection[]> {
     this.checkCancellation();
-    if (!this.barbarianDetector) return [];
+    if (!this.barbarianDetector) {
+      this.logOutput('[vision] ⚠️ barbarianDetector 未加载（模型初始化失败？），返回空候选');
+      return [];
+    }
 
     // 支持外部传入截图（如 vision 候选收集，避免重复截图）
     const screenshotBuffer = screenshot ?? (await this.device.screenshot());
