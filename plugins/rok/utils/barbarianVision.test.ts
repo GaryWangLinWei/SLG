@@ -17,11 +17,11 @@ function makeCtx(dets: Array<{ x: number; y: number; width: number; height: numb
 describe('collectVisionTargets', () => {
   const reader = { readLevel: jest.fn() } as any;
 
-  it('范围命中 + uncertain(attack) 进入候选，范围外丢弃，按置信度降序', async () => {
+  it('范围命中 + uncertain(attack) 进入候选，范围外丢弃，按距屏幕中心升序', async () => {
     reader.readLevel
-      .mockResolvedValueOnce({ level: 24, confidence: 0.9 })   // det conf 0.95 → in-range
-      .mockResolvedValueOnce({ level: 50, confidence: 0.9 })   // det conf 0.90 → out of range
-      .mockResolvedValueOnce(null);                            // det conf 0.85 → uncertain
+      .mockResolvedValueOnce({ level: 50, confidence: 0.9 })   // (200,200) → out of range
+      .mockResolvedValueOnce({ level: 24, confidence: 0.9 })   // (400,200) → in-range
+      .mockResolvedValueOnce(null);                            // (600,200) → uncertain
     const ctx = makeCtx([
       { x: 200, y: 200, width: 30, height: 26, confidence: 0.85 },
       { x: 400, y: 200, width: 30, height: 26, confidence: 0.95 },
@@ -29,9 +29,10 @@ describe('collectVisionTargets', () => {
     ]);
     const targets = await collectVisionTargets(ctx, reader, new Set([24, 25]), 'attack');
     expect(ctx.detectBarbariansWithScreenshot).toHaveBeenCalledWith(0.5, expect.any(Buffer));
-    expect(targets.map((t) => t.conf)).toEqual([0.95, 0.85]);
-    expect(targets[0].level).toBe(24);
-    expect(targets[1].level).toBeNull();
+    // 距屏幕中心 (800,450) 升序：(600,200) 最近 → (400,200)（(200,200) 范围外已丢弃）
+    expect(targets.map((t) => t.conf)).toEqual([0.90, 0.95]);
+    expect(targets[0].level).toBeNull();  // (600,200) 读不出
+    expect(targets[1].level).toBe(24);
   });
 
   it('uncertain=skip 时只留确定命中的', async () => {

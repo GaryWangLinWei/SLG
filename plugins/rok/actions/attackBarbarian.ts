@@ -14,6 +14,7 @@ import * as path from 'path';
 import * as fsp from 'fs/promises';
 import sharp from 'sharp';
 import { BadgeLevelReader, collectVisionTargets, VisionTarget } from '../utils/barbarianVision';
+import { zoomOutToWorld } from './gatherGem';
 
 const TEMPLATE_DIR = getTemplatesDir();
 const BARB_MAX_LEVEL = 55;
@@ -620,18 +621,40 @@ export async function attackBarbarian(
   return { result: 'success' };
 }
 
-/** vision 扫描的平移序列（蛇形）：右 → 下 → 左 → 下，每次约半屏 */
-const VISION_SWEEPS: Array<[number, number, number, number]> = [
-  [1100, 450, 500, 450],
-  [800, 650, 800, 250],
-  [500, 450, 1100, 450],
-  [800, 250, 800, 650],
-];
+/**
+ * 螺旋扫描：第 step 步（1-based）的视野累计位移，单位=半屏（x:800, y:450）。
+ * 方向序列 右1 → 下1 → 左2 → 上2 → 右3 → 下3 → …（标准方形螺旋）。
+ */
+export function spiralViewOffset(step: number): { vx: number; vy: number } {
+  let vx = 0, vy = 0;
+  let leg = 1, dir = 0, remaining = leg; // dir: 0=右 1=下 2=左 3=上
+  for (let s = 1; s <= step; s++) {
+    if (dir === 0) vx += 1;
+    else if (dir === 1) vy += 1;
+    else if (dir === 2) vx -= 1;
+    else vy -= 1;
+    remaining--;
+    if (remaining === 0) {
+      dir = (dir + 1) % 4;
+      if (dir % 2 === 0) leg++;
+      remaining = leg;
+    }
+  }
+  return { vx, vy };
+}
 
+/**
+ * vision 第 sweep 屏的平移：从螺旋第 sweep-1 步位移到第 sweep 步。
+ * 拖拽方向与视野位移相反（拖地图反方向露出新区域）；单次拖拽距离 clamp 到屏幕内。
+ */
 async function sweepMap(ctx: PluginContext, sweep: number): Promise<void> {
-  const [x1, y1, x2, y2] = VISION_SWEEPS[(sweep - 1) % VISION_SWEEPS.length];
-  ctx.log(`  [vision] 平移地图 (${x1},${y1})→(${x2},${y2})`);
-  await ctx.swipe(x1, y1, x2, y2, 600);
+  const prev = spiralViewOffset(sweep - 1);
+  const cur = spiralViewOffset(sweep);
+  const CLAMP_X = 700, CLAMP_Y = 350;
+  const dx = Math.max(-CLAMP_X, Math.min(CLAMP_X, (cur.vx - prev.vx) * 800));
+  const dy = Math.max(-CLAMP_Y, Math.min(CLAMP_Y, (cur.vy - prev.vy) * 450));
+  ctx.log(`  [vision] 螺旋平移 第${sweep}步：拖拽 (${800},${450})→(${800 - dx},${450 - dy})`);
+  await ctx.swipe(800, 450, 800 - dx, 450 - dy, 600);
   await ctx.sleep(1.5);
 }
 
@@ -648,6 +671,8 @@ async function runVisionAttack(
   const collect = params.visionDeps?.collect ?? collectVisionTargets;
 
   ctx.log(`=== 自动打野(vision) 共${count}次 maxSweeps=${maxSweeps} uncertain=${uncertain} ===`);
+  // 抬高视野：复用分享宝石矿的「长按城内外切换按钮 + 点缩放点」方法（自带 tequan 校验重试）
+  await zoomOutToWorld(ctx, { x: Math.round((WORLD_SWITCH_BUTTON_RECT.x1 + WORLD_SWITCH_BUTTON_RECT.x2) / 2), y: Math.round((WORLD_SWITCH_BUTTON_RECT.y1 + WORLD_SWITCH_BUTTON_RECT.y2) / 2) });
   let attacked = 0;
   let first = true;
 
