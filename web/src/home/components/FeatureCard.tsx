@@ -107,11 +107,12 @@ export function FeatureCard({ def, features, setFeatures, options, locked, onOpe
         </span>
       </div>
 
-      {/* 未开启且可开启时用 text-muted（对比度 4.6:1）；仅锁定/被压制才退到 disabled 色 */}
+      {/* 未开启且可开启时用 text-muted（对比度 4.6:1）；仅锁定/被压制才退到 disabled 色；
+          disabledHint（如敬请期待）用 amber 高亮，明确传达"占位中" */}
       <div
-        className="truncate text-xs"
+        className={`truncate text-xs ${def.disabledHint ? 'font-medium text-amber-500' : ''}`}
         title={summary}
-        style={{ color: on ? 'var(--text-secondary)' : disabled ? 'var(--text-disabled)' : 'var(--text-muted)' }}
+        style={{ color: def.disabledHint ? undefined : on ? 'var(--text-secondary)' : disabled ? 'var(--text-disabled)' : 'var(--text-muted)' }}
       >
         {summary}
       </div>
