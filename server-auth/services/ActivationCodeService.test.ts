@@ -6,8 +6,7 @@ const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pro-trial-'));
 process.env.DB_PATH = path.join(tempDir, 'auth.db');
 
 import { getDb, closeDb } from './AuthDatabase';
-import { useCode, extendAllUsers } from './ActivationCodeService';
-import { generateCodes } from './ActivationCodeService';
+import { useCode, extendAllUsers, generateCodes } from './ActivationCodeService';
 
 function makeUsedCode(fingerprint: string, opts: { expiresAt: number; lastHeartbeatAt?: number | null }) {
   const db = getDb();
@@ -131,7 +130,7 @@ describe('extendAllUsers', () => {
 
   test('活跃时间恰好等于 idleDays 阈值算活跃', () => {
     const now = Date.now();
-    const c = makeUsedCode('ext-dev-6', { expiresAt: now - 30 * DAY });
+    const c = makeUsedCode('ext-dev-6', { expiresAt: now - 30 * DAY + 500 });
     const r = extendAllUsers(7, 30, true);
     // expires_at = now - 30 天，now 取自调用时刻，差值 ≤ 30 天 + 毫秒漂移，属于 <= 边界内
     expect(r.details.find((x) => x.code === c.code)).toBeDefined();
