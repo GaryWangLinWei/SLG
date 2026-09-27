@@ -102,6 +102,8 @@ export interface FeatureDef {
   Panel?: ComponentType<PanelProps>;
   /** 何时禁用本功能的开关。从原 Home.tsx 该功能 JSX 的 disabled 表达式迁移而来 */
   disabledWhen?: (f: HomeFeatures) => boolean;
+  /** 永久禁用 + 摘要位置显示的小字（如功能未上线：敬请期待）。设置后开关恒禁用、视为关闭 */
+  disabledHint?: string;
   proOnly?: boolean;
   /** 鼠标悬停提示，沿用原 JSX 的 title 文案 */
   tooltip?: string;
@@ -332,6 +334,8 @@ export const FEATURES: FeatureDef[] = [
     summarize: summarizeSilkRoad,
     tooltip: '活动开启自动跟牛车，未开启队伍驻守出发点',
     Panel: SilkRoadPanel,
+    disabledWhen: () => true,
+    disabledHint: '敬请期待',
   },
 
   // ── 独占模式 ──

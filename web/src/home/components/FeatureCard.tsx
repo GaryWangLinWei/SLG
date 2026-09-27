@@ -42,9 +42,10 @@ function ProBadge() {
 }
 
 export function FeatureCard({ def, features, setFeatures, options, locked, onOpenPanel }: FeatureCardProps) {
-  const on = isFeatureOn(def, features);
-  const disabled = locked || Boolean(def.disabledWhen?.(features));
-  const summary = def.summarize(features);
+  const permanentlyDisabled = Boolean(def.disabledHint);
+  const on = !permanentlyDisabled && isFeatureOn(def, features);
+  const disabled = locked || permanentlyDisabled || Boolean(def.disabledWhen?.(features));
+  const summary = def.disabledHint ?? def.summarize(features);
 
   /**
    * 开启前跑 canEnable 前置校验（关闭永不拦截）。

@@ -30,9 +30,10 @@ export function CompactToggleRow({
   return (
     <div className="flex flex-wrap items-center gap-2">
       {defs.map(def => {
-        const on = isFeatureOn(def, features);
+        const permanentlyDisabled = Boolean(def.disabledHint);
+        const on = !permanentlyDisabled && isFeatureOn(def, features);
         const locked = isLocked(def.id);
-        const disabled = locked || Boolean(def.disabledWhen?.(features));
+        const disabled = locked || permanentlyDisabled || Boolean(def.disabledWhen?.(features));
         const summary = def.summarize(features);
         /** 开启前跑 canEnable 前置校验（关闭永不拦截），与 FeatureCard 一致；失败走非阻塞 toast */
         const handleToggle = (next: boolean) => {

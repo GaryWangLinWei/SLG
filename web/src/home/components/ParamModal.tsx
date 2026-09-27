@@ -44,7 +44,7 @@ export function ParamModal({ def, features, setFeatures, isLocked, options, sync
 
   const Panel = def.Panel;
   const on = isFeatureOn(def, features);
-  const disabled = Boolean(def.disabledWhen?.(features));
+  const disabled = Boolean(def.disabledHint) || Boolean(def.disabledWhen?.(features));
 
   return (
     <div
