@@ -747,7 +747,8 @@ async function runVisionAttack(
           await ctx.tap(cx, cy);
           await ctx.sleep(1.5);
           // 视野高度在抬高后保持不变（无需再抬高），直接持续检测驻扎队伍并发起行军
-          const deadline = Date.now() + ZHUZHA_WAIT_TIMEOUT_SEC * 1000;
+          // 每 4s 一轮，最长 300s
+          const deadline = Date.now() + 300 * 1000;
           marched = false;
           while (!marched && Date.now() < deadline) {
             const mr = await marchFromGarrison(ctx, usePotion);
