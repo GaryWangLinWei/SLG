@@ -746,9 +746,7 @@ async function runVisionAttack(
           ctx.log(`  [vision] 点击斧头 (${cx},${cy}) conf=${t.conf.toFixed(2)}${t.level !== null ? ` Lv${t.level}` : ''}`);
           await ctx.tap(cx, cy);
           await ctx.sleep(1.5);
-          // 点击斧头会拉近相机，槽列显示会变化：先抬高视野恢复槽列，
-          // 再持续检测驻扎队伍并发起行军（轮询直到成功或超时），检测不到不直接退出
-          await zoomOutToWorld(ctx, worldBtn);
+          // 视野高度在抬高后保持不变（无需再抬高），直接持续检测驻扎队伍并发起行军
           const deadline = Date.now() + ZHUZHA_WAIT_TIMEOUT_SEC * 1000;
           marched = false;
           while (!marched && Date.now() < deadline) {
