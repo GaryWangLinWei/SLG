@@ -549,6 +549,55 @@ export function getStats(): {
   };
 }
 
+export interface ExtendAllResult {
+  total: number;
+  extended: number;
+  skipped: number;
+  details: Array<{ code: string; oldExpiresAt: number; newExpiresAt: number }>;
+}
+
+export function extendAllUsers(days: number, idleDays: number, dryRun: boolean): ExtendAllResult {
+  const db = getDb();
+  const now = Date.now();
+  const idleMs = idleDays * 86400000;
+
+  const rows = db.prepare(`
+    SELECT ac.id, ac.code, ac.expires_at,
+           COALESCE(b.last_heartbeat_at, ac.expires_at) AS active_at
+    FROM activation_codes ac
+    JOIN device_bindings b ON b.activation_code_id = ac.id
+    WHERE ac.status = 'used'
+  `).all() as Array<{ id: number; code: string; expires_at: number; active_at: number }>;
+
+  const details: ExtendAllResult['details'] = [];
+  const toExtend: Array<{ id: number; newExpiresAt: number }> = [];
+
+  for (const row of rows) {
+    if (now - row.active_at > idleMs) continue; // 僵尸设备，跳过
+    const newExpiresAt = Math.max(now, row.expires_at) + days * 86400000;
+    details.push({ code: row.code, oldExpiresAt: row.expires_at, newExpiresAt });
+    toExtend.push({ id: row.id, newExpiresAt });
+  }
+
+  if (!dryRun && toExtend.length > 0) {
+    const update = db.prepare('UPDATE activation_codes SET expires_at = ? WHERE id = ?');
+    const runAll = db.transaction(() => {
+      for (const item of toExtend) update.run(item.newExpiresAt, item.id);
+    });
+    runAll();
+    console.log(`[admin] extend-all executed: days=${days} idleDays=${idleDays} extended=${toExtend.length}`);
+  } else {
+    console.log(`[admin] extend-all dryRun: days=${days} idleDays=${idleDays} matched=${toExtend.length}`);
+  }
+
+  return {
+    total: rows.length,
+    extended: dryRun ? 0 : toExtend.length,
+    skipped: rows.length - toExtend.length,
+    details
+  };
+}
+
 // 查询激活码信息（不消耗，仅用于续费前确认）
 export function previewCode(code: string) {
   const activationCode = getCode(code);
