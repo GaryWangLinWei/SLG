@@ -1,6 +1,6 @@
 import Router from 'koa-router';
 import { CONFIG } from '../config';
-import { generateCodes, getAllCodes, revokeCode, getStats, previewCode, exportCodes, getCodesCount, markCodeRebindable, lookupCodeDetail, adminUnbindCode } from '../services/ActivationCodeService';
+import { generateCodes, getAllCodes, revokeCode, getStats, previewCode, exportCodes, getCodesCount, markCodeRebindable, lookupCodeDetail, adminUnbindCode, extendAllUsers } from '../services/ActivationCodeService';
 import { getActiveDevices, deleteDevice } from '../services/HeartbeatService';
 import { webSocketHub } from '../services/WebSocketHub';
 
@@ -51,6 +51,31 @@ router.post('/codes/generate', async (ctx) => {
     count: codes.length,
     codes
   };
+});
+
+// 全员延期：给所有活跃用户的激活码统一 +N 天（补偿场景）
+// 先 dryRun=true 核对明细，再 dryRun=false 正式执行
+router.post('/extend-all', async (ctx) => {
+  const { days, idleDays, dryRun } = ctx.request.body as { days?: number; idleDays?: number; dryRun?: boolean };
+
+  if (!Number.isInteger(days!) || days! < 1 || days! > 365) {
+    ctx.status = 400;
+    ctx.body = { success: false, error: 'days 必须是 1-365 的整数' };
+    return;
+  }
+  if (!Number.isInteger(idleDays!) || idleDays! < 1 || idleDays! > 3650) {
+    ctx.status = 400;
+    ctx.body = { success: false, error: 'idleDays 必须是 1-3650 的整数' };
+    return;
+  }
+  if (typeof dryRun !== 'boolean') {
+    ctx.status = 400;
+    ctx.body = { success: false, error: 'dryRun 必须是布尔值' };
+    return;
+  }
+
+  const result = extendAllUsers(days!, idleDays!, dryRun);
+  ctx.body = { success: true, result };
 });
 
 // 导出激活码为 TXT，每行一个激活码
