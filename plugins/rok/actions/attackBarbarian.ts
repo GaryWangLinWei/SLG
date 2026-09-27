@@ -746,13 +746,27 @@ async function runVisionAttack(
           ctx.log(`  [vision] 点击斧头 (${cx},${cy}) conf=${t.conf.toFixed(2)}${t.level !== null ? ` Lv${t.level}` : ''}`);
           await ctx.tap(cx, cy);
           await ctx.sleep(1.5);
-          const mr = await marchFromGarrison(ctx, usePotion);
-          if (mr === 'no_march_button') { await closeAndCity(ctx); return { result: 'no_march_button' }; }
-          if (mr === 'stamina_insufficient') {
-            await finishAfterStaminaInsufficient(ctx);
-            return { result: 'stamina_insufficient' };
+          // 点击斧头会拉近相机，槽列显示会变化：先抬高视野恢复槽列，
+          // 再持续检测驻扎队伍并发起行军（轮询直到成功或超时），检测不到不直接退出
+          await zoomOutToWorld(ctx, worldBtn);
+          const deadline = Date.now() + ZHUZHA_WAIT_TIMEOUT_SEC * 1000;
+          marched = false;
+          while (!marched && Date.now() < deadline) {
+            const mr = await marchFromGarrison(ctx, usePotion);
+            if (mr === 'stamina_insufficient') {
+              await finishAfterStaminaInsufficient(ctx);
+              return { result: 'stamina_insufficient' };
+            }
+            if (mr === 'marched') { marched = true; break; }
+            // no_march_button：驻扎队伍暂未识别到（相机状态/动画），等 4s 再检测
+            ctx.log(`  [vision] 未检测到驻扎队伍，4s 后重试（持续检测直到超时）`);
+            await ctx.sleep(4);
           }
-          marched = true;
+          if (!marched) {
+            ctx.log(`  ⚠️ 持续检测超时，未发起行军`);
+            await closeAndCity(ctx);
+            return { result: 'no_march_button' };
+          }
         }
       }
       if (!marched) break; // 本轮扫描无候选 → 交由回退 search 补足
