@@ -687,6 +687,18 @@ async function runVisionAttack(
       if (sweep > 0) await sweepMap(ctx, sweep); // 无候选 → 滑动去下一屏
       const targets: VisionTarget[] = await collect(ctx, reader, allowedLevels, uncertain);
       ctx.log(`  [vision] 首攻第${sweep + 1}屏 候选 ${targets.length} 个`);
+      if (targets.length === 0) {
+        // 诊断：候选为 0 时留档实际截图（仅 dev）
+        if (isDebugCaptureEnabled()) {
+          try {
+            const diagDir = path.join(process.cwd(), 'temp', 'debug', 'vision_empty');
+            await fsp.mkdir(diagDir, { recursive: true });
+            const shot = await ctx.getScreenshot();
+            await fsp.writeFile(path.join(diagDir, `empty_${Date.now()}.png`), shot);
+            ctx.log(`  [vision] 候选为 0，截图已存 temp/debug/vision_empty/`);
+          } catch { /* 留档失败不影响主流程 */ }
+        }
+      }
       if (targets.length === 0) continue;
       const t = targets[0]; // 最近斧头
       const cx = Math.round(t.x + t.w / 2);
