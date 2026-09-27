@@ -669,115 +669,97 @@ async function runVisionAttack(
   const uncertain = params.visionUncertainLevel === 'skip' ? 'skip' as const : 'attack' as const;
   const reader = new BadgeLevelReader(path.join(process.cwd(), 'temp', 'barbarian_levels'));
   const collect = params.visionDeps?.collect ?? collectVisionTargets;
-
-  ctx.log(`=== 自动打野(vision) 共${count}次 maxSweeps=${maxSweeps} uncertain=${uncertain} ===`);
-  // 进野：直接抬高视野（复用分享宝石矿的「长按城内外切换按钮 + 点缩放点」方法，自带 tequan 校验重试）；
-  // 不再 ensureInWorld——长按城内外按钮本身就能完成城内外切换 + 抬高。
   const worldBtn = {
     x: Math.round((WORLD_SWITCH_BUTTON_RECT.x1 + WORLD_SWITCH_BUTTON_RECT.x2) / 2),
     y: Math.round((WORLD_SWITCH_BUTTON_RECT.y1 + WORLD_SWITCH_BUTTON_RECT.y2) / 2),
   };
+
+  ctx.log(`=== 自动打野(vision) 共${count}次 maxSweeps=${maxSweeps} uncertain=${uncertain} ===`);
+  // 进野：直接抬高视野（长按城内外切换按钮，不再 ensureInWorld）
   await zoomOutToWorld(ctx, worldBtn);
+
   let attacked = 0;
-  let first = true;
+  let teamOut = false; // 部队是否已派出（驻扎中/行军中）
 
   try {
-    // ---- 第一次攻击：抬高视野下逐屏扫描（螺旋），点击最近斧头 → 画面放大 → 攻击按钮 → 编队流程 ----
-    for (let sweep = 0; sweep <= maxSweeps && attacked < 1; sweep++) {
+    // ---- 第一次攻击：常规视野 → 点最近斧头 → 画面放大 → 屏幕中心选中 → 攻击按钮 → 编队流程 ----
+    let firstDone = false;
+    for (let sweep = 0; sweep <= maxSweeps && !firstDone; sweep++) {
       if (sweep > 0) await sweepMap(ctx, sweep); // 无候选 → 滑动去下一屏
       const targets: VisionTarget[] = await collect(ctx, reader, allowedLevels, uncertain);
       ctx.log(`  [vision] 首攻第${sweep + 1}屏 候选 ${targets.length} 个`);
-      if (targets.length === 0) {
-        // 诊断：候选为 0 时留档实际截图（仅 dev）
-        if (isDebugCaptureEnabled()) {
-          try {
-            const diagDir = path.join(process.cwd(), 'temp', 'debug', 'vision_empty');
-            await fsp.mkdir(diagDir, { recursive: true });
-            const shot = await ctx.getScreenshot();
-            await fsp.writeFile(path.join(diagDir, `empty_${Date.now()}.png`), shot);
-            ctx.log(`  [vision] 候选为 0，截图已存 temp/debug/vision_empty/`);
-          } catch { /* 留档失败不影响主流程 */ }
+      for (const t of targets) {
+        const cx = Math.round(t.x + t.w / 2);
+        const cy = Math.round(t.y + t.h / 2);
+        ctx.log(`  [vision] 点击最近斧头 (${cx},${cy}) conf=${t.conf.toFixed(2)}${t.level !== null ? ` Lv${t.level}` : ''}`);
+        await ctx.tap(cx, cy);
+        await ctx.sleep(1.5); // 等画面放大到目标（未指定队伍，不会直接攻击）
+        await ctx.tap(800, 450); // 点击屏幕中心选中目标
+        await ctx.sleep(1); // 等选中动画、攻击按钮出现
+        const atk = await ctx.findImageWithLocation(BTN_ATTACK_TEMPLATE, 0.7, [0.9, 1.0, 1.1]);
+        if (!atk.found) {
+          // 画面被拉近但没有攻击按钮：抬高视野换下一屏
+          ctx.log(`  [vision] 未识别到攻击按钮 (conf=${atk.confidence.toFixed(2)})，抬高视野换下一屏`);
+          await zoomOutToWorld(ctx, worldBtn);
+          break;
         }
+        ctx.log(`  [vision] 点击攻击按钮 (${atk.x},${atk.y})`);
+        await ctx.tap(atk.x, atk.y);
+        if (!await tapBiandui(ctx)) { await closeAndCity(ctx); return { result: 'no_biandui' }; }
+        const mr = await selectTeamAndMarch(ctx, team, teamPage, usePotion, '[vision首次]');
+        if (mr === 'team_unavailable') { await closeAndCity(ctx); return { result: 'team_unavailable' }; }
+        if (mr === 'stamina_insufficient') {
+          await finishAfterStaminaInsufficient(ctx);
+          return { result: 'stamina_insufficient' };
+        }
+        firstDone = true;
+        break;
       }
-      if (targets.length === 0) continue;
-      const t = targets[0]; // 最近斧头
-      const cx = Math.round(t.x + t.w / 2);
-      const cy = Math.round(t.y + t.h / 2);
-      ctx.log(`  [vision] 点击最近斧头 (${cx},${cy}) conf=${t.conf.toFixed(2)}${t.level !== null ? ` Lv${t.level}` : ''}`);
-      await ctx.tap(cx, cy);
-      await ctx.sleep(1.5); // 等画面放大到目标（第一轮未指定队伍，不会直接攻击）
-      await ctx.tap(800, 450); // 点击屏幕中心选中目标
-      await ctx.sleep(1); // 等选中动画、攻击按钮出现
-      const atk = await ctx.findImageWithLocation(BTN_ATTACK_TEMPLATE, 0.7, [0.9, 1.0, 1.1]);
-      if (!atk.found) {
-        // 点击斧头后画面被拉近：重新抬高视野，继续扫下一屏
-        ctx.log(`  [vision] 未识别到攻击按钮 (conf=${atk.confidence.toFixed(2)})，重新抬高视野后扫下一屏`);
-        await zoomOutToWorld(ctx, worldBtn);
-        continue;
-      }
-      ctx.log(`  [vision] 点击攻击按钮 (${atk.x},${atk.y})`);
-      await ctx.tap(atk.x, atk.y);
-      if (!await tapBiandui(ctx)) { await closeAndCity(ctx); return { result: 'no_biandui' }; }
-      const mr = await selectTeamAndMarch(ctx, team, teamPage, usePotion, '[vision首次]');
-      if (mr === 'team_unavailable') { await closeAndCity(ctx); return { result: 'team_unavailable' }; }
-      if (mr === 'stamina_insufficient') {
-        await finishAfterStaminaInsufficient(ctx);
-        return { result: 'stamina_insufficient' };
-      }
+    }
+    if (firstDone) {
       attacked = 1;
-      first = false;
+      teamOut = true;
       ctx.log(`  等待队伍驻扎...`);
       if (!await waitForTopZhuzha(ctx)) {
         ctx.log(`  ⚠️ 等待驻扎超时`);
         await backToCity(ctx);
         return { result: 'zhuzha_timeout' };
       }
-    }
-    if (attacked === 0) {
+    } else {
       ctx.log(`  [vision] 首攻未能完成，剩余次数回退搜索面板`);
     }
 
-    // ---- 第二次及以后：第二次攻击前先抬高视野（第一次点击目标后画面处于拉近状态）----
+    // ---- 第二次及以后：点斧头直接发起攻击（驻扎队伍自动出兵，无行军按钮）----
     for (let i = 1; i < count; i++) {
       if (i === 1) {
-        ctx.log(`  [vision] 第 2 次攻击前抬高视野`);
+        // 第一次攻击后画面处于拉近状态：先抬高视野，再点驻扎队伍头像（选中队伍）
+        ctx.log(`  [vision] 第 2 次攻击前抬高视野并选中驻扎队伍`);
         await zoomOutToWorld(ctx, worldBtn);
+        const z = await detectTopZhuzhaOnnx(ctx);
+        if (!z) {
+          ctx.log(`  ⚠️ [vision] 未定位到驻扎队伍，剩余次数回退搜索面板`);
+          break;
+        }
+        ctx.log(`  [vision] 点击驻扎队伍头像 (${Math.round(z.x + AVATAR_OFFSET.dx)},${Math.round(z.y + AVATAR_OFFSET.dy)}) conf=${(z.confidence * 100).toFixed(0)}%`);
+        await ctx.tap(Math.round(z.x + AVATAR_OFFSET.dx), Math.round(z.y + AVATAR_OFFSET.dy));
+        await ctx.sleep(1);
       }
-      let marched = false;
-      for (let sweep = 0; sweep <= maxSweeps && !marched; sweep++) {
+      // 扫描屏循环：找最近符合等级的斧头点击（直接发起攻击）
+      let clicked = false;
+      for (let sweep = 0; sweep <= maxSweeps && !clicked; sweep++) {
         if (sweep > 0) await sweepMap(ctx, sweep);
         const targets: VisionTarget[] = await collect(ctx, reader, allowedLevels, uncertain);
         ctx.log(`  [vision] 第${i + 1}次攻击 第${sweep + 1}屏 候选 ${targets.length} 个`);
         for (const t of targets) {
-          if (marched) break;
           const cx = Math.round(t.x + t.w / 2);
           const cy = Math.round(t.y + t.h / 2);
-          ctx.log(`  [vision] 点击斧头 (${cx},${cy}) conf=${t.conf.toFixed(2)}${t.level !== null ? ` Lv${t.level}` : ''}`);
+          ctx.log(`  [vision] 点击斧头 (${cx},${cy}) conf=${t.conf.toFixed(2)}${t.level !== null ? ` Lv${t.level}` : ''}（直接发起攻击）`);
           await ctx.tap(cx, cy);
-          await ctx.sleep(1.5);
-          // 视野高度在抬高后保持不变（无需再抬高），直接持续检测驻扎队伍并发起行军
-          // 每 4s 一轮，最长 300s
-          const deadline = Date.now() + 300 * 1000;
-          marched = false;
-          while (!marched && Date.now() < deadline) {
-            const mr = await marchFromGarrison(ctx, usePotion);
-            if (mr === 'stamina_insufficient') {
-              await finishAfterStaminaInsufficient(ctx);
-              return { result: 'stamina_insufficient' };
-            }
-            if (mr === 'marched') { marched = true; break; }
-            // no_march_button：驻扎队伍暂未识别到（相机状态/动画），等 4s 再检测
-            ctx.log(`  [vision] 未检测到驻扎队伍，4s 后重试（持续检测直到超时）`);
-            await ctx.sleep(4);
-          }
-          if (!marched) {
-            ctx.log(`  ⚠️ 持续检测超时，未发起行军`);
-            await closeAndCity(ctx);
-            return { result: 'no_march_button' };
-          }
+          clicked = true;
+          break;
         }
       }
-      if (!marched) break; // 本轮扫描无候选 → 交由回退 search 补足
+      if (!clicked) break; // 扫不到 → 回退 search 补足
       ctx.log(`  等待队伍驻扎...`);
       if (!await waitForTopZhuzha(ctx)) {
         ctx.log(`  ⚠️ 等待驻扎超时`);
@@ -798,24 +780,23 @@ async function runVisionAttack(
       const lv = fallbackOrderWithinRange(startLevel, allowedLevels)[0];
       // 每次都重开面板：上一轮 searchWithinRange 结束时面板已被关闭（点攻击按钮离开）
       const r = await searchWithinRange(ctx, lv, allowedLevels, true, params.fortressEnabled === true);
-      // 面板内无候选 → 关面板+回城后直接收尾（backFromSearchPanel 已点两次切换，
-      // 不能再落到段尾的 backToCity 多敲第三次把画面切回世界视图），对齐 search 模式语义。
-      // attacked>=1 视为部分成功：需治疗伤兵；attacked===0 对齐 search 模式 not_found，不治疗。
+      // 面板内无候选 → 关面板+回城后直接收尾（backFromSearchPanel 已点两次切换）。
+      // 部分成功需治疗伤兵并召回；attacked===0 对齐 search 模式 not_found。
       if (!r) {
-        if (attacked >= 1) { ctx.log(`  --- 治疗伤兵 ---`); await treatWounded(ctx); }
+        await backFromSearchPanel(ctx, { recallGarrison: teamOut });
+        if (teamOut) { ctx.log(`  --- 治疗伤兵 ---`); await treatWounded(ctx); }
         return { result: attacked >= 1 ? 'success' : 'not_found' };
       }
-      const gr = first
-        ? await (async () => {
-            // 回退段首次编队失败 = 面板无候选且无队伍可派，直接收尾 return（与 vision 主循环的 continue 不同）
+      const gr = teamOut
+        ? await marchFromGarrison(ctx, usePotion)
+        : await (async () => {
             if (!await tapBiandui(ctx)) { await closeAndCity(ctx); return 'no_march_button' as const; }
             return await selectTeamAndMarch(ctx, team, teamPage, usePotion, '[回退首次]');
-          })()
-        : await marchFromGarrison(ctx, usePotion);
-      first = false;
-      // closeAndCity 已回城；部分成功需治疗伤兵，attacked===0 对齐 search 模式 not_found 不治疗
+          })();
+      teamOut = true;
       if (gr === 'no_march_button') {
-        if (attacked >= 1) { ctx.log(`  --- 治疗伤兵 ---`); await treatWounded(ctx); }
+        await backFromSearchPanel(ctx, { recallGarrison: teamOut });
+        if (teamOut) { ctx.log(`  --- 治疗伤兵 ---`); await treatWounded(ctx); }
         return { result: attacked >= 1 ? 'success' : 'not_found' };
       }
       if (gr === 'team_unavailable') { await closeAndCity(ctx); return { result: 'team_unavailable' }; }
