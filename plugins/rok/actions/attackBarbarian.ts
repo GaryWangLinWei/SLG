@@ -239,13 +239,14 @@ async function backToCity(ctx: PluginContext): Promise<void> {
 
 /**
  * 从仍打开的搜索面板退出：第一次点击关面板（回世界视图），第二次点击回城。
- * recallGarrison=true 时在回城后先召回驻扎中的部队（本轮前面次数攻击过、部队还在野外时）。
+ * recallGarrison=true 时在关面板后（世界视图下）先召回驻扎中的部队再回城
+ * （本轮前面次数攻击过、部队还在野外时）。
  */
 async function backFromSearchPanel(ctx: PluginContext, opts?: { recallGarrison?: boolean }): Promise<void> {
   await ctx.tapRect(WORLD_SWITCH_BUTTON_RECT.x1, WORLD_SWITCH_BUTTON_RECT.y1, WORLD_SWITCH_BUTTON_RECT.x2, WORLD_SWITCH_BUTTON_RECT.y2);
   await ctx.sleep(1);
-  await ctx.tapRect(WORLD_SWITCH_BUTTON_RECT.x1, WORLD_SWITCH_BUTTON_RECT.y1, WORLD_SWITCH_BUTTON_RECT.x2, WORLD_SWITCH_BUTTON_RECT.y2);
   if (opts?.recallGarrison) await recallTopGarrison(ctx);
+  await ctx.tapRect(WORLD_SWITCH_BUTTON_RECT.x1, WORLD_SWITCH_BUTTON_RECT.y1, WORLD_SWITCH_BUTTON_RECT.x2, WORLD_SWITCH_BUTTON_RECT.y2);
   await ctx.sleep(2);
 }
 
