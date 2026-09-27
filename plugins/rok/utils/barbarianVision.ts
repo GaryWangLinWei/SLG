@@ -141,7 +141,99 @@ export async function segmentDigitGlyphs(
   }
 }
 
+/**
+ * INTER_AREA 等价的面积加权缩放（与 cv2.INTER_AREA / 训练预处理一致）。
+ * 不用 sharp：sharp 对单通道 raw 输入的 resize 会输出 4 通道且 alpha 语义干扰。
+ */
+function resizeArea(src: Uint8Array, sw: number, sh: number, dw: number, dh: number): Uint8Array {
+  const out = new Uint8Array(dw * dh);
+  for (let dy = 0; dy < dh; dy++) {
+    const sy0 = (dy * sh) / dh;
+    const sy1 = ((dy + 1) * sh) / dh;
+    for (let dx = 0; dx < dw; dx++) {
+      const sx0 = (dx * sw) / dw;
+      const sx1 = ((dx + 1) * sw) / dw;
+      let sum = 0, wsum = 0;
+      for (let sy = Math.floor(sy0); sy < Math.min(sh, Math.ceil(sy1)); sy++) {
+        const wy = Math.min(sy + 1, sy1) - Math.max(sy, sy0);
+        for (let sx = Math.floor(sx0); sx < Math.min(sw, Math.ceil(sx1)); sx++) {
+          const wx = Math.min(sx + 1, sx1) - Math.max(sx, sx0);
+          sum += src[sy * sw + sx] * wx * wy;
+          wsum += wx * wy;
+        }
+      }
+      out[dy * dw + dx] = wsum > 0 ? Math.round(sum / wsum) : 0;
+    }
+  }
+  return out;
+}
+
 export interface BadgeReadResult { level: number; confidence: number }
+
+// ---- 阶段 2：等级数字分类器（barbarianLevel.onnx，输入 1x1x32x24，输出 10 类 logits）----
+import * as ort from 'onnxruntime-node';
+import { getModelsDir } from '../../../core/resourcePath';
+
+/** 单个数字置信度低于该值时视为读不出（阈值由 19 张实机验证图扫描定标：0.8 拦下 5/6 个错读） */
+export const LEVEL_CONF_THRESHOLD = 0.8;
+
+let levelSession: ort.InferenceSession | null = null;
+async function getLevelSession(): Promise<ort.InferenceSession> {
+  if (!levelSession) {
+    levelSession = await ort.InferenceSession.create(path.join(getModelsDir(), 'barbarianLevel.onnx'), {
+      executionProviders: ['cpu'],
+    });
+  }
+  return levelSession;
+}
+
+/**
+ * 对徽章窗口内的数字字形做 CNN 分类。
+ * 预处理与训练一致：V 通道（max(R,G,B)）→ 裁字形 → 24x32 → 反色（数字白/底黑）。
+ * 返回等级字符串与各位最小置信度；字形数为 0 或推理异常返回 null。
+ */
+export async function classifyGlyphs(win: Buffer, glyphs: GlyphBox[]): Promise<{ level: string; confidence: number } | null> {
+  try {
+    const session = await getLevelSession();
+    const { data, info } = await sharp(win).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const vch = new Uint8Array(info.width * info.height);
+    for (let i = 0; i < vch.length; i++) {
+      const r = data[i * 3], g = data[i * 3 + 1], b = data[i * 3 + 2];
+      vch[i] = Math.max(r, g, b);
+    }
+    let level = '';
+    let confidence = 1;
+    for (const g of glyphs) {
+      const gl = cv2likeCrop(vch, info.width, info.height, g);
+      const resized = resizeArea(gl, g.w, g.h, 24, 32);
+      const input = new Float32Array(24 * 32);
+      for (let i = 0; i < input.length; i++) input[i] = 1.0 - resized[i] / 255.0;
+      const tensor = new ort.Tensor('float32', input, [1, 1, 32, 24]);
+      const logits = (await session.run({ input: tensor }))[session.outputNames[0]].data as Float32Array;
+      const maxLogit = Math.max(...logits);
+      const exps = Array.from(logits, (v) => Math.exp(v - maxLogit));
+      const sum = exps.reduce((a, b) => a + b, 0);
+      let best = 0, bestP = -1;
+      exps.forEach((p, d) => { if (p / sum > bestP) { bestP = p / sum; best = d; } });
+      level += String(best);
+      confidence = Math.min(confidence, bestP);
+    }
+    return level ? { level, confidence } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 从 V 通道平面裁出字形区域 */
+function cv2likeCrop(plane: Uint8Array, W: number, H: number, g: GlyphBox): Uint8Array {
+  const out = new Uint8Array(g.w * g.h);
+  for (let yy = 0; yy < g.h; yy++) {
+    for (let xx = 0; xx < g.w; xx++) {
+      out[yy * g.w + xx] = plane[(g.y + yy) * W + (g.x + xx)];
+    }
+  }
+  return out;
+}
 
 /**
  * 阶段 1：readLevel 恒返回 null（等级过滤未启用），同时把徽章窗口落盘采集，
@@ -161,9 +253,15 @@ export class BadgeLevelReader {
       const win = await extractBadgeWindowPng(screenshot, axe);
       if (!win) return null;
       const glyphs = await segmentDigitGlyphs(win);
-      // 阶段 2 接入点：glyphs + win 喂分类器。当前仅采集。
       await this.collect(win, axe, detConfidence);
-      return null;
+      if (!glyphs) return null;
+      const res = await classifyGlyphs(win, glyphs);
+      if (!res) return null;
+      // 置信度低于阈值视为读不出（由调用方按 uncertainMode 配置处理）
+      if (res.confidence < LEVEL_CONF_THRESHOLD) return null;
+      const level = parseInt(res.level, 10);
+      if (!Number.isFinite(level) || level < 1 || level > 55) return null;
+      return { level, confidence: res.confidence };
     } catch {
       return null;
     }
