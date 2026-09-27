@@ -547,11 +547,11 @@ export async function attackBarbarian(
     return { result: 'team_unavailable' };
   }
 
-  await ensureInWorld(ctx, config, { resetView: false });
-
   if (params.mode === 'vision') {
     return runVisionAttack(ctx, params, allowedLevels, count);
   }
+
+  await ensureInWorld(ctx, config, { resetView: false });
 
   for (let i = 0; i < count; i++) {
     // 每次攻击都在允许范围内随机一个搜索起点等级
@@ -671,50 +671,99 @@ async function runVisionAttack(
   const collect = params.visionDeps?.collect ?? collectVisionTargets;
 
   ctx.log(`=== 自动打野(vision) 共${count}次 maxSweeps=${maxSweeps} uncertain=${uncertain} ===`);
-  // 抬高视野：复用分享宝石矿的「长按城内外切换按钮 + 点缩放点」方法（自带 tequan 校验重试）
-  await zoomOutToWorld(ctx, { x: Math.round((WORLD_SWITCH_BUTTON_RECT.x1 + WORLD_SWITCH_BUTTON_RECT.x2) / 2), y: Math.round((WORLD_SWITCH_BUTTON_RECT.y1 + WORLD_SWITCH_BUTTON_RECT.y2) / 2) });
+  // 进野：直接抬高视野（复用分享宝石矿的「长按城内外切换按钮 + 点缩放点」方法，自带 tequan 校验重试）；
+  // 不再 ensureInWorld——长按城内外按钮本身就能完成城内外切换 + 抬高。
+  const worldBtn = {
+    x: Math.round((WORLD_SWITCH_BUTTON_RECT.x1 + WORLD_SWITCH_BUTTON_RECT.x2) / 2),
+    y: Math.round((WORLD_SWITCH_BUTTON_RECT.y1 + WORLD_SWITCH_BUTTON_RECT.y2) / 2),
+  };
+  await zoomOutToWorld(ctx, worldBtn);
   let attacked = 0;
   let first = true;
 
   try {
-    for (let sweep = 0; sweep <= maxSweeps && attacked < count; sweep++) {
-      if (sweep > 0) await sweepMap(ctx, sweep);
-      const targets: VisionTarget[] = await collect(ctx, reader, allowedLevels, uncertain);
-      ctx.log(`  [vision] 第${sweep + 1}屏 候选 ${targets.length} 个`);
-      for (const t of targets) {
-        if (attacked >= count) break;
-        const cx = Math.round(t.x + t.w / 2);
-        const cy = Math.round(t.y + t.h / 2);
-        ctx.log(`  [vision] 点击斧头 (${cx},${cy}) conf=${t.conf.toFixed(2)}${t.level !== null ? ` Lv${t.level}` : ''}`);
-        await ctx.tap(cx, cy);
-        await ctx.sleep(1.5);
-
-        let mr: 'marched' | 'team_unavailable' | 'stamina_insufficient' | 'no_march_button';
-        if (first) {
-          // 编队按钮没点到时只跳过当前候选继续尝试（屏内可能还有其他目标），
-          // 不像回退段那样直接收尾 return——回退段失败说明面板里已无候选。
-          if (!await tapBiandui(ctx)) { await closeAndCity(ctx); continue; }
-          mr = await selectTeamAndMarch(ctx, team, teamPage, usePotion, '[vision首次]');
-          if (mr === 'team_unavailable') { await closeAndCity(ctx); return { result: 'team_unavailable' }; }
-          first = false;
-        } else {
-          mr = await marchFromGarrison(ctx, usePotion);
-          if (mr === 'no_march_button') { await closeAndCity(ctx); return { result: 'no_march_button' }; }
-        }
-        if (mr === 'stamina_insufficient') {
-          await finishAfterStaminaInsufficient(ctx);
-          return { result: 'stamina_insufficient' };
-        }
-        attacked++;
-        ctx.log(`  等待队伍驻扎...`);
-        const ok = await waitForTopZhuzha(ctx);
-        if (!ok) {
-          ctx.log(`  ⚠️ 等待驻扎超时`);
-          await backToCity(ctx);
-          return { result: 'zhuzha_timeout' };
-        }
-        if (attacked >= count) await recallTopGarrison(ctx);
+    // ---- 第一次攻击：点击最近斧头 → 画面放大 → 屏幕中心选中 → 攻击按钮 → 编队流程 ----
+    const firstAttempts = Math.max(1, maxSweeps + 1);
+    for (let attempt = 0; attempt < firstAttempts && attacked < 1; attempt++) {
+      if (attempt > 0) {
+        // 回到步骤②：重新抬高视野再试
+        ctx.log(`  [vision] 首攻重试 ${attempt + 1}/${firstAttempts}：重新抬高视野`);
+        await zoomOutToWorld(ctx, worldBtn);
       }
+      const targets: VisionTarget[] = await collect(ctx, reader, allowedLevels, uncertain);
+      ctx.log(`  [vision] 首攻候选 ${targets.length} 个`);
+      if (targets.length === 0) continue;
+      const t = targets[0]; // 最近斧头
+      const cx = Math.round(t.x + t.w / 2);
+      const cy = Math.round(t.y + t.h / 2);
+      ctx.log(`  [vision] 点击最近斧头 (${cx},${cy}) conf=${t.conf.toFixed(2)}${t.level !== null ? ` Lv${t.level}` : ''}`);
+      await ctx.tap(cx, cy);
+      await ctx.sleep(1.5); // 等画面放大到目标（第一轮未指定队伍，不会直接攻击）
+      await ctx.tap(800, 450); // 点击屏幕中心选中目标
+      await ctx.sleep(1); // 等选中动画、攻击按钮出现
+      const atk = await ctx.findImageWithLocation(BTN_ATTACK_TEMPLATE, 0.7, [0.9, 1.0, 1.1]);
+      if (!atk.found) {
+        ctx.log(`  [vision] 未识别到攻击按钮 (conf=${atk.confidence.toFixed(2)})，回步骤②重新抬高视野`);
+        continue;
+      }
+      ctx.log(`  [vision] 点击攻击按钮 (${atk.x},${atk.y})`);
+      await ctx.tap(atk.x, atk.y);
+      if (!await tapBiandui(ctx)) { await closeAndCity(ctx); return { result: 'no_biandui' }; }
+      const mr = await selectTeamAndMarch(ctx, team, teamPage, usePotion, '[vision首次]');
+      if (mr === 'team_unavailable') { await closeAndCity(ctx); return { result: 'team_unavailable' }; }
+      if (mr === 'stamina_insufficient') {
+        await finishAfterStaminaInsufficient(ctx);
+        return { result: 'stamina_insufficient' };
+      }
+      attacked = 1;
+      first = false;
+      ctx.log(`  等待队伍驻扎...`);
+      if (!await waitForTopZhuzha(ctx)) {
+        ctx.log(`  ⚠️ 等待驻扎超时`);
+        await backToCity(ctx);
+        return { result: 'zhuzha_timeout' };
+      }
+    }
+    if (attacked === 0) {
+      ctx.log(`  [vision] 首攻未能完成，剩余次数回退搜索面板`);
+    }
+
+    // ---- 第二次及以后：第二次攻击前先抬高视野（第一次点击目标后画面处于拉近状态）----
+    for (let i = 1; i < count; i++) {
+      if (i === 1) {
+        ctx.log(`  [vision] 第 2 次攻击前抬高视野`);
+        await zoomOutToWorld(ctx, worldBtn);
+      }
+      let marched = false;
+      for (let sweep = 0; sweep <= maxSweeps && !marched; sweep++) {
+        if (sweep > 0) await sweepMap(ctx, sweep);
+        const targets: VisionTarget[] = await collect(ctx, reader, allowedLevels, uncertain);
+        ctx.log(`  [vision] 第${i + 1}次攻击 第${sweep + 1}屏 候选 ${targets.length} 个`);
+        for (const t of targets) {
+          if (marched) break;
+          const cx = Math.round(t.x + t.w / 2);
+          const cy = Math.round(t.y + t.h / 2);
+          ctx.log(`  [vision] 点击斧头 (${cx},${cy}) conf=${t.conf.toFixed(2)}${t.level !== null ? ` Lv${t.level}` : ''}`);
+          await ctx.tap(cx, cy);
+          await ctx.sleep(1.5);
+          const mr = await marchFromGarrison(ctx, usePotion);
+          if (mr === 'no_march_button') { await closeAndCity(ctx); return { result: 'no_march_button' }; }
+          if (mr === 'stamina_insufficient') {
+            await finishAfterStaminaInsufficient(ctx);
+            return { result: 'stamina_insufficient' };
+          }
+          marched = true;
+        }
+      }
+      if (!marched) break; // 本轮扫描无候选 → 交由回退 search 补足
+      ctx.log(`  等待队伍驻扎...`);
+      if (!await waitForTopZhuzha(ctx)) {
+        ctx.log(`  ⚠️ 等待驻扎超时`);
+        await backToCity(ctx);
+        return { result: 'zhuzha_timeout' };
+      }
+      attacked++;
+      if (attacked >= count) await recallTopGarrison(ctx);
     }
   } catch (e) {
     ctx.log(`  ⚠️ [vision] 异常，剩余次数回退搜索面板: ${(e as Error).message}`);
