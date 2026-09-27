@@ -682,16 +682,11 @@ async function runVisionAttack(
   let first = true;
 
   try {
-    // ---- 第一次攻击：点击最近斧头 → 画面放大 → 屏幕中心选中 → 攻击按钮 → 编队流程 ----
-    const firstAttempts = Math.max(1, maxSweeps + 1);
-    for (let attempt = 0; attempt < firstAttempts && attacked < 1; attempt++) {
-      if (attempt > 0) {
-        // 回到步骤②：重新抬高视野再试
-        ctx.log(`  [vision] 首攻重试 ${attempt + 1}/${firstAttempts}：重新抬高视野`);
-        await zoomOutToWorld(ctx, worldBtn);
-      }
+    // ---- 第一次攻击：抬高视野下逐屏扫描（螺旋），点击最近斧头 → 画面放大 → 攻击按钮 → 编队流程 ----
+    for (let sweep = 0; sweep <= maxSweeps && attacked < 1; sweep++) {
+      if (sweep > 0) await sweepMap(ctx, sweep); // 无候选 → 滑动去下一屏
       const targets: VisionTarget[] = await collect(ctx, reader, allowedLevels, uncertain);
-      ctx.log(`  [vision] 首攻候选 ${targets.length} 个`);
+      ctx.log(`  [vision] 首攻第${sweep + 1}屏 候选 ${targets.length} 个`);
       if (targets.length === 0) continue;
       const t = targets[0]; // 最近斧头
       const cx = Math.round(t.x + t.w / 2);
@@ -703,7 +698,9 @@ async function runVisionAttack(
       await ctx.sleep(1); // 等选中动画、攻击按钮出现
       const atk = await ctx.findImageWithLocation(BTN_ATTACK_TEMPLATE, 0.7, [0.9, 1.0, 1.1]);
       if (!atk.found) {
-        ctx.log(`  [vision] 未识别到攻击按钮 (conf=${atk.confidence.toFixed(2)})，回步骤②重新抬高视野`);
+        // 点击斧头后画面被拉近：重新抬高视野，继续扫下一屏
+        ctx.log(`  [vision] 未识别到攻击按钮 (conf=${atk.confidence.toFixed(2)})，重新抬高视野后扫下一屏`);
+        await zoomOutToWorld(ctx, worldBtn);
         continue;
       }
       ctx.log(`  [vision] 点击攻击按钮 (${atk.x},${atk.y})`);
