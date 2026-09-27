@@ -237,11 +237,15 @@ async function backToCity(ctx: PluginContext): Promise<void> {
   await ctx.sleep(2);
 }
 
-/** 从仍打开的搜索面板退出：第一次关面板，第二次回城 */
-async function backFromSearchPanel(ctx: PluginContext): Promise<void> {
+/**
+ * 从仍打开的搜索面板退出：第一次点击关面板（回世界视图），第二次点击回城。
+ * recallGarrison=true 时在回城后先召回驻扎中的部队（本轮前面次数攻击过、部队还在野外时）。
+ */
+async function backFromSearchPanel(ctx: PluginContext, opts?: { recallGarrison?: boolean }): Promise<void> {
   await ctx.tapRect(WORLD_SWITCH_BUTTON_RECT.x1, WORLD_SWITCH_BUTTON_RECT.y1, WORLD_SWITCH_BUTTON_RECT.x2, WORLD_SWITCH_BUTTON_RECT.y2);
   await ctx.sleep(1);
   await ctx.tapRect(WORLD_SWITCH_BUTTON_RECT.x1, WORLD_SWITCH_BUTTON_RECT.y1, WORLD_SWITCH_BUTTON_RECT.x2, WORLD_SWITCH_BUTTON_RECT.y2);
+  if (opts?.recallGarrison) await recallTopGarrison(ctx);
   await ctx.sleep(2);
 }
 
@@ -566,7 +570,8 @@ export async function attackBarbarian(
       }
 
       const r = await searchWithinRange(ctx, startLevel, allowedLevels, false, fortressEnabled);
-      if (!r) { await backFromSearchPanel(ctx); return { result: 'not_found' }; }
+      // 首轮搜不到：没有部队在外，回城收尾只做治疗（无伤兵时自动跳过）
+      if (!r) { await backFromSearchPanel(ctx); await treatWounded(ctx); return { result: 'not_found' }; }
 
       if (!await tapBiandui(ctx)) { await closeAndCity(ctx); return { result: 'no_biandui' }; }
 
@@ -578,7 +583,8 @@ export async function attackBarbarian(
       }
     } else {
       const r = await searchWithinRange(ctx, startLevel, allowedLevels, true, fortressEnabled);
-      if (!r) { await backFromSearchPanel(ctx); return { result: 'not_found' }; }
+      // 非首轮搜不到：前面次数的部队还驻扎在野外，回城时先召回，再治疗伤兵
+      if (!r) { await backFromSearchPanel(ctx, { recallGarrison: true }); await treatWounded(ctx); return { result: 'not_found' }; }
 
       const gr = await marchFromGarrison(ctx, usePotion);
       if (gr === 'no_march_button') { await closeAndCity(ctx); return { result: 'no_march_button' }; }
