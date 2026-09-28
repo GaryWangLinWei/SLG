@@ -20,31 +20,6 @@ export function BarbarianPanel({ features, setFeatures, disabled }: PanelProps) 
           </select>
           <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>进入K1后无法通过搜索面板刷新野怪，需用图像识别</span>
         </div>
-        {features.attackBarbarianMode === 'vision' && (
-          <>
-            {/* 扫描屏数 */}
-            <div className="flex items-center gap-2">
-              <span className="text-xs whitespace-nowrap w-16" style={{ color: 'var(--text-secondary)' }}>扫描屏数</span>
-              <input type="number" min={0} max={12}
-                value={features.attackBarbarianVisionMaxSweeps}
-                disabled={disabled}
-                onChange={(e) => setFeatures({ ...features, attackBarbarianVisionMaxSweeps: Math.max(0, Math.min(12, Number(e.target.value) || 0)) })}
-                className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs w-16" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
-            </div>
-            {/* 读不出等级时 */}
-            <div className="flex items-center gap-2">
-              <span className="text-xs whitespace-nowrap w-16" style={{ color: 'var(--text-secondary)' }}>读不出等级时</span>
-              <select value={features.attackBarbarianVisionUncertainLevel}
-                disabled={disabled}
-                onChange={(e) => setFeatures({ ...features, attackBarbarianVisionUncertainLevel: e.target.value as HomeFeatures['attackBarbarianVisionUncertainLevel'] })}
-                className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}>
-                <option value="attack">照常攻击</option>
-                <option value="skip">跳过</option>
-              </select>
-            </div>
-          </>
-        )}
-
         {/* 野蛮人等级范围 */}
         <div className="flex items-center gap-2">
           <span className="text-xs whitespace-nowrap w-16" style={{ color: 'var(--text-secondary)' }}>等级范围</span>
