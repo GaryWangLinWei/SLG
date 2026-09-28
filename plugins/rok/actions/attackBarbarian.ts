@@ -833,7 +833,8 @@ async function runVisionAttack(
     }
   }
 
-  // vision 收尾：重置城外视角 → 点击屏幕中心（关闭选中）→ 切回城内 → 治疗伤兵
+  // vision 收尾：重置城外视角（画面回到城堡上方）→ 点击屏幕中心的自己城堡，
+  // 让驻扎在外的部队回到城堡 → 切回城内 → 治疗伤兵
   await zoomOutToWorld(ctx, worldBtn);
   await ctx.tap(800, 450);
   await ctx.sleep(1);
