@@ -19,6 +19,7 @@ jest.mock('../../../core/ocr/OcrService', () => ({
 jest.mock('../utils/zhuzhaRing', () => ({
   ...jest.requireActual('../utils/zhuzhaRing'),
   detectZhuzhaRingFile: jest.fn(async () => ({ found: true, ratio: 0.5 })),
+  scoreZhuzhaRing: jest.fn(() => ({ found: true, bluePixels: 10, totalPixels: 20, ratio: 0.5 })),
   findZhuzhaSlots: jest.fn(() => [{ x: 1557, y: 265, ratio: 0.5 }]),
 }));
 

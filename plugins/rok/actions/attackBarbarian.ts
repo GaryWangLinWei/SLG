@@ -5,7 +5,7 @@ import { isDebugCaptureEnabled } from '../../../core/debugCapture';
 import { ensureInWorld } from '../utils/location';
 import { ensureTeamPage, TeamPage } from '../utils/teamPage';
 import { getTeamButtons } from '../utils/teamButtons';
-import { findZhuzhaSlots, ZhuzhaSlot } from '../utils/zhuzhaRing';
+import { scoreZhuzhaRing, ZHUZHA_RING_RECT, ZHUZHA_RING_RECT_RAISED, ZhuzhaSlot } from '../utils/zhuzhaRing';
 import { detectTeamStates } from '../utils/teamStateDetection';
 import { handleMarchWithStamina } from '../utils/stamina';
 import { ocrService } from '../../../core/ocr/OcrService';
@@ -326,14 +326,23 @@ async function selectTeamAndMarch(
  * ONNX 对该形态置信度过低，改用圆环上弧蓝色像素判定，见 utils/zhuzhaRing。
  * 返回命中时其坐标即圆环中心；未命中返回 null。
  */
-async function detectTopZhuzha(ctx: PluginContext): Promise<ZhuzhaSlot | null> {
+/**
+ * 检测最上方槽位的驻扎状态。
+ * raised=true：图像识别模式抬高视野后，右侧队伍列下移，圆环在 (1557,297)；
+ * raised=false（默认）：常规视野，圆环在 (1557,265)（校准位）。
+ */
+async function detectTopZhuzha(ctx: PluginContext, raised: boolean = false): Promise<ZhuzhaSlot | null> {
   const shot = await ctx.captureRegion(0, 0, 1600, 900);
   try {
-    // 滑动扫描顶部槽区间：普通驻扎 y≈265；头像被选中（金色发光）时槽位下移 y≈300。
-    // 固定小条会漏掉选中态，故用滑动扫描并限定顶部槽区间，避免误取下方其他队伍。
     const { data, info } = await sharp(shot).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-    const slots = findZhuzhaSlots(data, info.width, 3, { yStart: 202, yEnd: 350 });
-    return slots.length > 0 ? slots[0] : null;
+    const rect = raised ? ZHUZHA_RING_RECT_RAISED : ZHUZHA_RING_RECT;
+    const r = scoreZhuzhaRing(data, info.width, 3, rect);
+    if (!r.found) return null;
+    return {
+      x: rect.x + rect.width / 2,
+      y: rect.y + rect.height / 2,
+      ratio: r.ratio,
+    };
   } catch {
     return null;
   } finally {
@@ -342,12 +351,13 @@ async function detectTopZhuzha(ctx: PluginContext): Promise<ZhuzhaSlot | null> {
 }
 
 /** 等待最上方槽位出现驻扎状态，超时返回 false。
- *  需连续两次检测都识别到蓝环才算驻扎：第一次通过后等 2s 再测一次，两次都通过才确认，避免误判。 */
-async function waitForTopZhuzha(ctx: PluginContext): Promise<boolean> {
+ *  需连续两次检测都识别到蓝环才算驻扎：第一次通过后等 2s 再测一次，两次都通过才确认，避免误判。
+ *  raised=true 时按抬高视野后的圆环位置检测（vision 模式第 2 次及以后）。 */
+async function waitForTopZhuzha(ctx: PluginContext, raised: boolean = false): Promise<boolean> {
   const deadline = Date.now() + ZHUZHA_WAIT_TIMEOUT_SEC * 1000;
   let pending = false; // 已通过第一次检测，等待第二次确认
   while (Date.now() < deadline) {
-    const slot = await detectTopZhuzha(ctx);
+    const slot = await detectTopZhuzha(ctx, raised);
     if (slot) {
       const detail = `蓝环比=${(slot.ratio * 100).toFixed(0)}%`;
       if (pending) {
@@ -761,7 +771,8 @@ async function runVisionAttack(
       }
       if (!clicked) break; // 扫不到 → 回退 search 补足
       ctx.log(`  等待队伍驻扎...`);
-      if (!await waitForTopZhuzha(ctx)) {
+      // 抬高视野后右侧队伍列下移，按抬高后的圆环位置检测
+      if (!await waitForTopZhuzha(ctx, true)) {
         ctx.log(`  ⚠️ 等待驻扎超时`);
         await backToCity(ctx);
         return { result: 'zhuzha_timeout' };

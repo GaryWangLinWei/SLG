@@ -18,6 +18,17 @@ export const ZHUZHA_RING_RECT = {
   height: 13,
 };
 
+/**
+ * 抬高视野后的圆环采样条。中心 (1557,297)：图像识别模式抬高视野后，
+ * 右侧队伍列整体下移，帐篷图标中心从 (1557,265) 移到 (1557,297)。
+ */
+export const ZHUZHA_RING_RECT_RAISED = {
+  x: 1543,
+  y: 290,
+  width: 30,
+  height: 13,
+};
+
 /** 蓝色像素判定：圆环实测 RGB≈(0,142,194)；要求 B 高且明显大于 R/G */
 export function isZhuzhaBlue(r: number, g: number, b: number): boolean {
   return b >= 140 && b - r >= 70 && b - g >= 35;
