@@ -1,3 +1,5 @@
+import sharp from 'sharp';
+import * as fs from 'fs/promises';
 import {
   attackBarbarian,
   clampLevelRange,
@@ -17,6 +19,7 @@ jest.mock('../../../core/ocr/OcrService', () => ({
 jest.mock('../utils/zhuzhaRing', () => ({
   ...jest.requireActual('../utils/zhuzhaRing'),
   detectZhuzhaRingFile: jest.fn(async () => ({ found: true, ratio: 0.5 })),
+  findZhuzhaSlots: jest.fn(() => [{ x: 1557, y: 265, ratio: 0.5 }]),
 }));
 
 describe('clampLevelRange', () => {
@@ -71,13 +74,21 @@ describe('attackBarbarian vision 模式', () => {
       getConfig: (k: string, d?: any) => (k === 'rokConfig' ? { attackBarbarianVisionMaxSweeps: 0 } : d),
       getScreenshot: jest.fn().mockResolvedValue(Buffer.from('shot')),
       detectImage: jest.fn().mockResolvedValue([]),
-      // 预检 captureRegion 返回伪路径（unlink 失败会被 catch 吞掉）
-      captureRegion: jest.fn(async () => 'D:/SLG/temp/fake_shot.png'),
+      // 预检/驻扎检测 captureRegion 写真实小图（detectTopZhuzha 的 sharp 需要可读文件）
+      captureRegion: jest.fn(async () => {
+        const fp = 'D:/SLG/temp/fake_shot.png';
+        const buf = await sharp({ create: { width: 8, height: 8, channels: 3, background: { r: 100, g: 180, b: 80 } } }).png().toBuffer();
+        await fs.writeFile(fp, buf);
+        return fp;
+      }),
       detectState: jest.fn(async () => ({ state: 'world', diffs: { city: 0, world: 1 } })),
       tap: jest.fn(async () => {}),
       tapRect: jest.fn(async () => {}),
       sleep: jest.fn(async () => {}),
       swipe: jest.fn(async () => {}),
+      // vision 模式抬高视野：zoomOutToWorld 需要（长按 + 释放 + tequan 校验）
+      swipeAndHold: jest.fn(async () => {}),
+      releaseHold: jest.fn(async () => {}),
       findImageWithLocation: jest.fn(async () => ({ found: false, confidence: 0 })),
       ...over,
     } as any;

@@ -5,7 +5,7 @@ import { isDebugCaptureEnabled } from '../../../core/debugCapture';
 import { ensureInWorld } from '../utils/location';
 import { ensureTeamPage, TeamPage } from '../utils/teamPage';
 import { getTeamButtons } from '../utils/teamButtons';
-import { detectZhuzhaRingFile, ZhuzhaSlot, ZHUZHA_RING_RECT } from '../utils/zhuzhaRing';
+import { findZhuzhaSlots, ZhuzhaSlot } from '../utils/zhuzhaRing';
 import { detectTeamStates } from '../utils/teamStateDetection';
 import { handleMarchWithStamina } from '../utils/stamina';
 import { ocrService } from '../../../core/ocr/OcrService';
@@ -329,13 +329,13 @@ async function selectTeamAndMarch(
 async function detectTopZhuzha(ctx: PluginContext): Promise<ZhuzhaSlot | null> {
   const shot = await ctx.captureRegion(0, 0, 1600, 900);
   try {
-    const r = await detectZhuzhaRingFile(shot);
-    if (!r.found) return null;
-    return {
-      x: ZHUZHA_RING_RECT.x + ZHUZHA_RING_RECT.width / 2,
-      y: ZHUZHA_RING_RECT.y + ZHUZHA_RING_RECT.height / 2,
-      ratio: r.ratio,
-    };
+    // 滑动扫描顶部槽区间：普通驻扎 y≈265；头像被选中（金色发光）时槽位下移 y≈300。
+    // 固定小条会漏掉选中态，故用滑动扫描并限定顶部槽区间，避免误取下方其他队伍。
+    const { data, info } = await sharp(shot).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const slots = findZhuzhaSlots(data, info.width, 3, { yStart: 202, yEnd: 350 });
+    return slots.length > 0 ? slots[0] : null;
+  } catch {
+    return null;
   } finally {
     await fsp.unlink(shot).catch(() => {});
   }
