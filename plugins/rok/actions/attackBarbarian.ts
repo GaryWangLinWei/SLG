@@ -833,6 +833,10 @@ async function runVisionAttack(
     }
   }
 
+  // vision 收尾：重置城外视角 → 点击屏幕中心（关闭选中）→ 切回城内 → 治疗伤兵
+  await zoomOutToWorld(ctx, worldBtn);
+  await ctx.tap(800, 450);
+  await ctx.sleep(1);
   await backToCity(ctx);
   ctx.log(`  --- 治疗伤兵 ---`);
   await treatWounded(ctx);
