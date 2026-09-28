@@ -742,18 +742,19 @@ async function runVisionAttack(
     // ---- 第二次及以后：点斧头直接发起攻击（驻扎队伍自动出兵，无行军按钮）----
     for (let i = 1; i < count; i++) {
       if (i === 1) {
-        // 第一次攻击后画面处于拉近状态：先抬高视野，再点驻扎队伍头像（选中队伍）
-        ctx.log(`  [vision] 第 2 次攻击前抬高视野并选中驻扎队伍`);
+        // 第一次攻击后画面处于拉近状态：先抬高视野（仅第 2 次需要，之后视野保持在高处）
+        ctx.log(`  [vision] 第 2 次攻击前抬高视野`);
         await zoomOutToWorld(ctx, worldBtn);
-        const z = await detectTopZhuzhaOnnx(ctx);
-        if (!z) {
-          ctx.log(`  ⚠️ [vision] 未定位到驻扎队伍，剩余次数回退搜索面板`);
-          break;
-        }
-        ctx.log(`  [vision] 点击驻扎队伍头像 (${Math.round(z.x + AVATAR_OFFSET.dx)},${Math.round(z.y + AVATAR_OFFSET.dy)}) conf=${(z.confidence * 100).toFixed(0)}%`);
-        await ctx.tap(Math.round(z.x + AVATAR_OFFSET.dx), Math.round(z.y + AVATAR_OFFSET.dy));
-        await ctx.sleep(1);
       }
+      // 每次攻击前都需要点驻扎队伍头像选中队伍（直接攻击的前置）
+      const z = await detectTopZhuzhaOnnx(ctx);
+      if (!z) {
+        ctx.log(`  ⚠️ [vision] 未定位到驻扎队伍，剩余次数回退搜索面板`);
+        break;
+      }
+      ctx.log(`  [vision] 点击驻扎队伍头像 (${Math.round(z.x + AVATAR_OFFSET.dx)},${Math.round(z.y + AVATAR_OFFSET.dy)}) conf=${(z.confidence * 100).toFixed(0)}%`);
+      await ctx.tap(Math.round(z.x + AVATAR_OFFSET.dx), Math.round(z.y + AVATAR_OFFSET.dy));
+      await ctx.sleep(1);
       // 扫描屏循环：找最近符合等级的斧头点击（直接发起攻击）
       let clicked = false;
       for (let sweep = 0; sweep <= maxSweeps && !clicked; sweep++) {
