@@ -23,6 +23,11 @@ jest.mock('../utils/zhuzhaRing', () => ({
   findZhuzhaSlots: jest.fn(() => [{ x: 1557, y: 265, ratio: 0.5 }]),
 }));
 
+// state.onnx 驻扎队伍定位：mock 为始终命中第一个槽位
+jest.mock('../utils/teamStateDetection', () => ({
+  detectTeamStates: jest.fn(async () => [{ x: 1580, y: 280, confidence: 0.9 }]),
+}));
+
 describe('clampLevelRange', () => {
   const cases: Array<[number, number, number[]]> = [
     [10, 10, [10]],
@@ -143,5 +148,28 @@ describe('attackBarbarian vision 模式', () => {
     expect(collect).toHaveBeenCalledTimes(1);
     // 召回按钮坐标 (924,570)：末次攻击后必须发生召回
     expect(ctx.tap).toHaveBeenCalledWith(924, 570);
+  });
+
+  it('vision 直接攻击后切换按钮不可见 → 判定体力不足弹窗并收尾', async () => {
+    const target = { x: 700, y: 400, w: 40, h: 40, conf: 0.9, level: 24 };
+    let calls = 0;
+    const collect = jest.fn(async () => (calls++ === 0 ? [] : [target]));
+    const ctx = makeVisionCtx({
+      // 所有模板都不命中 → 首攻失败（无攻击按钮）+ 直接攻击后切换按钮不可见（体力弹窗）
+      findImageWithLocation: jest.fn(async () => ({ found: false, confidence: 0 })),
+    });
+    const r = await attackBarbarian(ctx, { resourceCollect: { worldSwitchButton: { x: 82, y: 814 } } } as any, {
+      levelMin: 24, levelMax: 24, count: 2, team: 1, teamPage: 'attack', usePotion: false,
+      fortressEnabled: false, mode: 'vision',
+      visionMaxSweeps: 0,
+      visionDeps: { collect },
+    } as any);
+    expect(r.result).toBe('stamina_insufficient');
+    // 关闭体力不足弹窗 (1363,103)
+    expect(ctx.tap).toHaveBeenCalledWith(1363, 103);
+    // 判定前轮询过切换按钮模板
+    expect((ctx.findImageWithLocation as jest.Mock)).toHaveBeenCalledWith(
+      expect.stringContaining('switch_in_city.png'), 0.7,
+    );
   });
 });

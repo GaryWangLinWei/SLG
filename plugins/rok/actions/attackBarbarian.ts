@@ -519,15 +519,34 @@ async function treatWounded(ctx: PluginContext): Promise<void> {
   await ctx.sleep(1.5);
 }
 
+/** vision 直接攻击（点斧头）后的体力不足判定：正常出兵时城内外切换按钮仍然可见，
+ *  被体力不足弹窗盖住（轮询约 4s 找不到）即判定弹窗出现。与 handleMarchWithStamina
+ *  的判定方式一致，但直接攻击没有行军按钮/编队流程，需单独检测。 */
+async function isStaminaPopupAfterDirectAttack(ctx: PluginContext): Promise<boolean> {
+  const switchInCityTpl = path.join(getTemplatesDir(), 'switch_in_city.png');
+  const switchInWorldTpl = path.join(getTemplatesDir(), 'switch_in_world.png');
+  for (let probe = 0; probe < 4; probe++) {
+    await ctx.sleep(1);
+    const cityResult = await ctx.findImageWithLocation(switchInCityTpl, 0.7);
+    const worldResult = await ctx.findImageWithLocation(switchInWorldTpl, 0.7);
+    ctx.log(`  [vision] 切换按钮[${probe + 1}/4]: city=${cityResult.found ? cityResult.confidence.toFixed(3) : 'not found'}, world=${worldResult.found ? worldResult.confidence.toFixed(3) : 'not found'}`);
+    if (cityResult.found || worldResult.found) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * 体力不足收尾：召回滞留在野外的驻扎部队并治疗伤兵。
- * 走到这里时 closePopupAndCity 已经把画面切回城内，右侧队伍槽列在城内同样可见，
- * 因此直接在城内召回，不再切回世界视图。首次攻击就体力不足时没有驻扎队伍，
- * recallTopGarrison 会记日志跳过，可安全无条件调用。
+ * 走到这里时体力不足弹窗已被关闭（closePopupAndCity 或调用方先点关闭按钮），
+ * 右侧队伍槽列在城内/世界视图同样可见，因此直接召回，不再额外切视图。
+ * 首次攻击就体力不足时没有驻扎队伍，recallTopGarrison 会记日志跳过，可安全无条件调用。
+ * vision 直接攻击分支处于抬高视野状态，需传 raised=true 用抬高后的圆环位置。
  */
-async function finishAfterStaminaInsufficient(ctx: PluginContext): Promise<void> {
+async function finishAfterStaminaInsufficient(ctx: PluginContext, raised = false): Promise<void> {
   ctx.log(`  --- 体力不足收尾：召回部队 ---`);
-  await recallTopGarrison(ctx);
+  await recallTopGarrison(ctx, raised);
   // 召回在世界地图上完成，此时还在世界视图；再点一次切换按钮才真正回城，
   // 治疗按钮只在城内可见。
   ctx.log(`  --- 切回城内 ---`);
@@ -783,6 +802,7 @@ async function runVisionAttack(
       await ctx.sleep(1);
       // 扫描屏循环：找最近符合等级的斧头点击（直接发起攻击）
       let clicked = false;
+      let staminaShort = false;
       for (let sweep = 0; sweep <= maxSweeps && !clicked; sweep++) {
         if (sweep > 0) await sweepMap(ctx, sweep);
         const targets: VisionTarget[] = await collect(ctx, reader, allowedLevels, uncertain);
@@ -793,8 +813,19 @@ async function runVisionAttack(
           ctx.log(`  [vision] 点击斧头 (${cx},${cy}) conf=${t.conf.toFixed(2)}${t.level !== null ? ` Lv${t.level}` : ''}（直接发起攻击）`);
           await ctx.tap(cx, cy);
           clicked = true;
+          // 直接攻击没有行军按钮流程，靠切换按钮是否仍可见判断体力不足弹窗
+          if (await isStaminaPopupAfterDirectAttack(ctx)) {
+            ctx.log(`  ⚠️ [vision] 直接攻击后出现体力不足弹窗`);
+            staminaShort = true;
+          }
           break;
         }
+      }
+      if (staminaShort) {
+        await ctx.tap(CLOSE_STAMINA_POPUP.x, CLOSE_STAMINA_POPUP.y);
+        await ctx.sleep(0.5);
+        await finishAfterStaminaInsufficient(ctx, true);
+        return { result: 'stamina_insufficient' };
       }
       if (!clicked) break; // 扫不到 → 回退 search 补足
       ctx.log(`  等待队伍驻扎...`);
