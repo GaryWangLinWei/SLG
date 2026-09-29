@@ -484,13 +484,27 @@ async function marchFromGarrison(
   return result === 'marched' ? 'marched' : 'stamina_insufficient';
 }
 
-/** 末次召回回城后：识别治疗按钮，识别到则点击，再点弹窗中的确认治疗并请求帮助 */
+/**
+ * 回城后治疗伤兵：识别治疗按钮 → 点击 → 确认治疗 → 请求帮助。
+ * 治疗需要时间：下次进入本函数时，上一次治疗好的兵会以"收兵"图标盖在治疗按钮位置上，
+ * 导致按钮识别不到——此时用记录的上次按钮坐标点一次收兵（收兵按钮 = 上次按钮位置 +(0,70)，
+ * 与请求帮助同位），收完后再识别一次治疗按钮，有剩余伤兵就继续治疗一轮。
+ */
+let lastTreatmentBtn: { x: number; y: number } | null = null;
+
 async function treatWounded(ctx: PluginContext): Promise<void> {
-  const btn = await ctx.findImageWithLocation(BTN_TREATMENT_TEMPLATE, 0.7);
+  let btn = await ctx.findImageWithLocation(BTN_TREATMENT_TEMPLATE, 0.7);
+  if (!btn.found && lastTreatmentBtn) {
+    ctx.log(`  未识别到治疗按钮，尝试收取上一次治疗好的兵 (${lastTreatmentBtn.x},${lastTreatmentBtn.y + 70})`);
+    await ctx.tap(lastTreatmentBtn.x, lastTreatmentBtn.y + 70);
+    await ctx.sleep(1.5);
+    btn = await ctx.findImageWithLocation(BTN_TREATMENT_TEMPLATE, 0.7);
+  }
   if (!btn.found) {
     ctx.log(`  未识别到治疗按钮，跳过治疗`);
     return;
   }
+  lastTreatmentBtn = { x: btn.x, y: btn.y };
   ctx.log(`  识别到治疗按钮 (${btn.x},${btn.y}) conf=${btn.confidence.toFixed(3)}，点击`);
   await ctx.tap(btn.x, btn.y);
   await ctx.sleep(1.5);
