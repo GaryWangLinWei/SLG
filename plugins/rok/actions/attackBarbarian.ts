@@ -2,7 +2,7 @@ import { PluginContext } from '../../../core/plugin';
 import { RokConfig } from '../index';
 import { getTemplatesDir } from '../../../core/resourcePath';
 import { isDebugCaptureEnabled } from '../../../core/debugCapture';
-import { ensureInWorld } from '../utils/location';
+import { ensureInWorld, getCurrentLocation } from '../utils/location';
 import { ensureTeamPage, TeamPage } from '../utils/teamPage';
 import { getTeamButtons } from '../utils/teamButtons';
 import { scoreZhuzhaRing, ZHUZHA_RING_RECT, ZHUZHA_RING_RECT_RAISED, ZhuzhaSlot } from '../utils/zhuzhaRing';
@@ -849,12 +849,19 @@ async function runVisionAttack(
     }
   }
 
-  // vision 收尾：重置城外视角（画面回到城堡上方）→ 点击屏幕中心的自己城堡，
-  // 让驻扎在外的部队回到城堡 → 切回城内 → 治疗伤兵
-  await zoomOutToWorld(ctx, worldBtn);
+  // vision 收尾：判断城内/城外重置视角（城外点 2 次切换按钮=进城再出城，城内 1 次）
+  // → 点击屏幕中心的自己城堡，让驻扎在外的部队回到城堡 → 切回城内 → 治疗伤兵
+  const loc = await getCurrentLocation(ctx);
+  const taps = loc === 'world' ? 2 : 1;
+  ctx.log(`  [vision] 收尾：当前${loc === 'world' ? '城外' : '城内'}，切换按钮点 ${taps} 次`);
+  for (let t = 0; t < taps; t++) {
+    await ctx.tapRect(WORLD_SWITCH_BUTTON_RECT.x1, WORLD_SWITCH_BUTTON_RECT.y1, WORLD_SWITCH_BUTTON_RECT.x2, WORLD_SWITCH_BUTTON_RECT.y2);
+    await ctx.sleep(2);
+  }
   await ctx.tap(800, 450);
-  await ctx.sleep(1);
-  await backToCity(ctx);
+  await ctx.sleep(1.5);
+  await ctx.tapRect(WORLD_SWITCH_BUTTON_RECT.x1, WORLD_SWITCH_BUTTON_RECT.y1, WORLD_SWITCH_BUTTON_RECT.x2, WORLD_SWITCH_BUTTON_RECT.y2);
+  await ctx.sleep(2);
   ctx.log(`  --- 治疗伤兵 ---`);
   await treatWounded(ctx);
   ctx.log(`=== 自动打野(vision)完成 ${attacked}/${count} ===`);
