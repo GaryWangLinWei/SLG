@@ -688,7 +688,8 @@ async function sweepMap(ctx: PluginContext, sweep: number): Promise<void> {
   const toX = dir.dx !== 0 ? 800 - dir.dx * sw : 800 + 50;
   const toY = dir.dy !== 0 ? 450 - dir.dy * sw : 450;
   ctx.log(`  [vision] 扫描滑动 ${dir.name}(${nth}) (${fromX},${fromY})→(${toX},${toY})`);
-  await ctx.swipe(fromX, fromY, toX, toY, 600);
+  // 与宝石采集一致：拟人甩动（fling），有惯性滑行
+  await ctx.swipeHuman(fromX, fromY, toX, toY, 500, { mode: 'fling' });
   await ctx.sleep(1.5);
 }
 
