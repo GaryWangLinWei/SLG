@@ -7,7 +7,7 @@ import { ensureTeamPage, TeamPage } from '../utils/teamPage';
 import { getTeamButtons } from '../utils/teamButtons';
 import { scoreZhuzhaRing, ZHUZHA_RING_RECT, ZHUZHA_RING_RECT_RAISED, ZhuzhaSlot } from '../utils/zhuzhaRing';
 import { detectTeamStates } from '../utils/teamStateDetection';
-import { handleMarchWithStamina } from '../utils/stamina';
+import { handleMarchWithStamina, remedyStaminaInPopup } from '../utils/stamina';
 import { ocrService } from '../../../core/ocr/OcrService';
 import { parseTeamCount } from './rallyFort';
 import * as path from 'path';
@@ -519,6 +519,22 @@ async function treatWounded(ctx: PluginContext): Promise<void> {
   await ctx.sleep(1.5);
 }
 
+/** 轮询约 4s 看城内外切换按钮是否仍可见；一直不可见即被弹窗盖住（直接攻击的体力不足判定）。 */
+async function isStaminaPopupShown(ctx: PluginContext): Promise<boolean> {
+  const switchInCityTpl = path.join(getTemplatesDir(), 'switch_in_city.png');
+  const switchInWorldTpl = path.join(getTemplatesDir(), 'switch_in_world.png');
+  for (let probe = 0; probe < 4; probe++) {
+    await ctx.sleep(1);
+    const cityResult = await ctx.findImageWithLocation(switchInCityTpl, 0.7);
+    const worldResult = await ctx.findImageWithLocation(switchInWorldTpl, 0.7);
+    ctx.log(`  [vision] 切换按钮[${probe + 1}/4]: city=${cityResult.found ? cityResult.confidence.toFixed(3) : 'not found'}, world=${worldResult.found ? worldResult.confidence.toFixed(3) : 'not found'}`);
+    if (cityResult.found || worldResult.found) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * 体力不足收尾（搜索面板/编队行军路径）：召回滞留在野外的驻扎部队并治疗伤兵。
  * 走到这里时体力不足弹窗已被关闭（closePopupAndCity），右侧队伍槽列同样可见，
@@ -800,9 +816,13 @@ async function runVisionAttack(
       ctx.log(`  [vision] 点击驻扎队伍头像 (${Math.round(z.x + AVATAR_OFFSET.dx)},${Math.round(z.y + AVATAR_OFFSET.dy)}) conf=${(z.confidence * 100).toFixed(0)}%`);
       await ctx.tap(Math.round(z.x + AVATAR_OFFSET.dx), Math.round(z.y + AVATAR_OFFSET.dy));
       await ctx.sleep(1);
-      // 扫描屏循环：找最近符合等级的斧头点击（直接发起攻击）
+      // 扫描屏循环：找最近符合等级的斧头点击（直接发起攻击）。
+      // 体力不足补救（免费体力/药水）后视野可能被目标位移打乱，补救成功会
+      // 把 sweep 置 -1 从当前屏重新识别斧头，而不是重按原坐标。
       let clicked = false;
       let staminaShort = false;
+      let staminaRetried = false;
+      sweepLoop:
       for (let sweep = 0; sweep <= maxSweeps && !clicked; sweep++) {
         if (sweep > 0) await sweepMap(ctx, sweep);
         const targets: VisionTarget[] = await collect(ctx, reader, allowedLevels, uncertain);
@@ -811,29 +831,37 @@ async function runVisionAttack(
           const cx = Math.round(t.x + t.w / 2);
           const cy = Math.round(t.y + t.h / 2);
           ctx.log(`  [vision] 点击斧头 (${cx},${cy}) conf=${t.conf.toFixed(2)}${t.level !== null ? ` Lv${t.level}` : ''}（直接发起攻击）`);
-          // 直接攻击无行军按钮，但补救流程与行军一致：体力不足弹窗 → 领免费体力/
-          // 按勾选用药水 → 转绿后重试点击同一斧头；仍不足则重置视角+点城堡召回
-          const r = await handleMarchWithStamina(
-            ctx,
-            TILI_BUTTON_REGION,
-            usePotion,
-            async () => { await ctx.tap(cx, cy); },
-            async () => {
-              await ctx.tap(CLOSE_STAMINA_POPUP.x, CLOSE_STAMINA_POPUP.y);
-              await ctx.sleep(0.5);
-              await visionRecallByCastle(ctx);
-            },
-          );
-          if (r === 'marched') {
+          await ctx.tap(cx, cy);
+          if (!await isStaminaPopupShown(ctx)) {
             clicked = true;
-          } else {
-            ctx.log(`  ⚠️ [vision] 直接攻击体力不足（含免费体力/药水补救后），收尾`);
+            break;
+          }
+          if (staminaRetried) {
+            ctx.log(`  ⚠️ [vision] 补救后重试仍体力不足，放弃`);
             staminaShort = true;
+            break sweepLoop;
+          }
+          staminaRetried = true;
+          ctx.log(`  [vision] 体力不足，尝试免费体力/药水补救`);
+          const remedied = await remedyStaminaInPopup(ctx, TILI_BUTTON_REGION, usePotion);
+          await ctx.tap(CLOSE_STAMINA_POPUP.x, CLOSE_STAMINA_POPUP.y);
+          await ctx.sleep(0.8);
+          if (remedied) {
+            ctx.log(`  [vision] 体力已补足，重新识别斧头`);
+            sweep = -1; // 下一轮 sweep=0：从当前屏重新扫描
+          } else {
+            ctx.log(`  [vision] 免费体力/药水用尽仍未补足，收尾`);
+            staminaShort = true;
+            break sweepLoop;
           }
           break;
         }
       }
       if (staminaShort) {
+        // 补救失败的分支弹窗已关；补救后重试仍不足的分支弹窗还开着，多点一次关闭坐标无副作用
+        await ctx.tap(CLOSE_STAMINA_POPUP.x, CLOSE_STAMINA_POPUP.y);
+        await ctx.sleep(0.5);
+        await visionRecallByCastle(ctx);
         ctx.log(`  --- 治疗伤兵 ---`);
         await treatWounded(ctx);
         return { result: 'stamina_insufficient' };

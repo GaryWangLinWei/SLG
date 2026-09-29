@@ -66,6 +66,41 @@ export async function claimAllFreeStamina(ctx: PluginContext, region: Rect): Pro
 }
 
 /**
+ * 在体力不足弹窗内补救：领免费体力 → 读体力条颜色 → 黄且 usePotion 时逐瓶用药水。
+ * 体力转绿返回 true（弹窗保持打开，由调用方关闭）；用尽仍不足返回 false。
+ */
+export async function remedyStaminaInPopup(
+  ctx: PluginContext,
+  tiliRegion: Rect,
+  usePotion: boolean,
+): Promise<boolean> {
+  const claimed = await claimAllFreeStamina(ctx, tiliRegion);
+  ctx.log(`  [体力] 免费领取 ${claimed} 次`);
+
+  const color = await readStaminaColor(ctx);
+  ctx.log(`  [体力] 判定颜色: ${color}`);
+
+  if (color === 'green') {
+    return true;
+  }
+
+  if (color === 'yellow' && usePotion) {
+    for (let i = 0; i < MAX_POTION_USES; i++) {
+      ctx.log(`  [体力] 使用药水 #${i + 1} → (${POTION_USE_BUTTON.x}, ${POTION_USE_BUTTON.y})`);
+      await ctx.tap(POTION_USE_BUTTON.x, POTION_USE_BUTTON.y);
+      await ctx.sleep(0.9);
+      const c = await readStaminaColor(ctx);
+      if (c === 'green') return true;
+    }
+    ctx.log(`  [体力] 药水用尽仍未转绿`);
+    return false;
+  }
+
+  ctx.log(`  [体力] 不足（color=${color}, usePotion=${usePotion}）`);
+  return false;
+}
+
+/**
  * 点击行军并根据行动力不足弹窗自动领免费体力/用药水，失败重试一次。
  * marchTap：点击行军按钮的动作，回调只执行点击（含点击后立即出现的二次确认，如胜算不足 surego），
  *   不要在回调里加行军后的 settle 延迟——工具会在回调返回后统一等待 1s 再检测切换按钮等结果。
@@ -110,37 +145,12 @@ export async function handleMarchWithStamina(
       return 'insufficient';
     }
 
-    const claimed = await claimAllFreeStamina(ctx, tiliRegion);
-    ctx.log(`  [体力] 免费领取 ${claimed} 次`);
-
-    const color = await readStaminaColor(ctx);
-    ctx.log(`  [体力] 判定颜色: ${color}`);
-
-    if (color === 'green') {
+    const remedied = await remedyStaminaInPopup(ctx, tiliRegion, usePotion);
+    if (remedied) {
       ctx.log(`  [体力] 充足 → 关闭弹窗重试行军`);
       await ctx.tap(CLOSE_STAMINA_POPUP.x, CLOSE_STAMINA_POPUP.y);
       await ctx.sleep(0.8);
       continue;
-    }
-
-    if (color === 'yellow' && usePotion) {
-      let becameGreen = false;
-      for (let i = 0; i < MAX_POTION_USES; i++) {
-        ctx.log(`  [体力] 使用药水 #${i + 1} → (${POTION_USE_BUTTON.x}, ${POTION_USE_BUTTON.y})`);
-        await ctx.tap(POTION_USE_BUTTON.x, POTION_USE_BUTTON.y);
-        await ctx.sleep(0.9);
-        const c = await readStaminaColor(ctx);
-        if (c === 'green') { becameGreen = true; break; }
-      }
-      if (becameGreen) {
-        ctx.log(`  [体力] 药水补至绿 → 关闭弹窗重试行军`);
-        await ctx.tap(CLOSE_STAMINA_POPUP.x, CLOSE_STAMINA_POPUP.y);
-        await ctx.sleep(0.8);
-        continue;
-      }
-      ctx.log(`  [体力] 药水用尽仍未转绿 → 放弃`);
-    } else {
-      ctx.log(`  [体力] 不足（color=${color}, usePotion=${usePotion}）→ 放弃`);
     }
 
     await closePopupAndCity();
