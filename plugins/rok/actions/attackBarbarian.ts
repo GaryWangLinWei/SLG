@@ -243,10 +243,10 @@ async function backToCity(ctx: PluginContext): Promise<void> {
  * recallGarrison=true 时在关面板后（世界视图下）先召回驻扎中的部队再回城
  * （本轮前面次数攻击过、部队还在野外时）。
  */
-async function backFromSearchPanel(ctx: PluginContext, opts?: { recallGarrison?: boolean }): Promise<void> {
+async function backFromSearchPanel(ctx: PluginContext, opts?: { recallGarrison?: boolean; raised?: boolean }): Promise<void> {
   await ctx.tapRect(WORLD_SWITCH_BUTTON_RECT.x1, WORLD_SWITCH_BUTTON_RECT.y1, WORLD_SWITCH_BUTTON_RECT.x2, WORLD_SWITCH_BUTTON_RECT.y2);
   await ctx.sleep(1);
-  if (opts?.recallGarrison) await recallTopGarrison(ctx);
+  if (opts?.recallGarrison) await recallTopGarrison(ctx, opts.raised ?? false);
   await ctx.tapRect(WORLD_SWITCH_BUTTON_RECT.x1, WORLD_SWITCH_BUTTON_RECT.y1, WORLD_SWITCH_BUTTON_RECT.x2, WORLD_SWITCH_BUTTON_RECT.y2);
   await ctx.sleep(2);
 }
@@ -380,8 +380,9 @@ async function waitForTopZhuzha(ctx: PluginContext, raised: boolean = false): Pr
 }
 
 /** 末次攻击后：点开最上方驻扎队伍并召回部队 */
-async function recallTopGarrison(ctx: PluginContext): Promise<boolean> {
-  const found = await detectTopZhuzha(ctx);
+/** 召回驻扎部队。raised=true：图像识别模式抬高视野后，圆环在下移位 (1557,297) */
+async function recallTopGarrison(ctx: PluginContext, raised: boolean = false): Promise<boolean> {
+  const found = await detectTopZhuzha(ctx, raised);
   if (!found) {
     ctx.log(`  ⚠️ 未在最上方槽位找到驻扎队伍，跳过召回`);
     return false;
@@ -804,7 +805,7 @@ async function runVisionAttack(
         return { result: 'zhuzha_timeout' };
       }
       attacked++;
-      if (attacked >= count) await recallTopGarrison(ctx);
+      if (attacked >= count) await recallTopGarrison(ctx, true);
     }
   } catch (e) {
     ctx.log(`  ⚠️ [vision] 异常，剩余次数回退搜索面板: ${(e as Error).message}`);
@@ -820,7 +821,7 @@ async function runVisionAttack(
       // 面板内无候选 → 关面板+回城后直接收尾（backFromSearchPanel 已点两次切换）。
       // 部分成功需治疗伤兵并召回；attacked===0 对齐 search 模式 not_found。
       if (!r) {
-        await backFromSearchPanel(ctx, { recallGarrison: teamOut });
+        await backFromSearchPanel(ctx, { recallGarrison: teamOut, raised: true });
         if (teamOut) { ctx.log(`  --- 治疗伤兵 ---`); await treatWounded(ctx); }
         return { result: attacked >= 1 ? 'success' : 'not_found' };
       }
@@ -832,7 +833,7 @@ async function runVisionAttack(
           })();
       teamOut = true;
       if (gr === 'no_march_button') {
-        await backFromSearchPanel(ctx, { recallGarrison: teamOut });
+        await backFromSearchPanel(ctx, { recallGarrison: teamOut, raised: true });
         if (teamOut) { ctx.log(`  --- 治疗伤兵 ---`); await treatWounded(ctx); }
         return { result: attacked >= 1 ? 'success' : 'not_found' };
       }
@@ -841,10 +842,10 @@ async function runVisionAttack(
         await finishAfterStaminaInsufficient(ctx);
         return { result: 'stamina_insufficient' };
       }
-      const ok = await waitForTopZhuzha(ctx);
+      const ok = await waitForTopZhuzha(ctx, true);
       if (!ok) { await backToCity(ctx); return { result: 'zhuzha_timeout' }; }
       attacked++;
-      if (attacked >= count) await recallTopGarrison(ctx);
+      if (attacked >= count) await recallTopGarrison(ctx, true);
     }
   }
 
