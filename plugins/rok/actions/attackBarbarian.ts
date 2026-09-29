@@ -844,12 +844,13 @@ async function runVisionAttack(
           staminaRetried = true;
           ctx.log(`  [vision] 体力不足，尝试免费体力/药水补救`);
           const remedied = await remedyStaminaInPopup(ctx, TILI_BUTTON_REGION, usePotion);
-          await ctx.tap(CLOSE_STAMINA_POPUP.x, CLOSE_STAMINA_POPUP.y);
-          await ctx.sleep(0.8);
           if (remedied) {
-            ctx.log(`  [vision] 体力已补足，重新识别斧头`);
+            ctx.log(`  [vision] 体力已补足，关闭弹窗重新识别斧头`);
+            await ctx.tap(CLOSE_STAMINA_POPUP.x, CLOSE_STAMINA_POPUP.y);
+            await ctx.sleep(0.8);
             sweep = -1; // 下一轮 sweep=0：从当前屏重新扫描
           } else {
+            // 弹窗保持打开，由下方 staminaShort 收尾统一关闭
             ctx.log(`  [vision] 免费体力/药水用尽仍未补足，收尾`);
             staminaShort = true;
             break sweepLoop;
@@ -858,7 +859,7 @@ async function runVisionAttack(
         }
       }
       if (staminaShort) {
-        // 补救失败的分支弹窗已关；补救后重试仍不足的分支弹窗还开着，多点一次关闭坐标无副作用
+        // 两个放弃分支的弹窗都保持打开，此处统一关闭一次
         await ctx.tap(CLOSE_STAMINA_POPUP.x, CLOSE_STAMINA_POPUP.y);
         await ctx.sleep(0.5);
         await visionRecallByCastle(ctx);
