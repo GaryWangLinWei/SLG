@@ -519,24 +519,6 @@ async function treatWounded(ctx: PluginContext): Promise<void> {
   await ctx.sleep(1.5);
 }
 
-/** vision 直接攻击（点斧头）后的体力不足判定：正常出兵时城内外切换按钮仍然可见，
- *  被体力不足弹窗盖住（轮询约 4s 找不到）即判定弹窗出现。与 handleMarchWithStamina
- *  的判定方式一致，但直接攻击没有行军按钮/编队流程，需单独检测。 */
-async function isStaminaPopupAfterDirectAttack(ctx: PluginContext): Promise<boolean> {
-  const switchInCityTpl = path.join(getTemplatesDir(), 'switch_in_city.png');
-  const switchInWorldTpl = path.join(getTemplatesDir(), 'switch_in_world.png');
-  for (let probe = 0; probe < 4; probe++) {
-    await ctx.sleep(1);
-    const cityResult = await ctx.findImageWithLocation(switchInCityTpl, 0.7);
-    const worldResult = await ctx.findImageWithLocation(switchInWorldTpl, 0.7);
-    ctx.log(`  [vision] 切换按钮[${probe + 1}/4]: city=${cityResult.found ? cityResult.confidence.toFixed(3) : 'not found'}, world=${worldResult.found ? worldResult.confidence.toFixed(3) : 'not found'}`);
-    if (cityResult.found || worldResult.found) {
-      return false;
-    }
-  }
-  return true;
-}
-
 /**
  * 体力不足收尾（搜索面板/编队行军路径）：召回滞留在野外的驻扎部队并治疗伤兵。
  * 走到这里时体力不足弹窗已被关闭（closePopupAndCity），右侧队伍槽列同样可见，
@@ -829,21 +811,29 @@ async function runVisionAttack(
           const cx = Math.round(t.x + t.w / 2);
           const cy = Math.round(t.y + t.h / 2);
           ctx.log(`  [vision] 点击斧头 (${cx},${cy}) conf=${t.conf.toFixed(2)}${t.level !== null ? ` Lv${t.level}` : ''}（直接发起攻击）`);
-          await ctx.tap(cx, cy);
-          clicked = true;
-          // 直接攻击没有行军按钮流程，靠切换按钮是否仍可见判断体力不足弹窗
-          if (await isStaminaPopupAfterDirectAttack(ctx)) {
-            ctx.log(`  ⚠️ [vision] 直接攻击后出现体力不足弹窗`);
+          // 直接攻击无行军按钮，但补救流程与行军一致：体力不足弹窗 → 领免费体力/
+          // 按勾选用药水 → 转绿后重试点击同一斧头；仍不足则重置视角+点城堡召回
+          const r = await handleMarchWithStamina(
+            ctx,
+            TILI_BUTTON_REGION,
+            usePotion,
+            async () => { await ctx.tap(cx, cy); },
+            async () => {
+              await ctx.tap(CLOSE_STAMINA_POPUP.x, CLOSE_STAMINA_POPUP.y);
+              await ctx.sleep(0.5);
+              await visionRecallByCastle(ctx);
+            },
+          );
+          if (r === 'marched') {
+            clicked = true;
+          } else {
+            ctx.log(`  ⚠️ [vision] 直接攻击体力不足（含免费体力/药水补救后），收尾`);
             staminaShort = true;
           }
           break;
         }
       }
       if (staminaShort) {
-        await ctx.tap(CLOSE_STAMINA_POPUP.x, CLOSE_STAMINA_POPUP.y);
-        await ctx.sleep(0.5);
-        // 直接攻击的体力不足：关弹窗后用「重置视角 + 点屏幕中心城堡」召回部队
-        await visionRecallByCastle(ctx);
         ctx.log(`  --- 治疗伤兵 ---`);
         await treatWounded(ctx);
         return { result: 'stamina_insufficient' };
