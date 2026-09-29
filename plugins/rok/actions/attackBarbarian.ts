@@ -538,15 +538,15 @@ async function isStaminaPopupAfterDirectAttack(ctx: PluginContext): Promise<bool
 }
 
 /**
- * 体力不足收尾：召回滞留在野外的驻扎部队并治疗伤兵。
- * 走到这里时体力不足弹窗已被关闭（closePopupAndCity 或调用方先点关闭按钮），
- * 右侧队伍槽列在城内/世界视图同样可见，因此直接召回，不再额外切视图。
+ * 体力不足收尾（搜索面板/编队行军路径）：召回滞留在野外的驻扎部队并治疗伤兵。
+ * 走到这里时体力不足弹窗已被关闭（closePopupAndCity），右侧队伍槽列同样可见，
+ * 因此直接在槽列点头像召回。vision 直接攻击的体力不足不用此函数，
+ * 而是用 visionRecallByCastle（重置视角 + 点屏幕中心城堡）。
  * 首次攻击就体力不足时没有驻扎队伍，recallTopGarrison 会记日志跳过，可安全无条件调用。
- * vision 直接攻击分支处于抬高视野状态，需传 raised=true 用抬高后的圆环位置。
  */
-async function finishAfterStaminaInsufficient(ctx: PluginContext, raised = false): Promise<void> {
+async function finishAfterStaminaInsufficient(ctx: PluginContext): Promise<void> {
   ctx.log(`  --- 体力不足收尾：召回部队 ---`);
-  await recallTopGarrison(ctx, raised);
+  await recallTopGarrison(ctx);
   // 召回在世界地图上完成，此时还在世界视图；再点一次切换按钮才真正回城，
   // 治疗按钮只在城内可见。
   ctx.log(`  --- 切回城内 ---`);
@@ -713,6 +713,24 @@ async function sweepMap(ctx: PluginContext, sweep: number): Promise<void> {
   await ctx.sleep(1.5);
 }
 
+/**
+ * vision 召回（点城堡方式）：判断城内/城外重置视角（城外点 2 次切换按钮=进城再出城，
+ * 城内 1 次）→ 点击屏幕中心的自己城堡，让驻扎在外的部队回到城堡 → 切回城内。
+ */
+async function visionRecallByCastle(ctx: PluginContext): Promise<void> {
+  const loc = await getCurrentLocation(ctx);
+  const taps = loc === 'world' ? 2 : 1;
+  ctx.log(`  [vision] 重置视角：当前${loc === 'world' ? '城外' : '城内'}，切换按钮点 ${taps} 次`);
+  for (let t = 0; t < taps; t++) {
+    await ctx.tapRect(WORLD_SWITCH_BUTTON_RECT.x1, WORLD_SWITCH_BUTTON_RECT.y1, WORLD_SWITCH_BUTTON_RECT.x2, WORLD_SWITCH_BUTTON_RECT.y2);
+    await ctx.sleep(2);
+  }
+  await ctx.tap(800, 450);
+  await ctx.sleep(1.5);
+  await ctx.tapRect(WORLD_SWITCH_BUTTON_RECT.x1, WORLD_SWITCH_BUTTON_RECT.y1, WORLD_SWITCH_BUTTON_RECT.x2, WORLD_SWITCH_BUTTON_RECT.y2);
+  await ctx.sleep(2);
+}
+
 async function runVisionAttack(
   ctx: PluginContext,
   params: AttackBarbarianParams,
@@ -824,7 +842,10 @@ async function runVisionAttack(
       if (staminaShort) {
         await ctx.tap(CLOSE_STAMINA_POPUP.x, CLOSE_STAMINA_POPUP.y);
         await ctx.sleep(0.5);
-        await finishAfterStaminaInsufficient(ctx, true);
+        // 直接攻击的体力不足：关弹窗后用「重置视角 + 点屏幕中心城堡」召回部队
+        await visionRecallByCastle(ctx);
+        ctx.log(`  --- 治疗伤兵 ---`);
+        await treatWounded(ctx);
         return { result: 'stamina_insufficient' };
       }
       if (!clicked) break; // 扫不到 → 回退 search 补足
@@ -880,19 +901,8 @@ async function runVisionAttack(
     }
   }
 
-  // vision 收尾：判断城内/城外重置视角（城外点 2 次切换按钮=进城再出城，城内 1 次）
-  // → 点击屏幕中心的自己城堡，让驻扎在外的部队回到城堡 → 切回城内 → 治疗伤兵
-  const loc = await getCurrentLocation(ctx);
-  const taps = loc === 'world' ? 2 : 1;
-  ctx.log(`  [vision] 收尾：当前${loc === 'world' ? '城外' : '城内'}，切换按钮点 ${taps} 次`);
-  for (let t = 0; t < taps; t++) {
-    await ctx.tapRect(WORLD_SWITCH_BUTTON_RECT.x1, WORLD_SWITCH_BUTTON_RECT.y1, WORLD_SWITCH_BUTTON_RECT.x2, WORLD_SWITCH_BUTTON_RECT.y2);
-    await ctx.sleep(2);
-  }
-  await ctx.tap(800, 450);
-  await ctx.sleep(1.5);
-  await ctx.tapRect(WORLD_SWITCH_BUTTON_RECT.x1, WORLD_SWITCH_BUTTON_RECT.y1, WORLD_SWITCH_BUTTON_RECT.x2, WORLD_SWITCH_BUTTON_RECT.y2);
-  await ctx.sleep(2);
+  // vision 收尾：重置视角 + 点城堡召回 + 切回城内 + 治疗伤兵
+  await visionRecallByCastle(ctx);
   ctx.log(`  --- 治疗伤兵 ---`);
   await treatWounded(ctx);
   ctx.log(`=== 自动打野(vision)完成 ${attacked}/${count} ===`);
