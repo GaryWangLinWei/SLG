@@ -86,7 +86,6 @@ export function AccountScheduleBar({
               role="button"
               tabIndex={0}
               aria-label="账号调度说明"
-              title="在两个账号配置方案之间自动切换。按时间轮换：到达设定时长后切号；按轮次轮换：完成设定轮数后切号；寨子模式：根据城寨任务结果切号；组合采集：小号分享宝石矿、大号采集分享矿。连体号：在同一游戏账号的主号与连体角色间切换（配置页把类型设为&quot;连体号&quot;并填主号编号）；触发时机仍由上方模式决定。"
               className="inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-[var(--radius-full)] text-[10px] font-bold leading-none transition-colors"
               style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
               onClick={(e) => {
@@ -116,7 +115,6 @@ export function AccountScheduleBar({
                 <button
                   type="button"
                   aria-label="账号调度说明"
-                  title="在两个账号配置方案之间自动切换。按时间轮换：到达设定时长后切号；按轮次轮换：完成设定轮数后切号；寨子模式：根据城寨任务结果切号；组合采集：小号分享宝石矿、大号采集分享矿。连体号：在同一游戏账号的主号与连体角色间切换（配置页把类型设为&quot;连体号&quot;并填主号编号）；触发时机仍由上方模式决定。"
                   onClick={() => openExternalUrl('https://slgbot.com#qa-account-schedule-modes')}
                   className="inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-[var(--radius-full)] text-[10px] font-bold leading-none transition-colors hover:opacity-70"
                   style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}

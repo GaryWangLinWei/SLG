@@ -124,19 +124,8 @@ describe('attackBarbarian vision 模式', () => {
     expect(r.result).toBe('not_found');
   });
 
-  it('vision 无目标 → 回退 search 完成攻击 → success 且召回部队', async () => {
-    const ctx = makeVisionCtx({
-      // 回退 search 链路模板命中：攻击按钮 / 编队按钮 / 城内外切换按钮 均命中；
-      // 治疗按钮与页签指示器不命中（走各自跳过分支）
-      findImageWithLocation: jest.fn(async (tpl: string) => {
-        const p = String(tpl);
-        if (p.includes('btn_treatment') || p.includes('btn_page_indicator')) {
-          return { found: false, confidence: 0 };
-        }
-        return { found: true, x: 500, y: 500, confidence: 0.9 };
-      }),
-      checkButtonStateChange: jest.fn(async () => true),
-    });
+  it('vision 无目标 → 不回退搜索面板，直接回城收尾 → not_found', async () => {
+    const ctx = makeVisionCtx();
     const collect = jest.fn().mockResolvedValue([]);
     const r = await attackBarbarian(ctx, { resourceCollect: { worldSwitchButton: { x: 82, y: 814 } } } as any, {
       levelMin: 24, levelMax: 24, count: 1, team: 1, teamPage: 'attack', usePotion: false,
@@ -144,10 +133,11 @@ describe('attackBarbarian vision 模式', () => {
       visionMaxSweeps: 0,
       visionDeps: { collect },
     } as any);
-    expect(r.result).toBe('success');
+    expect(r.result).toBe('not_found');
     expect(collect).toHaveBeenCalledTimes(1);
-    // 召回按钮坐标 (924,570)：末次攻击后必须发生召回
-    expect(ctx.tap).toHaveBeenCalledWith(924, 570);
+    // 收尾 visionRecallByCastle：点击屏幕中心城堡 (800,450)；不再开搜索面板（无攻击按钮模板点击）
+    expect(ctx.tap).toHaveBeenCalledWith(800, 450);
+    expect(ctx.findImageWithLocation).not.toHaveBeenCalledWith(expect.stringContaining('btn_attack'), expect.anything(), expect.anything());
   });
 
   it('vision 直接攻击后切换按钮不可见 → 判定体力不足弹窗并收尾', async () => {

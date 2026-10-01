@@ -542,6 +542,9 @@
         if (item.q === '账号调度系统') {
           el.id = 'qa-account-schedule-modes';
         }
+        if (item.q === '自动打野——图像识别设置') {
+          el.id = 'qa-barbarian-vision';
+        }
         el.innerHTML = `
           <div class="qa-question">
             ${escapeHtml(item.q)}
@@ -560,9 +563,12 @@
     }
     renderQA();
 
+    // 支持通过 hash 直达并展开的 FAQ 锚点（前端面板里的问号按钮会带这些 hash 跳过来）
+    const QA_ANCHORS = ['qa-account-schedule-modes', 'qa-barbarian-vision'];
     function openLinkedQA() {
-      if (location.hash !== '#qa-account-schedule-modes') return;
-      const target = document.getElementById('qa-account-schedule-modes');
+      const anchorId = location.hash.slice(1);
+      if (!QA_ANCHORS.includes(anchorId)) return;
+      const target = document.getElementById(anchorId);
       if (!target) return;
       document.querySelectorAll('.tab-btn').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.tab === 'qa');

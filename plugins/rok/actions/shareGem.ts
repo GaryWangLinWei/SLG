@@ -70,11 +70,11 @@ async function recordCurrentCoord(
   accountId?: string,
   poolAccountId?: string,
   homeCoord?: { x: number; y: number }
-): Promise<void> {
+): Promise<number> {
   const curCoord = await readCurrentCoord(ctx);
-  if (!curCoord) return;
+  if (!curCoord) return 0;
   sharedCoords.push(`${curCoord.x}${curCoord.y}`);
-  if (!accountId) return;
+  if (!accountId) return 1;
   const cleanText = `X:${curCoord.x} Y:${curCoord.y}`;
   const addedCoords = addSharedGemCoordToPool(accountId, cleanText, poolAccountId, homeCoord);
   if (addedCoords.length > 0) {
@@ -84,6 +84,7 @@ async function recordCurrentCoord(
     ctx.log(`  [坐标] 记录已分享: ${label}`);
     ctx.log(`  [pool] 新增坐标 ${addedCoords.length} 个，当前 ${sharedGemPool.size(poolAccountId ?? accountId)}`);
   }
+  return addedCoords.length;
 }
 
 export async function shareGem(
@@ -131,8 +132,8 @@ export async function shareGem(
       break;
     }
 
-    shared++;
-    await recordCurrentCoord(ctx, sharedCoords, params.accountId, params.poolAccountId, { x: startX, y: startY });
+    const recorded = await recordCurrentCoord(ctx, sharedCoords, params.accountId, params.poolAccountId, { x: startX, y: startY });
+    shared += recorded;
     if (params.targetCount && shared >= params.targetCount) {
       ctx.log(`[早退] 已记录 ${shared} 个 ≥ 目标 ${params.targetCount}，停止`);
       ctx.log(`=== 分享结束: 记录 ${shared} 个 ===`);

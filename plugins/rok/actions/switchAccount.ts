@@ -3,7 +3,7 @@ import * as fs from 'fs/promises';
 import { PluginContext } from '../../../core/plugin';
 import { getTemplatesDir } from '../../../core/resourcePath';
 import { ocrService } from '../../../core/ocr/OcrService';
-import { getCurrentLocation } from '../utils/location';
+import { getCurrentLocation, ensureNoPopupBlocking } from '../utils/location';
 import { TAP_REGION } from './launchGame';
 
 const ROK_PACKAGE = 'com.lilithgames.rok.offical.cn';
@@ -136,6 +136,9 @@ export async function switchAccount(ctx: PluginContext, targetName: string): Pro
 }
 
 async function switchAccountOnce(ctx: PluginContext, targetName: string): Promise<SwitchAccountResult> {
+  // 0. 弹窗遮挡预检（与其他任务一致）：切换按钮均不可见 → force-stop 重启上线后再继续
+  await ensureNoPopupBlocking(ctx, 'switch-account');
+
   // 1. 点头像 → 打开用户中心边栏
   ctx.log(`  [1/6] 点头像 (${AVATAR_TAP.x}, ${AVATAR_TAP.y})`);
   await ctx.tap(AVATAR_TAP.x, AVATAR_TAP.y);

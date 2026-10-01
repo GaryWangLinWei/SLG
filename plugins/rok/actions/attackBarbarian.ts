@@ -230,10 +230,15 @@ async function searchWithinRange(
   return null;
 }
 
-/** 点击回城按钮 */
+/** 点击回城按钮。已在城内时跳过（再点会切到城外） */
 async function backToCity(ctx: PluginContext): Promise<void> {
   // 注意：在世界地图点一次切换按钮只是关闭派遣界面、回到世界视图，并不会回城；
   // 真正回城需要在世界视图下再点一次（调用方按各自流程决定是否再点）。
+  const loc = await getCurrentLocation(ctx);
+  if (loc === 'city') {
+    ctx.log(`  [回城] 已在城内，跳过切换按钮`);
+    return;
+  }
   await ctx.tapRect(WORLD_SWITCH_BUTTON_RECT.x1, WORLD_SWITCH_BUTTON_RECT.y1, WORLD_SWITCH_BUTTON_RECT.x2, WORLD_SWITCH_BUTTON_RECT.y2);
   await ctx.sleep(2);
 }
@@ -298,7 +303,8 @@ async function selectTeamAndMarch(
 
   ctx.log(`${logPrefix} 选择队伍${team} 并检测选中状态`);
   const changed = await ctx.checkButtonStateChange(btn.x, btn.y, 150, 50, 0.1);
-  if (!changed) return 'team_unavailable';
+  ctx.log(`${logPrefix} 队伍${team} 选中检测: changed=${changed.changed} 变化率 ${(changed.diffPercentage * 100).toFixed(1)}%`);
+  if (!changed.changed) return 'team_unavailable';
 
   const r = await handleMarchWithStamina(
     ctx,
@@ -538,8 +544,8 @@ async function isStaminaPopupShown(ctx: PluginContext): Promise<boolean> {
 /**
  * 体力不足收尾（搜索面板/编队行军路径）：召回滞留在野外的驻扎部队并治疗伤兵。
  * 走到这里时体力不足弹窗已被关闭（closePopupAndCity），右侧队伍槽列同样可见，
- * 因此直接在槽列点头像召回。vision 直接攻击的体力不足不用此函数，
- * 而是用 visionRecallByCastle（重置视角 + 点屏幕中心城堡）。
+ * 因此直接在槽列点头像召回。vision 模式的体力不足不用此函数，
+ * 而是用 finishVisionStaminaInsufficient（点城堡召回，点击即去）。
  * 首次攻击就体力不足时没有驻扎队伍，recallTopGarrison 会记日志跳过，可安全无条件调用。
  */
 async function finishAfterStaminaInsufficient(ctx: PluginContext): Promise<void> {
@@ -590,7 +596,7 @@ export async function attackBarbarian(
   }
 
   if (params.mode === 'vision') {
-    return runVisionAttack(ctx, params, allowedLevels, count);
+    return runVisionAttack(ctx, config, params, allowedLevels, count);
   }
 
   await ensureInWorld(ctx, config, { resetView: false });
@@ -696,15 +702,17 @@ function sweepToDir(sweep: number): { dir: { dx: number; dy: number; name: strin
   return { dir, nth: 1 };
 }
 
-/** vision 第 sweep 屏的平移：中心锚点式整屏滑动（0.85~1.15 随机系数防步长固化） */
-async function sweepMap(ctx: PluginContext, sweep: number): Promise<void> {
+/** vision 第 sweep 屏的平移：中心锚点式整屏滑动（0.85~1.15 随机系数防步长固化）。
+ *  步长与宝石采集螺旋一致：横向 1600×spiralSwipeRatioH/2、纵向 900×spiralSwipeRatio/2。 */
+async function sweepMap(ctx: PluginContext, sweep: number, halfW: number, halfH: number): Promise<void> {
   const { dir, nth } = sweepToDir(sweep);
   const scale = 0.85 + Math.random() * 0.3;
-  const sw = Math.round(750 * scale); // 单侧约 750px → 单次滑动约一整屏
+  const sw = Math.round(halfW * scale); // 单程 = 半屏步长 × 随机系数
+  const sh = Math.round(halfH * scale);
   const fromX = dir.dx !== 0 ? 800 + dir.dx * sw : 800 + 50;
-  const fromY = dir.dy !== 0 ? 450 + dir.dy * sw : 450;
+  const fromY = dir.dy !== 0 ? 450 + dir.dy * sh : 450;
   const toX = dir.dx !== 0 ? 800 - dir.dx * sw : 800 + 50;
-  const toY = dir.dy !== 0 ? 450 - dir.dy * sw : 450;
+  const toY = dir.dy !== 0 ? 450 - dir.dy * sh : 450;
   ctx.log(`  [vision] 扫描滑动 ${dir.name}(${nth}) (${fromX},${fromY})→(${toX},${toY})`);
   // 与宝石采集一致：拟人甩动（fling），有惯性滑行
   await ctx.swipeHuman(fromX, fromY, toX, toY, 500, { mode: 'fling' });
@@ -729,8 +737,17 @@ async function visionRecallByCastle(ctx: PluginContext): Promise<void> {
   await ctx.sleep(2);
 }
 
+/** vision 模式体力不足收尾：点城堡召回（点击即去）→ 治疗伤兵 */
+async function finishVisionStaminaInsufficient(ctx: PluginContext): Promise<void> {
+  ctx.log(`  --- 体力不足收尾：点城堡召回部队 ---`);
+  await visionRecallByCastle(ctx);
+  ctx.log(`  --- 治疗伤兵 ---`);
+  await treatWounded(ctx);
+}
+
 async function runVisionAttack(
   ctx: PluginContext,
+  config: RokConfig,
   params: AttackBarbarianParams,
   allowedLevels: Set<number>,
   count: number,
@@ -738,6 +755,10 @@ async function runVisionAttack(
   const { team, teamPage, usePotion } = params;
   const maxSweeps = Math.max(0, Math.round(params.visionMaxSweeps ?? 4));
   const uncertain = params.visionUncertainLevel === 'skip' ? 'skip' as const : 'attack' as const;
+  // 螺旋滑动步长与宝石采集一致（读同一组配置，缺省 0.7/0.8）
+  const gg = config.gemGather;
+  const sweepHalfW = Math.round(1600 * (gg?.spiralSwipeRatioH ?? gg?.spiralSwipeRatio ?? 0.7) / 2);
+  const sweepHalfH = Math.round(900 * (gg?.spiralSwipeRatio ?? 0.8) / 2);
   const reader = new BadgeLevelReader(path.join(process.cwd(), 'temp', 'barbarian_levels'));
   const collect = params.visionDeps?.collect ?? collectVisionTargets;
   const worldBtn = {
@@ -756,7 +777,7 @@ async function runVisionAttack(
     // ---- 第一次攻击：常规视野 → 点最近斧头 → 画面放大 → 屏幕中心选中 → 攻击按钮 → 编队流程 ----
     let firstDone = false;
     for (let sweep = 0; sweep <= maxSweeps && !firstDone; sweep++) {
-      if (sweep > 0) await sweepMap(ctx, sweep); // 无候选 → 滑动去下一屏
+      if (sweep > 0) await sweepMap(ctx, sweep, sweepHalfW, sweepHalfH); // 无候选 → 滑动去下一屏
       const targets: VisionTarget[] = await collect(ctx, reader, allowedLevels, uncertain);
       ctx.log(`  [vision] 首攻第${sweep + 1}屏 候选 ${targets.length} 个`);
       for (const t of targets) {
@@ -780,7 +801,12 @@ async function runVisionAttack(
         const mr = await selectTeamAndMarch(ctx, team, teamPage, usePotion, '[vision首次]');
         if (mr === 'team_unavailable') { await closeAndCity(ctx); return { result: 'team_unavailable' }; }
         if (mr === 'stamina_insufficient') {
-          await finishAfterStaminaInsufficient(ctx);
+          // 首次攻击体力不足：队伍还没派出，无需召回。
+          // selectTeamAndMarch 的关弹窗回调已关弹窗并点过一次切换按钮回城，
+          // 这里不能再点（再点会切回城外），直接治疗伤兵。
+          ctx.log(`  --- 体力不足收尾：队伍未派出，已在城内 ---`);
+          ctx.log(`  --- 治疗伤兵 ---`);
+          await treatWounded(ctx);
           return { result: 'stamina_insufficient' };
         }
         firstDone = true;
@@ -807,14 +833,10 @@ async function runVisionAttack(
         ctx.log(`  [vision] 第 2 次攻击前抬高视野`);
         await zoomOutToWorld(ctx, worldBtn);
       }
-      // 每次攻击前都需要点驻扎队伍头像选中队伍（直接攻击的前置）
-      const z = await detectTopZhuzhaOnnx(ctx);
-      if (!z) {
-        ctx.log(`  ⚠️ [vision] 未定位到驻扎队伍，剩余次数回退搜索面板`);
-        break;
-      }
-      ctx.log(`  [vision] 点击驻扎队伍头像 (${Math.round(z.x + AVATAR_OFFSET.dx)},${Math.round(z.y + AVATAR_OFFSET.dy)}) conf=${(z.confidence * 100).toFixed(0)}%`);
-      await ctx.tap(Math.round(z.x + AVATAR_OFFSET.dx), Math.round(z.y + AVATAR_OFFSET.dy));
+      // 每次攻击前都需要点驻扎队伍头像选中队伍（直接攻击的前置）。
+      // 抬高视野后最上方槽位位置固定，直接点固定坐标，不做 ONNX 定位。
+      ctx.log(`  [vision] 点击驻扎队伍头像 (1536,266)`);
+      await ctx.tap(1536, 266);
       await ctx.sleep(1);
       // 扫描屏循环：找最近符合等级的斧头点击（直接发起攻击）。
       // 体力不足补救（免费体力/药水）后视野可能被目标位移打乱，补救成功会
@@ -824,7 +846,7 @@ async function runVisionAttack(
       let staminaRetried = false;
       sweepLoop:
       for (let sweep = 0; sweep <= maxSweeps && !clicked; sweep++) {
-        if (sweep > 0) await sweepMap(ctx, sweep);
+        if (sweep > 0) await sweepMap(ctx, sweep, sweepHalfW, sweepHalfH);
         const targets: VisionTarget[] = await collect(ctx, reader, allowedLevels, uncertain);
         ctx.log(`  [vision] 第${i + 1}次攻击 第${sweep + 1}屏 候选 ${targets.length} 个`);
         for (const t of targets) {
@@ -862,9 +884,7 @@ async function runVisionAttack(
         // 两个放弃分支的弹窗都保持打开，此处统一关闭一次
         await ctx.tap(CLOSE_STAMINA_POPUP.x, CLOSE_STAMINA_POPUP.y);
         await ctx.sleep(0.5);
-        await visionRecallByCastle(ctx);
-        ctx.log(`  --- 治疗伤兵 ---`);
-        await treatWounded(ctx);
+        await finishVisionStaminaInsufficient(ctx);
         return { result: 'stamina_insufficient' };
       }
       if (!clicked) break; // 扫不到 → 回退 search 补足
@@ -876,51 +896,14 @@ async function runVisionAttack(
         return { result: 'zhuzha_timeout' };
       }
       attacked++;
-      if (attacked >= count) await recallTopGarrison(ctx, true);
+      // vision 直接攻击模式下召回交给收尾 visionRecallByCastle（重置视角后点屏幕中心城堡）
     }
   } catch (e) {
-    ctx.log(`  ⚠️ [vision] 异常，剩余次数回退搜索面板: ${(e as Error).message}`);
-  }
-
-  if (attacked < count) {
-    ctx.log(`  [vision] 已攻击 ${attacked}/${count}，回退搜索面板补足`);
-    const startLevel = pickRandomLevel([...allowedLevels], Math.random);
-    for (let i = attacked; i < count; i++) {
-      const lv = fallbackOrderWithinRange(startLevel, allowedLevels)[0];
-      // 每次都重开面板：上一轮 searchWithinRange 结束时面板已被关闭（点攻击按钮离开）
-      const r = await searchWithinRange(ctx, lv, allowedLevels, true, params.fortressEnabled === true);
-      // 面板内无候选 → 关面板+回城后直接收尾（backFromSearchPanel 已点两次切换）。
-      // 部分成功需治疗伤兵并召回；attacked===0 对齐 search 模式 not_found。
-      if (!r) {
-        await backFromSearchPanel(ctx, { recallGarrison: teamOut, raised: true });
-        if (teamOut) { ctx.log(`  --- 治疗伤兵 ---`); await treatWounded(ctx); }
-        return { result: attacked >= 1 ? 'success' : 'not_found' };
-      }
-      const gr = teamOut
-        ? await marchFromGarrison(ctx, usePotion)
-        : await (async () => {
-            if (!await tapBiandui(ctx)) { await closeAndCity(ctx); return 'no_march_button' as const; }
-            return await selectTeamAndMarch(ctx, team, teamPage, usePotion, '[回退首次]');
-          })();
-      teamOut = true;
-      if (gr === 'no_march_button') {
-        await backFromSearchPanel(ctx, { recallGarrison: teamOut, raised: true });
-        if (teamOut) { ctx.log(`  --- 治疗伤兵 ---`); await treatWounded(ctx); }
-        return { result: attacked >= 1 ? 'success' : 'not_found' };
-      }
-      if (gr === 'team_unavailable') { await closeAndCity(ctx); return { result: 'team_unavailable' }; }
-      if (gr === 'stamina_insufficient') {
-        await finishAfterStaminaInsufficient(ctx);
-        return { result: 'stamina_insufficient' };
-      }
-      const ok = await waitForTopZhuzha(ctx, true);
-      if (!ok) { await backToCity(ctx); return { result: 'zhuzha_timeout' }; }
-      attacked++;
-      if (attacked >= count) await recallTopGarrison(ctx, true);
-    }
+    ctx.log(`  ⚠️ [vision] 异常，放弃剩余次数直接回城: ${(e as Error).message}`);
   }
 
   // vision 收尾：重置视角 + 点城堡召回 + 切回城内 + 治疗伤兵
+  // （打不完不再回退搜索面板补足，剩余次数直接放弃）
   await visionRecallByCastle(ctx);
   ctx.log(`  --- 治疗伤兵 ---`);
   await treatWounded(ctx);

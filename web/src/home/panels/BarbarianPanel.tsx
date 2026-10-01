@@ -1,5 +1,7 @@
 import type { HomeFeatures, TeamPageChoice } from '../../../../plugins/rok/homeFeatures';
 import { TEAM_PAGE_OPTIONS } from '../teamPage';
+import { toast } from '../../components/Toast';
+import { openExternalUrl } from '../../utils/openExternalUrl';
 import type { PanelProps } from '../types';
 
 const TEAM_NUMBERS = [1, 2, 3, 4, 5];
@@ -13,12 +15,27 @@ export function BarbarianPanel({ features, setFeatures, disabled }: PanelProps) 
           <span className="text-xs whitespace-nowrap w-16" style={{ color: 'var(--text-secondary)' }}>搜索方式</span>
           <select value={features.attackBarbarianMode}
             disabled={disabled}
-            onChange={(e) => setFeatures({ ...features, attackBarbarianMode: e.target.value as HomeFeatures['attackBarbarianMode'] })}
+            onChange={(e) => {
+              const mode = e.target.value as HomeFeatures['attackBarbarianMode'];
+              if (mode === 'vision' && features.attackBarbarianMode !== 'vision') {
+                toast.warning('图像识别需要在游戏中开启快捷战斗');
+              }
+              setFeatures({ ...features, attackBarbarianMode: mode });
+            }}
             className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}>
             <option value="search">搜索面板</option>
             <option value="vision">图像识别</option>
           </select>
-          <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>进入K1后无法通过搜索面板刷新野怪，需用图像识别</span>
+          <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>搜索无法刷新野怪后，请使用图像识别。图像识别模式需开启快捷战斗</span>
+          <button
+            type="button"
+            aria-label="图像识别设置说明"
+            onClick={() => openExternalUrl('https://slgbot.com#qa-barbarian-vision')}
+            className="inline-flex h-4 w-4 flex-shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-full)] text-[10px] font-bold leading-none transition-colors hover:opacity-70"
+            style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
+          >
+            ?
+          </button>
         </div>
         {/* 野蛮人等级范围 */}
         <div className="flex items-center gap-2">
@@ -56,7 +73,7 @@ export function BarbarianPanel({ features, setFeatures, disabled }: PanelProps) 
             onChange={(e) => setFeatures({ ...features, attackBarbarianIntervalMinutes: Math.max(1, Number(e.target.value) || 1) })}
             className="px-2 py-1 border rounded-[var(--radius-sm)] text-xs w-16" style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }} />
           <span className="text-xs whitespace-nowrap" style={{ color: 'var(--text-primary)' }}>分钟</span>
-          <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>跑完一轮后等待时间</span>
+          <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>跑完一轮后等待时间，请确保等待时间内队伍能返回城堡</span>
         </div>
 
         {/* 循环次数 */}

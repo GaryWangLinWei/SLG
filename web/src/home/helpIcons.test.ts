@@ -10,11 +10,11 @@ const read = (relative: string) => readFileSync(new URL(relative, import.meta.ur
 
 describe('home help icons', () => {
   it.each([
+    // 账号调度的问号图标保留，悬浮 title 提示已按需求移除（2026-10-01）
     ['账号调度', '账号调度说明', './components/AccountScheduleBar.tsx', 2],
     ['组合采集', '组合采集说明', './panels/GemGatherPanel.tsx', 1],
   ])('keeps the round help icon beside %s', (_label, ariaLabel, file, count) => {
-    // 钉住出现次数：账号调度有收起/展开两个变体（展开态那个要 stopPropagation，
-    // 因为它套在展开按钮里），只用 toContain 的话删掉其中一个照样报绿。
+    // 钉住出现次数：只用 toContain 的话删掉其中一个照样报绿。
     const needle = `aria-label="${ariaLabel}"`
     expect(read(file as string).split(needle).length - 1).toBe(count)
   })
