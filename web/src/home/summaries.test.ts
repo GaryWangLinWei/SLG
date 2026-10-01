@@ -25,31 +25,43 @@ const f = (overrides: Partial<HomeFeatures> = {}): HomeFeatures => ({
 });
 
 describe('summarizeGemGather', () => {
-  it('默认配置显示模式、队伍、活跃/休息节奏', () => {
-    expect(summarizeGemGather(f())).toBe('普通 · 队伍1 · 3h/1h');
+  it('默认配置（组合采集）且未选角色时给出提示', () => {
+    expect(summarizeGemGather(f())).toBe('组合采集 · 未选角色');
   });
 
-  it('多队伍按逗号连接', () => {
-    expect(summarizeGemGather(f({ gemGatherMode: 'mixed', gemGatherTeams: [2, 3, 4] })))
+  it('常规采集显示模式、队伍、活跃/休息节奏', () => {
+    expect(summarizeGemGather(f({ gemGatherStyle: 'normal' }))).toBe('普通 · 队伍1 · 3h/1h');
+  });
+
+  it('常规采集多队伍按逗号连接', () => {
+    expect(summarizeGemGather(f({ gemGatherStyle: 'normal', gemGatherMode: 'mixed', gemGatherTeams: [2, 3, 4] })))
       .toBe('混合 · 队伍2,3,4 · 3h/1h');
   });
 
-  it('专注模式与自定义节奏', () => {
-    expect(summarizeGemGather(f({ gemGatherMode: 'focus', gemGatherActiveHours: 4, gemGatherRestHours: 2 })))
+  it('常规采集专注模式与自定义节奏', () => {
+    expect(summarizeGemGather(f({ gemGatherStyle: 'normal', gemGatherMode: 'focus', gemGatherActiveHours: 4, gemGatherRestHours: 2 })))
       .toBe('专注 · 队伍1 · 4h/2h');
   });
 
-  it('没有选队伍时给出提示而不是空串', () => {
-    expect(summarizeGemGather(f({ gemGatherTeams: [] }))).toBe('普通 · 未选队伍 · 3h/1h');
+  it('常规采集没有选队伍时给出提示而不是空串', () => {
+    expect(summarizeGemGather(f({ gemGatherStyle: 'normal', gemGatherTeams: [] }))).toBe('普通 · 未选队伍 · 3h/1h');
   });
 
-  it('分享宝石矿模式下不采集，摘要改为说明该模式', () => {
-    expect(summarizeGemGather(f({ shareGemEnabled: true }))).toBe('分享宝石矿（小号用）');
+  it('老配置（style 为 normal）勾了分享宝石矿时，摘要改为说明该模式', () => {
+    expect(summarizeGemGather(f({ gemGatherStyle: 'normal', shareGemEnabled: true }))).toBe('分享宝石矿（小号用）');
   });
 
-  it('gemGatherTeams 为 null 时按未选队伍处理而不是抛异常', () => {
-    expect(summarizeGemGather(f({ gemGatherTeams: null as unknown as HomeFeatures['gemGatherTeams'] })))
+  it('常规采集 gemGatherTeams 为 null 时按未选队伍处理而不是抛异常', () => {
+    expect(summarizeGemGather(f({ gemGatherStyle: 'normal', gemGatherTeams: null as unknown as HomeFeatures['gemGatherTeams'] })))
       .toBe('普通 · 未选队伍 · 3h/1h');
+  });
+
+  it('组合采集模式按角色展示摘要', () => {
+    expect(summarizeGemGather(f({ gemGatherStyle: 'share' }))).toBe('组合采集 · 未选角色');
+    expect(summarizeGemGather(f({ gemGatherStyle: 'share', gemGatherSharedOnly: true })))
+      .toBe('组合采集 · 采集分享矿（大号用）');
+    expect(summarizeGemGather(f({ gemGatherStyle: 'share', shareGemEnabled: true })))
+      .toBe('组合采集 · 分享宝石矿（小号用）');
   });
 });
 

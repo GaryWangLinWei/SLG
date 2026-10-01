@@ -72,6 +72,8 @@ export interface HomeFeatures {
   gemGatherMode: 'normal' | 'focus' | 'mixed';
   gemGatherTeams: number[];
   gemGatherTeamPage: TeamPageChoice;
+  /** 采集方式：常规搜索采集 / 组合采集（大号采分享矿、小号分享矿）。仅驱动面板 UI 展示 */
+  gemGatherStyle: 'normal' | 'share';
   gemGatherActiveHours: number;
   gemGatherRestHours: number;
   gemGatherMixRatio: number;
@@ -192,6 +194,7 @@ export const DEFAULT_HOME_FEATURES: HomeFeatures = {
   gemGatherMode: 'normal',
   gemGatherTeams: [1],
   gemGatherTeamPage: 'gather',
+  gemGatherStyle: 'share',
   gemGatherActiveHours: 3,
   gemGatherRestHours: 1,
   gemGatherMixRatio: 0.5,

@@ -22,7 +22,13 @@ const GEM_MODE_LABEL: Record<HomeFeatures['gemGatherMode'], string> = {
 };
 
 export function summarizeGemGather(f: HomeFeatures): string {
-  // 分享宝石矿（小号用）与采集互斥：开启时本功能只分享不采集，摘要直接说明模式
+  // 组合采集：面板上由「采集方式」下拉选择，摘要说明所选角色（大号采分享矿 / 小号分享矿）
+  if ((f.gemGatherStyle ?? 'normal') === 'share') {
+    if (f.shareGemEnabled) return '组合采集 · 分享宝石矿（小号用）';
+    if (f.gemGatherSharedOnly) return '组合采集 · 采集分享矿（大号用）';
+    return '组合采集 · 未选角色';
+  }
+  // 分享宝石矿（小号用）与采集互斥：开启时本功能只分享不采集，摘要直接说明模式（老配置兜底）
   if (f.shareGemEnabled) return '分享宝石矿（小号用）';
   const teamList = f.gemGatherTeams ?? [];
   const teams = teamList.length > 0 ? `队伍${teamList.join(',')}` : '未选队伍';

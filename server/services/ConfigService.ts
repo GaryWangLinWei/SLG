@@ -70,8 +70,29 @@ class ConfigService {
     await fs.writeFile(this.configFile(accountId), JSON.stringify(data, null, 2), 'utf-8');
   }
 
+  /**
+   * 老配置迁移：gemGatherStyle 字段引入前（2026-10）保存的配置没有该字段。
+   * 默认落 'share'（组合采集），但从未勾过分享的老用户会被落进组合采集页、
+   * 看不到自己的常规采集设置——这里按是否有分享勾选推断归属并写回。
+   */
+  private async migrateGemGatherStyle(accountId: string, multi: MultiConfigFile): Promise<void> {
+    let changed = false;
+    for (const saved of Object.values(multi.configs)) {
+      const hf: Record<string, unknown> | undefined = saved?.homeFeatures as Record<string, unknown> | undefined;
+      if (!hf || typeof hf !== 'object' || 'gemGatherStyle' in hf) continue;
+      const usedShare = hf.shareGemEnabled === true || hf.gemGatherSharedOnly === true;
+      hf.gemGatherStyle = usedShare ? 'share' : 'normal';
+      changed = true;
+    }
+    if (changed) {
+      await this.writeMultiConfig(accountId, multi);
+      console.log(`✅ 已迁移宝石采集方式配置（gemGatherStyle）→ ${accountId}`);
+    }
+  }
+
   async loadConfig(accountId: string): Promise<RokConfig> {
     const multi = await this.readMultiConfig(accountId);
+    await this.migrateGemGatherStyle(accountId, multi);
     const saved = multi.configs[multi.activeConfigName];
     if (saved) {
       const merged = deepMerge(DEFAULT_ROK_CONFIG, saved);
@@ -82,6 +103,7 @@ class ConfigService {
 
   async loadConfigByName(accountId: string, name: string): Promise<RokConfig> {
     const multi = await this.readMultiConfig(accountId);
+    await this.migrateGemGatherStyle(accountId, multi);
     const saved = multi.configs[name];
     if (saved) {
       const merged = deepMerge(DEFAULT_ROK_CONFIG, saved);
