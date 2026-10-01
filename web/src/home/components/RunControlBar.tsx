@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Moon, Smartphone, GraduationCap } from 'lucide-react';
 import type { RunningControlView } from '../../utils/runningControlView';
 import type { PanelFeatures } from '../types';
-import { isNewFeature, markNewFeatureSeen } from '../newFeatureBadge';
+import { isNewFeature, markNewFeatureSeen, NEW_FEATURE_DOT_COLOR } from '../newFeatureBadge';
 
 /**
  * 运行控制条：替代旧的渐变状态横幅。
@@ -71,7 +71,7 @@ function QuizModeButton({ onEnter, connecting }: { onEnter: () => void; connecti
       {showDot && (
         <span
           className="absolute left-1 top-1 h-1.5 w-1.5 rounded-full"
-          style={{ background: 'var(--danger)' }}
+          style={{ background: NEW_FEATURE_DOT_COLOR }}
         />
       )}
       <GraduationCap className="h-3.5 w-3.5" />
@@ -281,7 +281,7 @@ export function RunControlBar({
           <span>远程控制</span>
         </button>
 
-        {onEnterQuizMode && <QuizModeButton onEnter={onEnterQuizMode} connecting={quizConnecting} />}
+        {onEnterQuizMode && <QuizModeButton onEnter={onEnterQuizMode} connecting={Boolean(quizConnecting)} />}
 
         {renderAction()}
       </div>

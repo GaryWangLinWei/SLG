@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { Settings2 } from 'lucide-react';
 import type { PanelFeatures, PanelOptions } from '../types';
 import { applyToggle, blockedReason, isFeatureOn, type FeatureDef } from '../featureRegistry';
+import { isNewFeature, markNewFeatureSeen, NEW_FEATURE_DOT_COLOR } from '../newFeatureBadge';
 import { Toggle } from './Toggle';
 import { toast } from '../../components/Toast';
 
@@ -27,6 +29,13 @@ export function CompactToggleRow({
   isLocked,
   onOpenPanel,
 }: CompactToggleRowProps) {
+  // 红点已读标记：切开关或开面板即消（与 FeatureCard 的规则一致）
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
+  const dismiss = (id: string) => {
+    markNewFeatureSeen(id);
+    setDismissed(prev => new Set(prev).add(id));
+  };
+
   return (
     <div className="flex flex-wrap items-center gap-2">
       {defs.map(def => {
@@ -35,8 +44,10 @@ export function CompactToggleRow({
         const locked = isLocked(def.id);
         const disabled = locked || permanentlyDisabled || Boolean(def.disabledWhen?.(features));
         const summary = def.summarize(features);
+        const showDot = isNewFeature(def.id) && !dismissed.has(def.id);
         /** 开启前跑 canEnable 前置校验（关闭永不拦截），与 FeatureCard 一致；失败走非阻塞 toast */
         const handleToggle = (next: boolean) => {
+          dismiss(def.id);
           const reason = blockedReason(def, features, options, next);
           if (reason) {
             toast.warning(reason);
@@ -49,12 +60,19 @@ export function CompactToggleRow({
           <div
             key={def.id}
             title={def.tooltip ? `${def.tooltip}\n${summary}` : summary}
-            className="flex items-center gap-2 rounded-[var(--radius-full)] border px-3 py-1.5"
+            className="relative flex items-center gap-2 rounded-[var(--radius-full)] border px-3 py-1.5"
             style={{
               background: 'var(--bg-surface)',
               borderColor: on ? 'var(--border-strong)' : 'var(--border-default)',
             }}
           >
+            {showDot && (
+              <span
+                className="absolute -left-0.5 -top-0.5 h-2 w-2 rounded-full"
+                style={{ background: NEW_FEATURE_DOT_COLOR }}
+                title="该功能近期有更新"
+              />
+            )}
             <span
               className="text-xs font-medium"
               style={{ color: on ? 'var(--text-primary)' : 'var(--text-muted)' }}
@@ -82,7 +100,7 @@ export function CompactToggleRow({
                 title="参数设置"
                 aria-label={`${def.title} 参数设置`}
                 disabled={locked}
-                onClick={() => onOpenPanel(def)}
+                onClick={() => { dismiss(def.id); onOpenPanel(def); }}
                 className="transition-colors disabled:cursor-not-allowed"
                 style={{ color: locked ? 'var(--text-disabled)' : 'var(--text-muted)' }}
               >

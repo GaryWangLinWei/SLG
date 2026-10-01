@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Settings2 } from 'lucide-react';
 import type { PanelFeatures, PanelOptions } from '../types';
 import { applyToggle, blockedReason, isFeatureOn, type FeatureDef } from '../featureRegistry';
-import { isNewFeature, markNewFeatureSeen } from '../newFeatureBadge';
+import { isNewFeature, markNewFeatureSeen, NEW_FEATURE_DOT_COLOR } from '../newFeatureBadge';
 import { Toggle } from './Toggle';
 import { toast } from '../../components/Toast';
 
@@ -92,7 +92,7 @@ export function FeatureCard({ def, features, setFeatures, options, locked, onOpe
       {showNewBadge && (
         <span
           className="absolute left-2 top-2 z-10 h-2 w-2 rounded-full"
-          style={{ background: 'var(--danger)' }}
+          style={{ background: NEW_FEATURE_DOT_COLOR }}
           title="该功能近期有更新，打开参数设置查看"
         />
       )}
