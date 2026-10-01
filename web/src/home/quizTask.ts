@@ -11,6 +11,18 @@ export interface QuizTaskResult {
 function summarize(logs: string[], ok: boolean): string {
   const strip = (l: string) => l.replace(/^\[[^\]]*\]\s*/, '').replace(/\[PluginContext\]\s*/g, '');
   const rev = [...logs].reverse();
+  // 设备未连接(进入答题模式后设备掉线的边缘情况):给出可操作的提示而不是原始错误
+  if (logs.some((l) => /设备未连接/.test(l))) {
+    return '设备未连接，请退出答题模式在主界面重新连接';
+  }
+  // 不在答题界面:点答题时游戏画面是别的页面
+  if (logs.some((l) => /未检测到答题界面/.test(l))) {
+    return '未检测到答题界面，请在答题面板进行答题';
+  }
+  // 豆包两次调用都失败(额度不足/网络异常等):统一显示为 AI 维护状态
+  if (logs.some((l) => /豆包未返回答案/.test(l))) {
+    return 'AI调试中';
+  }
   const verdict = rev.find((l) => /答对了|答错了|无法判定|豆包未返回|OCR 未能读出|无法定位|未配置豆包/.test(l));
   if (!verdict) {
     if (!ok) return '任务执行失败';

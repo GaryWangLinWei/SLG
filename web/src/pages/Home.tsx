@@ -5,6 +5,7 @@ import { FEATURES, type FeatureDef } from '../home/featureRegistry';
 import type { PanelOptions } from '../home/types';
 import { formatGemStatus } from '../home/gemStatus';
 import { RunControlBar } from '../home/components/RunControlBar';
+import { appendLogLines } from '../home/useHomeLoop';
 import { AccountScheduleBar } from '../home/components/AccountScheduleBar';
 import { FeatureGrid } from '../home/components/FeatureGrid';
 import { LogPanel } from '../home/components/LogPanel';
@@ -20,8 +21,25 @@ export function HomePage() {
 
   /** 国士无双答题任务链抽到 quizTask.ts,Home 与答题模式小窗共用 */
   const isElectron = typeof window !== 'undefined' && 'electronAPI' in window;
-  const handleEnterQuizMode = () => {
-    void window.electronAPI?.enterQuizMode();
+  /** 答题模式进入前自动连接设备，连接期间置 true（按钮显示「连接中…」） */
+  const [quizConnecting, setQuizConnecting] = useState(false);
+  const handleEnterQuizMode = async () => {
+    if (quizConnecting) return;
+    if (loop.deviceConnected) {
+      void window.electronAPI?.enterQuizMode();
+      return;
+    }
+    setQuizConnecting(true);
+    try {
+      const ok = await loop.handleConnectDevice();
+      if (ok) {
+        void window.electronAPI?.enterQuizMode();
+      } else {
+        appendLogLines([`[${new Date().toLocaleTimeString()}] ❌ 设备未连接，无法进入答题模式`]);
+      }
+    } finally {
+      setQuizConnecting(false);
+    }
   };
 
   const options: PanelOptions = {
@@ -79,6 +97,7 @@ export function HomePage() {
           onStop={loop.handleStop}
           onOpenRemoteControl={loop.handleOpenRemoteControl}
           onEnterQuizMode={isElectron ? handleEnterQuizMode : undefined}
+          quizConnecting={quizConnecting}
         />
 
         <AccountScheduleBar

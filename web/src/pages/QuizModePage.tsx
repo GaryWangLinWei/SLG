@@ -56,6 +56,11 @@ export function QuizModePage() {
           退出答题模式
         </button>
       )}
+      {isElectron && (
+        <p className="text-center text-[10px] leading-tight" style={{ color: 'var(--text-tertiary, var(--text-secondary))', WebkitAppRegion: 'drag' } as React.CSSProperties}>
+          初试，终试题库尚未收集，请勿使用
+        </p>
+      )}
     </div>
   );
 }

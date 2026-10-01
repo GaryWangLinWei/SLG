@@ -310,7 +310,7 @@ function getQuizWindow(): BrowserWindow {
   if (quizWindow) return quizWindow;
   quizWindow = new BrowserWindow({
     width: 260,
-    height: 170,
+    height: 200,
     title: '答题模式',
     frame: false,
     alwaysOnTop: true,

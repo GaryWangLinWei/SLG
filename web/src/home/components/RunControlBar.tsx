@@ -29,6 +29,8 @@ interface RunControlBarProps {
   onOpenRemoteControl: () => void;
   /** 进入答题模式(置顶迷你窗);仅 Electron 环境传入,浏览器不显示该按钮 */
   onEnterQuizMode?: () => void;
+  /** 进入答题模式前正在自动连接设备：按钮禁用并显示「连接中…」 */
+  quizConnecting?: boolean;
 }
 
 /** 次级控件（夜间下线 / 远程控制）共用样式 */
@@ -62,6 +64,7 @@ export function RunControlBar({
   onStop,
   onOpenRemoteControl,
   onEnterQuizMode,
+  quizConnecting,
 }: RunControlBarProps) {
   const running = view.action === 'stop' || view.action === 'stopping';
 
@@ -250,12 +253,13 @@ export function RunControlBar({
           <button
             type="button"
             onClick={onEnterQuizMode}
+            disabled={quizConnecting}
             className={SECONDARY_CONTROL_CLASS}
             title="弹出置顶迷你窗,可叠在游戏画面上答题"
-            style={{ borderColor: 'var(--border-default)', color: 'var(--text-secondary)' }}
+            style={{ borderColor: 'var(--border-default)', color: 'var(--text-secondary)', opacity: quizConnecting ? 0.5 : undefined }}
           >
             <GraduationCap className="h-3.5 w-3.5" />
-            <span>答题模式</span>
+            <span>{quizConnecting ? '连接中…' : '答题模式'}</span>
           </button>
         )}
 
