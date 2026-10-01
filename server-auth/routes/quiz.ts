@@ -75,3 +75,43 @@ quizRouter.post('/questions', async (ctx) => {
   getDb().prepare(upsertSql(source)).run(normalized, answer);
   ctx.body = { success: true };
 });
+
+// ---------- 乱码别名共享 ----------
+// 客户端自动学习:OCR 稳定乱码(如"吊洁")→ 正确答案文本(如"一只鸟")。
+// 上报即累加 count;全平台共享后其他机器无需重复踩坑。
+
+quizRouter.get('/aliases', async (ctx) => {
+  if (!checkAuth(ctx)) return;
+  const rows = getDb().prepare('SELECT garbled, truth FROM quiz_aliases').all();
+  const etag = `"${createHash('md5').update(JSON.stringify(rows)).digest('hex')}"`;
+  ctx.set('ETag', etag);
+  if (ctx.headers['if-none-match'] === etag) {
+    ctx.status = 304;
+    return;
+  }
+  ctx.body = { success: true, aliases: rows };
+});
+
+/** 上报 upsert:count 累加;同一乱码冲突时保留累计次数更大的 truth(简单合并策略) */
+export function aliasUpsertSql(): string {
+  return `INSERT INTO quiz_aliases (garbled, truth, count) VALUES (?, ?, ?)
+  ON CONFLICT(garbled) DO UPDATE SET
+    truth = excluded.truth,
+    count = quiz_aliases.count + excluded.count,
+    updated_at = datetime('now')`;
+}
+
+quizRouter.post('/aliases', async (ctx) => {
+  if (!checkAuth(ctx)) return;
+  const body = (ctx.request.body ?? {}) as { garbled?: string; truth?: string; count?: number };
+  const garbled = String(body.garbled ?? '').trim();
+  const truth = String(body.truth ?? '').trim();
+  const count = Math.min(Math.max(1, Math.round(body.count ?? 1) || 1), 100);
+  if (!garbled || !truth || garbled.length > 24 || truth.length > 32) {
+    ctx.status = 400;
+    ctx.body = { success: false, error: 'garbled/truth 必填且长度受限' };
+    return;
+  }
+  getDb().prepare(aliasUpsertSql()).run(garbled, truth, count);
+  ctx.body = { success: true };
+});

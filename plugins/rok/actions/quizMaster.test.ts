@@ -1,6 +1,8 @@
 import * as os from 'os';
 import * as path from 'path';
-import { runQuizMaster, QuizDeps } from './quizMaster';
+import * as fs from 'fs';
+import { runQuizMaster, matchOptionText, recordAliasCandidate, resetAiBreakerForTest, QuizDeps } from './quizMaster';
+import { loadDynamicAliases, resetAliasCache } from '../../../core/ocr/ocrConfusion';
 import { readQuizScreen } from '../vision/quizOcr';
 import { detectFeedback, getGreenOptionSlot } from '../vision/quizFeedback';
 import { QuizScreen } from '../vision/quizOcr';
@@ -34,6 +36,7 @@ const screen: QuizScreen = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  resetAiBreakerForTest();
   mockedReadQuizScreen.mockResolvedValue(JSON.parse(JSON.stringify(screen)));
   mockedDetectFeedback.mockResolvedValue('correct');
   mockedGetGreenOptionSlot.mockResolvedValue(null);
@@ -46,6 +49,7 @@ function makeCtx(overrides: Partial<Record<string, any>> = {}) {
       log: jest.fn(),
       getConfig: (k: string, d?: any) => (k === 'rokConfig' ? { quizConfig: { doubaoApiKey: 'key' } } : d),
       getScreenshot: jest.fn().mockResolvedValue(Buffer.from('screenshot')),
+      findImageWithLocationIn: jest.fn().mockResolvedValue({ found: true, x: 0, y: 0, confidence: 1 }),
       tap: jest.fn(async (x: number, y: number) => { taps.push({ x, y }); }),
       sleep: jest.fn(async () => {}),
       ...overrides,
@@ -59,6 +63,7 @@ function makeDeps(overrides: Partial<QuizDeps> = {}): QuizDeps {
     bank: { refresh: jest.fn(), query: jest.fn().mockReturnValue(null), reportCorrect: jest.fn() } as any,
     doubao: { askQuizAnswer: jest.fn().mockResolvedValue({ question: screen.question, answerKey: 'D' }) } as any,
     getToken: jest.fn().mockResolvedValue(null), // 无 token:不上报但不影响答题
+    panelCheckFn: jest.fn().mockResolvedValue(true), // 假截图过不了徽章裁剪,测试统一注入"面板可见"
     ...overrides,
   };
 }
@@ -125,6 +130,49 @@ describe('runQuizMaster', () => {
     expect(result).toBe('no_question');
   });
 
+  it('面板不可见:直接 no_question,不查题库不调豆包', async () => {
+    const { ctx } = makeCtx();
+    const deps = makeDeps({ panelCheckFn: jest.fn().mockResolvedValue(false) });
+    const result = await runQuizMaster(ctx, deps);
+    expect(result).toBe('no_question');
+    expect(deps.bank.query).not.toHaveBeenCalled();
+    expect(deps.doubao.askQuizAnswer).not.toHaveBeenCalled();
+  });
+
+  it('AI 熔断:连续失败 3 次后,后续题目跳过 AI 不再调用', async () => {
+    resetAiBreakerForTest();
+    const { ctx } = makeCtx();
+    const doubao = { askQuizAnswer: jest.fn().mockResolvedValue(null) } as any;
+    const run = () => runQuizMaster(ctx, makeDeps({ doubao }));
+    await run(); // 失败 1
+    await run(); // 失败 2
+    await run(); // 失败 3 → 熔断
+    expect(doubao.askQuizAnswer.mock.calls.length).toBe(6); // 每轮 2 次(首次+重试)
+    const r4 = await run(); // 熔断中:题库未命中 → 直接跳过
+    expect(r4).toBe('no_answer');
+    expect(doubao.askQuizAnswer.mock.calls.length).toBe(6); // 不再发起调用
+  });
+
+  it('AI 熔断:题库命中但定位失败时跳过,不计 AI 调用', async () => {
+    resetAiBreakerForTest();
+    const { ctx } = makeCtx();
+    const doubao = { askQuizAnswer: jest.fn().mockResolvedValue(null) } as any;
+    // 题库答案不在 OCR 选项里 → 命中但定位失败
+    const bank = {
+      refresh: jest.fn(),
+      query: jest.fn().mockReturnValue('亚里士多德'),
+      reportCorrect: jest.fn(),
+    } as any;
+    const deps = makeDeps({ doubao, bank });
+    await runQuizMaster(ctx, deps); // 失败 1(每轮 2 次调用)
+    await runQuizMaster(ctx, deps); // 失败 2
+    await runQuizMaster(ctx, deps); // 失败 3 → 熔断
+    expect(doubao.askQuizAnswer.mock.calls.length).toBe(6);
+    const r = await runQuizMaster(ctx, deps); // 熔断中:定位失败 → click_failed,无 AI 调用
+    expect(r).toBe('click_failed');
+    expect(doubao.askQuizAnswer.mock.calls.length).toBe(6);
+  });
+
   it('豆包未返回答案:no_answer,不点击', async () => {
     const { ctx } = makeCtx();
     const deps = makeDeps({ doubao: { askQuizAnswer: jest.fn().mockResolvedValue(null) } as any });
@@ -184,5 +232,96 @@ describe('runQuizMaster', () => {
     const result = await runQuizMaster(ctx, deps);
     expect(result).toBe('answered_wrong');
     expect(deps.bank.reportCorrect).not.toHaveBeenCalled();
+  });
+});
+
+const opts = (texts: string[]) =>
+  texts.map((t, i) => ({ key: 'ABCD'[i] as 'A', text: t }));
+
+describe('matchOptionText 混淆字符归一化', () => {
+
+  it('形近混淆:佝偻病 vs 伯偿病(2026-09-25 真实案例)', () => {
+    const m = matchOptionText('佝偻病', opts(['银屑病', '伯偿病', '白内障', '夜盲疳']));
+    expect(m?.key).toBe('B');
+  });
+
+  it('形近混淆:Sb vs St(2026-09-25 真实案例)', () => {
+    const m = matchOptionText('Sb', opts(['St', 'E', 'TI', 'An']));
+    expect(m?.key).toBe('A');
+  });
+
+  it('数字/拉丁互混:11年 vs ll年、16 vs ib', () => {
+    expect(matchOptionText('11年', opts(['ll年', '12年', '13年', '14年']))?.key).toBe('A');
+    expect(matchOptionText('16', opts(['ib', '15', '17', '18']))?.key).toBe('A');
+  });
+
+  it('乱码别名:吊洁→一只鸟(精卫题,2026-09-23/25/30 连续 4 次)', () => {
+    const m = matchOptionText('一只鸟', opts(['个人', '一头羊', '吊洁', '一条龙']));
+    expect(m?.key).toBe('C');
+  });
+
+  it('动态别名:出现 2 次自动生效,单次不生效,1 次出现', () => {
+    expect(matchOptionText('一只鸟', opts(['个人', '一头羊', '吊洁', '一条龙']), [['吊洁', '一只鸟']])?.key).toBe('C');
+    expect(matchOptionText('孙子兵法', opts(['用兵之道', '兵家至圣', '兵者诡道', '孙子兵法']), [['孙子兵法', '别的东西']])?.key).toBe('D');
+  });
+
+  it('正常精确匹配不受影响', () => {
+    expect(matchOptionText('孙子兵法', opts(['用兵之道', '兵家至圣', '兵者诡道', '孙子兵法']))?.key).toBe('D');
+    expect(matchOptionText('不存在的答案', opts(['用兵之道', '兵家至圣', '兵者诡道', '孙子兵法']))).toBeNull();
+  });
+});
+
+describe('recordAliasCandidate 自动学习', () => {
+  const mkCtx = () => ({ log: jest.fn() }) as any;
+  let aliasFile: string;
+
+  beforeEach(() => {
+    aliasFile = path.join(os.tmpdir(), `quiz-aliases-test-${Date.now()}-${Math.random().toString(36).slice(2)}.json`);
+    process.env.SLG_QUIZ_ALIAS_FILE = aliasFile;
+    resetAliasCache();
+  });
+  afterEach(() => {
+    delete process.env.SLG_QUIZ_ALIAS_FILE;
+    resetAliasCache();
+    try { fs.unlinkSync(aliasFile); } catch { /* ignore */ }
+  });
+
+  it('同一对出现 2 次写入 pairs 生效,1 次只计数', () => {
+    const ctx = mkCtx();
+    recordAliasCandidate('大熊猎', '大熊猫', ctx);
+    let data = JSON.parse(fs.readFileSync(aliasFile, 'utf8'));
+    expect(data.counts['大熊猎|大熊猫']).toBe(1);
+    expect(data.pairs).toHaveLength(0);
+    expect(loadDynamicAliases()).toHaveLength(0);
+
+    recordAliasCandidate('大熊猎', '大熊猫', ctx);
+    data = JSON.parse(fs.readFileSync(aliasFile, 'utf8'));
+    expect(data.pairs).toContainEqual(['大熊猎', '大熊猫']);
+    resetAliasCache();
+    expect(loadDynamicAliases()).toContainEqual(['大熊猎', '大熊猫']);
+  });
+
+  it('单字符乱码不收(replaceAll 会误伤其他选项)', () => {
+    const ctx = mkCtx();
+    recordAliasCandidate('s', '3个', ctx);
+    recordAliasCandidate('s', '3个', ctx);
+    expect(fs.existsSync(aliasFile)).toBe(false); // 入口即拒,不落盘
+  });
+
+  it('乱码文本不收,相同文本不收', () => {
+    const ctx = mkCtx();
+    recordAliasCandidate('吊洁', '一2一口', ctx);   // 真文本是垃圾
+    recordAliasCandidate('一2一口', '一只鸟', ctx); // 乱码侧是垃圾
+    recordAliasCandidate('吉他', '吉他', ctx);      // 相同
+    expect(fs.existsSync(aliasFile)).toBe(false);
+  });
+
+  it('matchOptionText 配合动态文件走通全链路', () => {
+    const ctx = mkCtx();
+    recordAliasCandidate('伟敦', '伦敦', ctx);
+    recordAliasCandidate('伟敦', '伦敦', ctx);
+    resetAliasCache();
+    const m = matchOptionText('伦敦', opts(['魁北克', '爱丁堡', '伟敦', '奥斯陆']), loadDynamicAliases());
+    expect(m?.key).toBe('C');
   });
 });

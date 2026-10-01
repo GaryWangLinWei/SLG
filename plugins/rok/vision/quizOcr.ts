@@ -22,6 +22,38 @@ const OPTION_REGIONS: Record<QuizOption['key'], { x: number; y: number; w: numbe
   D: { x: 945, y: 500, w: 420, h: 60 },
 };
 
+// 字母徽章采样区(徽章在选项区左上角外侧,含字母):与 letter_a/c.png 模板配套
+const BADGE_REGIONS = {
+  A: { x: 360, y: 388, w: 45, h: 45 },
+  C: { x: 360, y: 511, w: 45, h: 45 },
+};
+
+/**
+ * 判断截图是否为答题面板:裁出 A/C 两个字母徽章采样区,
+ * 交给调用方用 letter_a/letter_c 模板做匹配(两个都命中才算面板)。
+ * 返回各徽章裁剪图的临时文件路径,由调用方负责清理。
+ */
+export async function extractQuizBadgeCrops(
+  screenshot: Buffer,
+  workDir: string,
+  scale: number
+): Promise<{ a: string; c: string }> {
+  const out = async (region: { x: number; y: number; w: number; h: number }, tag: string) => {
+    const p = path.join(workDir, `quiz_badge_${tag}_${Date.now()}.png`);
+    await sharp(screenshot)
+      .extract({
+        left: Math.round(region.x * scale),
+        top: Math.round(region.y * scale),
+        width: Math.round(region.w * scale),
+        height: Math.round(region.h * scale),
+      })
+      .png()
+      .toFile(p);
+    return p;
+  };
+  return { a: await out(BADGE_REGIONS.A, 'a'), c: await out(BADGE_REGIONS.C, 'c') };
+}
+
 async function cropText(
   screenshot: Buffer,
   region: { x: number; y: number; w: number; h: number },

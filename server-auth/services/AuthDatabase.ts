@@ -185,6 +185,17 @@ function initTables() {
     )
   `);
 
+  // 国士无双 - 云端乱码别名（OCR 稳定乱码 → 正确答案文本，客户端学习后上报共享）
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS quiz_aliases (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      garbled TEXT NOT NULL UNIQUE,
+      truth TEXT NOT NULL,
+      count INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+
   database.exec('CREATE INDEX IF NOT EXISTS idx_codes_status ON activation_codes(status)');
   database.exec('CREATE INDEX IF NOT EXISTS idx_codes_code ON activation_codes(code)');
   database.exec('CREATE INDEX IF NOT EXISTS idx_bindings_fingerprint ON device_bindings(device_fingerprint)');

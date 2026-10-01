@@ -3,6 +3,8 @@ import { matchQuestion, BankEntry } from './quizMatch';
 export class QuestionBank {
   private entries: BankEntry[] = [];
   private etag: string | null = null;
+  private aliases: Array<[string, string]> = [];
+  private aliasEtag: string | null = null;
 
   constructor(private authServerUrl: string) {}
 
@@ -40,6 +42,47 @@ export class QuestionBank {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ question, answer, source }),
+        signal: AbortSignal.timeout(5000),
+      });
+    } catch {
+      // 上报失败不影响本地答题流程
+    }
+  }
+
+  /** 拉取云端乱码别名(ETag 协商);失败静默保留现有 */
+  async refreshAliases(token: string): Promise<void> {
+    try {
+      const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+      if (this.aliasEtag) headers['If-None-Match'] = this.aliasEtag;
+      const res = await fetch(`${this.authServerUrl}/api/quiz/aliases`, {
+        headers,
+        signal: AbortSignal.timeout(5000),
+      });
+      if (res.status === 304) return;
+      if (!res.ok) return;
+      this.aliasEtag = res.headers.get('etag');
+      const data: any = await res.json();
+      if (data?.success && Array.isArray(data.aliases)) {
+        this.aliases = data.aliases
+          .map((a: any) => [String(a.garbled ?? ''), String(a.truth ?? '')] as [string, string])
+          .filter(([g, t]: [string, string]) => g && t);
+      }
+    } catch {
+      // 网络失败:保留现有别名
+    }
+  }
+
+  getAliases(): Array<[string, string]> {
+    return this.aliases;
+  }
+
+  /** 上报本地学习的乱码别名(激活时调用一次),失败静默 */
+  async reportAlias(token: string, garbled: string, truth: string): Promise<void> {
+    try {
+      await fetch(`${this.authServerUrl}/api/quiz/aliases`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ garbled, truth }),
         signal: AbortSignal.timeout(5000),
       });
     } catch {
