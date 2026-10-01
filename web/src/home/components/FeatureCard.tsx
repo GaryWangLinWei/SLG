@@ -1,9 +1,10 @@
+import { useState } from 'react';
 import { Settings2 } from 'lucide-react';
 import type { PanelFeatures, PanelOptions } from '../types';
 import { applyToggle, blockedReason, isFeatureOn, type FeatureDef } from '../featureRegistry';
+import { isNewFeature, markNewFeatureSeen } from '../newFeatureBadge';
 import { Toggle } from './Toggle';
 import { toast } from '../../components/Toast';
-import { openExternalUrl } from '../../utils/openExternalUrl';
 
 /**
  * 功能卡片：固定高度 72px，内容锁成「标题行 + 恰好一行摘要」。
@@ -21,23 +22,24 @@ interface FeatureCardProps {
   onOpenPanel: (def: FeatureDef) => void;
 }
 
+/**
+ * proOnly 功能的永久标识，加在卡片标题后面。
+ * 锁定与解锁样式一致（金底、不可点击），仅用于区分哪些功能是 PRO 专属。
+ */
 function ProBadge() {
   return (
-    <button
-      type="button"
-      onClick={() => openExternalUrl('https://slgbot.com')}
-      className="absolute -top-1.5 right-2 z-10 flex items-center gap-1 rounded-[var(--radius-full)] px-2 py-0.5 text-[11px] font-bold transition-all hover:scale-105"
+    <span
+      className="flex-shrink-0 rounded-[var(--radius-full)] px-1.5 py-px text-[10px] font-bold leading-none"
       style={{
         background: 'var(--gold)',
         color: 'var(--gold-text)',
         textShadow: 'var(--gold-text-shadow)',
         border: '1px solid var(--gold-border)',
-        boxShadow: 'var(--gold-shadow)',
       }}
-      title="升级到 Pro 解锁"
+      title="Pro 专属功能"
     >
-      PRO ↗
-    </button>
+      PRO
+    </span>
   );
 }
 
@@ -46,12 +48,27 @@ export function FeatureCard({ def, features, setFeatures, options, locked, onOpe
   const on = !permanentlyDisabled && isFeatureOn(def, features);
   const disabled = locked || permanentlyDisabled || Boolean(def.disabledWhen?.(features));
   const summary = def.disabledHint ?? def.summarize(features);
+  // 红点已读入口：有面板的功能开面板即消；无面板的功能切开关即消（新功能登场场景）
+  const [showNewBadge, setShowNewBadge] = useState(() => isNewFeature(def.id));
+
+  const dismissNewBadge = () => {
+    if (showNewBadge) {
+      markNewFeatureSeen(def.id);
+      setShowNewBadge(false);
+    }
+  };
+
+  const openPanel = () => {
+    dismissNewBadge();
+    onOpenPanel(def);
+  };
 
   /**
    * 开启前跑 canEnable 前置校验（关闭永不拦截）。
    * 校验失败用非阻塞 toast 提示，不打断操作流。
    */
   const handleToggle = (next: boolean) => {
+    dismissNewBadge();
     const reason = blockedReason(def, features, options, next);
     if (reason) {
       toast.warning(reason);
@@ -72,15 +89,24 @@ export function FeatureCard({ def, features, setFeatures, options, locked, onOpe
           : 'var(--card-shadow)',
       }}
     >
-      {locked && <ProBadge />}
+      {showNewBadge && (
+        <span
+          className="absolute left-2 top-2 z-10 h-2 w-2 rounded-full"
+          style={{ background: 'var(--danger)' }}
+          title="该功能近期有更新，打开参数设置查看"
+        />
+      )}
 
       <div className="flex items-center justify-between gap-2">
-        <span
-          className="truncate text-sm font-semibold"
-          style={{ color: on ? 'var(--text-primary)' : 'var(--text-secondary)' }}
-        >
-          {def.title}
-        </span>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span
+            className="truncate text-sm font-semibold"
+            style={{ color: on ? 'var(--text-primary)' : 'var(--text-secondary)' }}
+          >
+            {def.title}
+          </span>
+          {def.proOnly && <ProBadge />}
+        </div>
         <span className="flex flex-shrink-0 items-center gap-2">
           {def.Panel && (
             <button
@@ -88,7 +114,7 @@ export function FeatureCard({ def, features, setFeatures, options, locked, onOpe
               title="参数设置"
               aria-label={`${def.title} 参数设置`}
               disabled={locked}
-              onClick={() => onOpenPanel(def)}
+              onClick={openPanel}
               /* p-1.5 + -m-1.5：视觉大小不变，点击热区扩大到 26px */
               className="transition-colors disabled:cursor-not-allowed p-1.5 -m-1.5"
               style={{ color: locked ? 'var(--text-disabled)' : 'var(--text-muted)' }}

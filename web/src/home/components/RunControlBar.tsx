@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { Moon, Smartphone, GraduationCap } from 'lucide-react';
 import type { RunningControlView } from '../../utils/runningControlView';
 import type { PanelFeatures } from '../types';
+import { isNewFeature, markNewFeatureSeen } from '../newFeatureBadge';
 
 /**
  * 运行控制条：替代旧的渐变状态横幅。
@@ -45,6 +47,36 @@ function Separator() {
     <span className="text-xs" style={{ color: 'var(--border-strong)' }}>
       ·
     </span>
+  );
+}
+
+/** 答题模式按钮：点击即消红点（newFeatureBadge 的 quizMode 项，无面板功能的已读入口） */
+function QuizModeButton({ onEnter, connecting }: { onEnter: () => void; connecting: boolean }) {
+  const [showDot, setShowDot] = useState(() => isNewFeature('quizMode'));
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        if (showDot) {
+          markNewFeatureSeen('quizMode');
+          setShowDot(false);
+        }
+        onEnter();
+      }}
+      disabled={connecting}
+      className={`${SECONDARY_CONTROL_CLASS} relative`}
+      title="弹出置顶迷你窗,可叠在游戏画面上答题"
+      style={{ borderColor: 'var(--border-default)', color: 'var(--text-secondary)', opacity: connecting ? 0.5 : undefined }}
+    >
+      {showDot && (
+        <span
+          className="absolute left-1 top-1 h-1.5 w-1.5 rounded-full"
+          style={{ background: 'var(--danger)' }}
+        />
+      )}
+      <GraduationCap className="h-3.5 w-3.5" />
+      <span>{connecting ? '连接中…' : '答题模式'}</span>
+    </button>
   );
 }
 
@@ -249,19 +281,7 @@ export function RunControlBar({
           <span>远程控制</span>
         </button>
 
-        {onEnterQuizMode && (
-          <button
-            type="button"
-            onClick={onEnterQuizMode}
-            disabled={quizConnecting}
-            className={SECONDARY_CONTROL_CLASS}
-            title="弹出置顶迷你窗,可叠在游戏画面上答题"
-            style={{ borderColor: 'var(--border-default)', color: 'var(--text-secondary)', opacity: quizConnecting ? 0.5 : undefined }}
-          >
-            <GraduationCap className="h-3.5 w-3.5" />
-            <span>{quizConnecting ? '连接中…' : '答题模式'}</span>
-          </button>
-        )}
+        {onEnterQuizMode && <QuizModeButton onEnter={onEnterQuizMode} connecting={quizConnecting} />}
 
         {renderAction()}
       </div>
