@@ -27,6 +27,10 @@ backups/
 # 运行时截图和调试产物
 temp/
 
+# 一次性 spike/调试脚本
+scripts/spike-*.ts
+test_barb_detect.ts
+
 
 # Superpowers skill runtime state (brainstorm sessions, etc.)
 .superpowers/
