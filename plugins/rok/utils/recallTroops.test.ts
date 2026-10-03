@@ -55,6 +55,29 @@ describe('recallAllTeams', () => {
     expect(ctx.tap).toHaveBeenCalledTimes(2);
   });
 
+  it('召回后同队残影漂移 10px（<15 阈值）：视为同一队伍跳过，只召回一次', async () => {
+    const ctx = makeCtx();
+    const detect = makeDetect([
+      [det('zhuzha', 1556, 265)],
+      [det('zhuzha', 1556, 275)], // y 相差 10px，位置漂移残影 → 跳过
+    ]);
+    const result = await recallAllTeams(ctx, config, { detect, ensureInWorldFn: noopEnsure, ensureInCityFn: noopEnsure });
+    expect(result).toBe('recalled');
+    expect(ctx.tap).toHaveBeenCalledTimes(2);
+  });
+
+  it('召回后新目标偏移 20px（≥15 阈值）：视为新队伍召回', async () => {
+    const ctx = makeCtx();
+    const detect = makeDetect([
+      [det('zhuzha', 1556, 265)],
+      [det('caiji', 1556, 285)], // y 相差 20px → 新队伍
+      [],
+    ]);
+    const result = await recallAllTeams(ctx, config, { detect, ensureInWorldFn: noopEnsure, ensureInCityFn: noopEnsure });
+    expect(result).toBe('recalled');
+    expect(ctx.tap).toHaveBeenCalledTimes(4);
+  });
+
   it('最多处理 5 个队伍', async () => {
     const ctx = makeCtx();
     const detect = makeDetect([

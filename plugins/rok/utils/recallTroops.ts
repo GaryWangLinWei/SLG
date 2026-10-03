@@ -96,12 +96,14 @@ export async function recallAllTeams(
     await ensureInWorldFn(ctx, config, { resetView: true });
 
     let recalledAny = false;
-    let lastTap: { x: number; y: number } | null = null;
+    // 已点击过的坐标集合；驻扎检测位置漂移可达 ~35px，必须对全部历史坐标做防重入，
+    // 只记 lastTap 会把漂移后的残影当成新队伍重复点击
+    const visited: Array<{ x: number; y: number }> = [];
 
     for (let i = 0; i < MAX_RECALL_TEAMS; i++) {
       const dets = await detect(ctx, ['zhuzha', 'caiji', 'totarget']);
       const target = dets.find(d =>
-        !lastTap || Math.abs(d.x - lastTap.x) >= TEAM_TAP_MIN_GAP || Math.abs(d.y - lastTap.y) >= TEAM_TAP_MIN_GAP
+        !visited.some(v => Math.abs(d.x - v.x) < TEAM_TAP_MIN_GAP && Math.abs(d.y - v.y) < TEAM_TAP_MIN_GAP)
       );
       if (!target) break;
 
@@ -110,7 +112,7 @@ export async function recallAllTeams(
       await ctx.sleep(1.5);
       await ctx.tap(RECALL_BUTTON.x, RECALL_BUTTON.y);
       await ctx.sleep(1.5);
-      lastTap = { x: target.x, y: target.y };
+      visited.push({ x: target.x, y: target.y });
       recalledAny = true;
     }
 
