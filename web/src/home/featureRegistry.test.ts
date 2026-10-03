@@ -232,7 +232,7 @@ describe('开启前置校验 canEnable', () => {
   }
 
   /**
-   * 自动训练兵种单列一条：它是六个守卫里唯一「要求多个建筑全部标记」且
+   * 自动训练兵种单列一条：它是建筑类守卫里唯一「要求多个建筑全部标记」且
    * 文案随缺失项变化的。中间那个断言钉住「只列缺失项」——
    * 如果实现退化成固定文案，它和第一个断言不可能同时通过。
    */
@@ -243,10 +243,17 @@ describe('开启前置校验 canEnable', () => {
     expect(def.canEnable?.(f(), opts(['兵营', '马厩', '靶场', '攻城武器厂']))).toBeNull();
   });
 
+  /** 受攻击召回单列一条：守卫的不是建筑标记而是攻击检测总闸 */
+  it('受攻击召回在攻击检测未开启时拒绝并提示', () => {
+    const def = defOf('attackRecall');
+    expect(def.canEnable?.(f(), opts([]))).toBe('请先开启攻击检测（自动开盾）');
+    expect(def.canEnable?.({ ...f(), attackDetectEnabled: true }, opts([]))).toBeNull();
+  });
+
   /** 多一个 canEnable 就意味着多一处开关拦截，必须是有意添加而不是复制粘贴带进来的 */
-  it('只有这六个功能定义了 canEnable', () => {
+  it('只有这七个功能定义了 canEnable', () => {
     const withGuard = FEATURES.filter(d => d.canEnable).map(d => d.id).sort();
-    expect(withGuard).toEqual([...cases.map(c => c.id), 'trainTroops'].sort());
+    expect(withGuard).toEqual([...cases.map(c => c.id), 'trainTroops', 'attackRecall'].sort());
   });
 });
 

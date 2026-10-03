@@ -18,6 +18,7 @@ import {
   summarizeWorldChat,
   summarizeReconnect,
   summarizeAutoShield,
+  summarizeAttackRecall,
   summarizeSilkRoad,
   summarizeNoConfig,
 } from './summaries';
@@ -33,6 +34,7 @@ import { UpgradeBuildingsPanel } from './panels/UpgradeBuildingsPanel';
 import { ResearchPanel } from './panels/ResearchPanel';
 import { DonateAlliancePanel } from './panels/DonateAlliancePanel';
 import { ReconnectPanel } from './panels/ReconnectPanel';
+import { AttackRecallPanel } from './panels/AttackRecallPanel';
 import { WorldChatPanel } from './panels/WorldChatPanel';
 import { StationBuyPanel } from './panels/StationBuyPanel';
 import { SilkRoadPanel } from './panels/SilkRoadPanel';
@@ -309,6 +311,16 @@ export const FEATURES: FeatureDef[] = [
     setEnabled: (f, on) => ({ ...f, attackDetectEnabled: on, autoShieldEnabled: on }),
     summarize: summarizeAutoShield,
     tooltip: '受到攻击自动开盾，如果正在执行任务，会等任务结束后开盾',
+  },
+  {
+    id: 'attackRecall',
+    group: 'auxiliary',
+    title: '受攻击召回',
+    enabledKey: 'recallTroopsEnabled',
+    summarize: summarizeAttackRecall,
+    Panel: AttackRecallPanel,
+    canEnable: (f) => (f.attackDetectEnabled ? null : '请先开启攻击检测（自动开盾）'),
+    tooltip: '受到攻击时召回所有在城外的队伍，并暂停资源/宝石采集一段时间',
   },
   {
     id: 'autoReconnect',

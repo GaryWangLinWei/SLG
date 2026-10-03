@@ -131,6 +131,11 @@ export function summarizeAutoShield(_f: HomeFeatures): string {
   return '受攻击时自动开盾';
 }
 
+export function summarizeAttackRecall(f: HomeFeatures): string {
+  if (!f.recallTroopsEnabled) return '未开启';
+  return `召回后采集暂停 ${f.attackRecallPauseMinutes} 分钟`;
+}
+
 /** 丝绸之路：出发点坐标，null 降级成 0 */
 export function summarizeSilkRoad(f: HomeFeatures): string {
   return `出发点 (${f.silkRoadStartX ?? 0},${f.silkRoadStartY ?? 0})`;
