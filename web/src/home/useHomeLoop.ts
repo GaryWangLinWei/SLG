@@ -19,6 +19,7 @@ import { DEFAULT_HOME_FEATURES, DEFAULT_COLLECT_RESOURCES_INTERVAL_MINUTES, MIN_
 import { remoteApi } from '../api/remote';
 import { isComboGemActive } from '../utils/comboGemMode';
 import { isTeamPageChoice } from './teamPage';
+import { getGemStatus, setGemStatus, subscribeGemStatus, unsubscribeGemStatus, resetGemStatus } from './gemStatusStore';
 
 // Electron 打包后 HTML 走 file://，相对路径 /api 会失败；必须显式指向本地后端
 const IS_ELECTRON = typeof window !== 'undefined' && 'electronAPI' in window;
@@ -121,8 +122,8 @@ const NIGHT_START_JITTER_MAX = 20;
 const NIGHT_END_JITTER_MIN = -10;
 const NIGHT_END_JITTER_MAX = 30;
 const monotonicNow = () => performance.now(); // 不受用户修改系统时间影响，用于持续时间计时
-let moduleGemInitialCount: number | null = null;
-let moduleGemCollectedCount: number = 0;
+// 宝石运行时状态（初始数/已采数/休息倒计时）迁入 gemStatusStore：
+// 循环跨 Home 卸载/重挂载运行，模块快照供重挂载恢复，监听槽供当前实例接收更新
 let offlineActive = false;             // 当前是否处于下线状态
 let lastOfflineState = false;          // 上次的状态（用于边沿检测）
 let moduleGemRestActive = false;       // 宝石采集 rest 阶段标志
@@ -186,8 +187,7 @@ function saveLoopState(accountId: string) {
 
 function clearLoopState() {
   loopLogs = [];
-  moduleGemInitialCount = null;
-  moduleGemCollectedCount = 0;
+  resetGemStatus();
   offlineActive = false;
   lastOfflineState = false;
   moduleGemRestActive = false;
@@ -278,9 +278,9 @@ export function useHomeLoop() {
   };
   const [_runningTaskIds, setRunningTaskIds] = useState<string[]>([]);
   const [logs, setLogs] = useState<string[]>(loopLogs);
-  const [gemRestCountdown, setGemRestCountdown] = useState<string>('');
-  const [gemInitialCount, setGemInitialCount] = useState<number | null>(moduleGemInitialCount);
-  const [gemCollectedCount, setGemCollectedCount] = useState<number>(moduleGemCollectedCount);
+  const [gemRestCountdown, setGemRestCountdown] = useState<string>(getGemStatus().restCountdown);
+  const [gemInitialCount, setGemInitialCount] = useState<number | null>(getGemStatus().initialCount);
+  const [gemCollectedCount, setGemCollectedCount] = useState<number>(getGemStatus().collectedCount);
   const [remoteCodeModal, setRemoteCodeModal] = useState(false);
   const [remoteInfo, setRemoteInfo] = useState<{ shortId: string; hasPassword: boolean } | null>(null);
   const [remoteInfoLoading, setRemoteInfoLoading] = useState(false);
@@ -340,6 +340,16 @@ export function useHomeLoop() {
     logSetter = setLogs;
     setLogs(loopLogs);
     return () => { logSetter = null; };
+  }, []);
+  // 宝石运行时状态：挂载时注册监听（旧实例卸载后循环的更新改投到这里），卸载时取消。
+  // state 初值已在上面 useState 处从 store 快照读取，这里无需再灌。
+  useEffect(() => {
+    subscribeGemStatus((s) => {
+      setGemInitialCount(s.initialCount);
+      setGemCollectedCount(s.collectedCount);
+      setGemRestCountdown(s.restCountdown);
+    });
+    return () => { unsubscribeGemStatus(); };
   }, []);
   const logContainerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -927,8 +937,8 @@ export function useHomeLoop() {
       researchSkipReason = null;   // 新号的开关/科技不同，允许重新提示一次
       relaunchRequested = true;    // 让宝石 active/rest 循环 break 出去重新开始
       cooldownResetSeq += 1;       // 让 rally/attackBarbarian/joinRally/cave/produceMaterial 的 CD 等待打断
-      moduleGemInitialCount = null;
-      moduleGemCollectedCount = 0;
+      // 宝石初始数清空后，宝石子循环会因 initialCount === null 在新账号上重新 readCount
+      setGemStatus({ initialCount: null, collectedCount: 0 });
       moduleGemRestActive = false;
     };
 
@@ -2299,9 +2309,10 @@ export function useHomeLoop() {
       })();
 
       // 宝石采集独立循环（普通+专注共用 active/rest 轮替）
+      // 注意：初始数/已采数一律经 gemStatusStore 读写，不持闭包基准——
+      // 切号重置会把 initialCount 清空，读 store 才能在新账号上重新 readCount。
       (async () => {
         let first = true;
-        let localInitialCount: number | null = null;
 
         const readCount = async (): Promise<number | null> => {
           try {
@@ -2325,7 +2336,7 @@ export function useHomeLoop() {
           if (relaunchRequested) {
             relaunchRequested = false;
             moduleGemRestActive = false;
-            setGemRestCountdown('');
+            setGemStatus({ restCountdown: '' });
             pushLog(`🔄 游戏重新上线，宝石采集从头开始`);
             continue;
           }
@@ -2339,15 +2350,11 @@ export function useHomeLoop() {
             await sleep(30); continue;
           }
 
-          // ── 读取初始宝石数（首次进入或被 reset 后）──
-          if (localInitialCount === null) {
+          // ── 读取初始宝石数（首次进入或被切号 reset 后）──
+          if (getGemStatus().initialCount === null) {
             const count = await readCount();
             if (count !== null) {
-              localInitialCount = count;
-              moduleGemInitialCount = count;
-              moduleGemCollectedCount = 0;
-              setGemInitialCount(count);
-              setGemCollectedCount(0);
+              setGemStatus({ initialCount: count, collectedCount: 0 });
             }
           }
 
@@ -2360,7 +2367,7 @@ export function useHomeLoop() {
 
           // ── active 阶段 ──
           const activeEnd = monotonicNow() + activeHours * 3600 * 1000;
-          setGemRestCountdown('');
+          setGemStatus({ restCountdown: '' });
           const startLabel = mode === 'mixed'
             ? `混合采集开始，首轮驻扎`
             : `${mode === 'focus' ? '驻扎' : '普通'}采集开始`;
@@ -2391,10 +2398,10 @@ export function useHomeLoop() {
             try {
               // 采集前先读一次宝石数，更新已采集计数
               const current = await readCount();
-              if (current !== null && localInitialCount !== null) {
-                moduleGemCollectedCount = Math.max(0, current - localInitialCount);
-                setGemCollectedCount(moduleGemCollectedCount);
-                pushLog(`💎 已采集: ${moduleGemCollectedCount} 颗`);
+              const initialCount = getGemStatus().initialCount;
+              if (current !== null && initialCount !== null) {
+                setGemStatus({ collectedCount: Math.max(0, current - initialCount) });
+                pushLog(`💎 已采集: ${getGemStatus().collectedCount} 颗`);
               }
 
               pushLog(`💎 [DEBUG] maxDistance=${fNow.gemGatherMaxDistance}`);
@@ -2465,10 +2472,10 @@ export function useHomeLoop() {
             const h = Math.floor(remaining / 3600000);
             const m = Math.floor((remaining % 3600000) / 60000);
             const s = Math.floor((remaining % 60000) / 1000);
-            setGemRestCountdown(`${h}h ${m}m ${s}s`);
+            setGemStatus({ restCountdown: `${h}h ${m}m ${s}s` });
             await sleep(1);
           }
-          setGemRestCountdown('');
+          setGemStatus({ restCountdown: '' });
           moduleGemRestActive = false;
         }
       })();
@@ -2857,10 +2864,9 @@ export function useHomeLoop() {
     clearLoopState();
     runningTaskIdsRef.current = [];
     setRunningTaskIds([]);
-    moduleGemInitialCount = null;
-    moduleGemCollectedCount = 0;
     setGemInitialCount(null);
     setGemCollectedCount(0);
+    setGemRestCountdown('');
     setLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] ⏹️ 已停止所有任务`]);
 
     // Preserve offline semantics without keeping the stop operation lock while the task runs.
