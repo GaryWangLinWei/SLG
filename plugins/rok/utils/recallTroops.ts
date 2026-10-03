@@ -46,8 +46,7 @@ export async function detectTopZhuzha(ctx: PluginContext, raised: boolean = fals
   }
 }
 
-/** 末次攻击后：点开最上方驻扎队伍并召回部队 */
-/** 召回驻扎部队。raised=true：图像识别模式抬高视野后，圆环在下移位 (1557,297) */
+/** 召回驻扎部队（点开最上方驻扎队伍并召回部队）。raised=true：图像识别模式抬高视野后，圆环在下移位 (1557,297) */
 export async function recallTopGarrison(ctx: PluginContext, raised: boolean = false): Promise<boolean> {
   const found = await detectTopZhuzha(ctx, raised);
   if (!found) {
@@ -64,4 +63,63 @@ export async function recallTopGarrison(ctx: PluginContext, raised: boolean = fa
   await ctx.tap(RECALL_BUTTON.x, RECALL_BUTTON.y);
   await ctx.sleep(1.5);
   return true;
+}
+
+export type RecallAllTroopsResult = 'recalled' | 'no_teams' | 'failed';
+
+/** 召回依赖（测试注入用；生产用默认实现） */
+export interface RecallDeps {
+  detect?: typeof detectTeamStates;
+  ensureInWorldFn?: typeof ensureInWorld;
+  ensureInCityFn?: typeof ensureInCity;
+}
+
+const TEAM_TAP_MIN_GAP = 15;   // 与上一次点击坐标小于该距离视为同一队伍（防重入）
+const MAX_RECALL_TEAMS = 5;
+
+/**
+ * 召回所有在城外队伍（驻扎/采集/行军中；back 已在返程不处理）。
+ * 流程：城外视角 → 逐个：最上方未点过的队伍点头像 + 召回按钮 → 重新检测；
+ * 全无检测结束 → 回城内。任何异常 → 'failed'。
+ */
+export async function recallAllTeams(
+  ctx: PluginContext,
+  config: RokConfig,
+  deps?: RecallDeps,
+): Promise<RecallAllTroopsResult> {
+  const detect = deps?.detect ?? detectTeamStates;
+  const ensureInWorldFn = deps?.ensureInWorldFn ?? ensureInWorld;
+  const ensureInCityFn = deps?.ensureInCityFn ?? ensureInCity;
+
+  ctx.log('=== 召回所有城外队伍 ===');
+  try {
+    await ensureInWorldFn(ctx, config, { resetView: true });
+
+    let recalledAny = false;
+    let lastTap: { x: number; y: number } | null = null;
+
+    for (let i = 0; i < MAX_RECALL_TEAMS; i++) {
+      const dets = await detect(ctx, ['zhuzha', 'caiji', 'totarget']);
+      const target = dets.find(d =>
+        !lastTap || Math.abs(d.x - lastTap.x) >= TEAM_TAP_MIN_GAP || Math.abs(d.y - lastTap.y) >= TEAM_TAP_MIN_GAP
+      );
+      if (!target) break;
+
+      ctx.log(`  召回 [${target.state}] (${target.x},${target.y}) conf=${(target.confidence * 100).toFixed(0)}%`);
+      await ctx.tap(target.x + AVATAR_OFFSET.dx, target.y + AVATAR_OFFSET.dy);
+      await ctx.sleep(1.5);
+      await ctx.tap(RECALL_BUTTON.x, RECALL_BUTTON.y);
+      await ctx.sleep(1.5);
+      lastTap = { x: target.x, y: target.y };
+      recalledAny = true;
+    }
+
+    await ensureInCityFn(ctx, config);
+    const result = recalledAny ? 'recalled' : 'no_teams';
+    ctx.log(`=== 召回所有城外队伍结束: ${result} ===`);
+    return result;
+  } catch (e) {
+    ctx.log(`❌ 召回所有城外队伍异常: ${(e as Error).message}`);
+    return 'failed';
+  }
 }
