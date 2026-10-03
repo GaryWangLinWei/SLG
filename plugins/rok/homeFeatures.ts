@@ -124,6 +124,10 @@ export interface HomeFeatures {
   donateAfterMidnight: boolean;
   attackDetectEnabled: boolean;
   autoShieldEnabled: boolean;
+  /** 受攻击时召回所有在城外的队伍（依赖攻击检测总闸 attackDetectEnabled） */
+  recallTroopsEnabled: boolean;
+  /** 召回后资源/宝石采集暂停时长（分钟），宝石无条件包含 */
+  attackRecallPauseMinutes: number;
   autoSwitchAccount: boolean;
   switchMode: 'per-round' | 'per-time' | 'fort-mode' | 'combo-gem';
   /** 每个槽位各自的切号间隔（分钟），下标与 switchProfileIds 对应 */
@@ -229,6 +233,8 @@ export const DEFAULT_HOME_FEATURES: HomeFeatures = {
   donateAfterMidnight: false,
   attackDetectEnabled: false,
   autoShieldEnabled: false,
+  recallTroopsEnabled: false,
+  attackRecallPauseMinutes: 60,
   autoSwitchAccount: false,
   switchMode: 'per-round',
   switchIntervalMinutes: [30, 30],
