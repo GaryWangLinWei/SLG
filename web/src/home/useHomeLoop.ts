@@ -1895,11 +1895,19 @@ export function useHomeLoop() {
                   runningTaskIdsRef.current = runningTaskIdsRef.current.filter(id => id !== crR.task.id);
                   setRunningTaskIds([...runningTaskIdsRef.current]);
                   const logsR = rrR.task?.logs ?? [];
-                  const recallDone = logsR.some((l: string) =>
-                    l.includes('召回所有队伍: recalled') || l.includes('召回所有队伍: no_teams'));
-                  if (recallDone) {
-                    setGatherPause(f.attackRecallPauseMinutes, currentAccountId);
-                    pushLog(`⏸️ 采集暂停 ${f.attackRecallPauseMinutes} 分钟`);
+                  const hasExpiredLogR = logsR.some((l: string) => l.includes('许可证已过期'));
+                  if (hasExpiredLogR) {
+                    pushLog(`⛔ 许可证已到期，停止运行`);
+                    loopStopped = true;
+                    setExpiredMessage('激活码已到期，请重新激活');
+                    refreshStatus();
+                  } else {
+                    const recallDone = logsR.some((l: string) =>
+                      l.includes('召回所有队伍: recalled') || l.includes('召回所有队伍: no_teams'));
+                    if (recallDone) {
+                      setGatherPause(f.attackRecallPauseMinutes, currentAccountId);
+                      pushLog(`⏸️ 采集暂停 ${f.attackRecallPauseMinutes} 分钟`);
+                    }
                   }
                 }
               } finally {
