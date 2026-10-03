@@ -20,6 +20,7 @@ import { remoteApi } from '../api/remote';
 import { isComboGemActive } from '../utils/comboGemMode';
 import { isTeamPageChoice } from './teamPage';
 import { getGemStatus, setGemStatus, subscribeGemStatus, unsubscribeGemStatus, resetGemStatus } from './gemStatusStore';
+import { setGatherPause, isGatherPaused, clearGatherPause } from './gatherPauseStore';
 
 // Electron 打包后 HTML 走 file://，相对路径 /api 会失败；必须显式指向本地后端
 const IS_ELECTRON = typeof window !== 'undefined' && 'electronAPI' in window;
@@ -188,6 +189,7 @@ function saveLoopState(accountId: string) {
 function clearLoopState() {
   loopLogs = [];
   resetGemStatus();
+  clearGatherPause();
   offlineActive = false;
   lastOfflineState = false;
   moduleGemRestActive = false;
@@ -937,6 +939,7 @@ export function useHomeLoop() {
       researchSkipReason = null;   // 新号的开关/科技不同，允许重新提示一次
       relaunchRequested = true;    // 让宝石 active/rest 循环 break 出去重新开始
       cooldownResetSeq += 1;       // 让 rally/attackBarbarian/joinRally/cave/produceMaterial 的 CD 等待打断
+      clearGatherPause();          // 受攻击召回的采集暂停不跨账号
       // 宝石初始数清空后，宝石子循环会因 initialCount === null 在新账号上重新 readCount
       setGemStatus({ initialCount: null, collectedCount: 0 });
       moduleGemRestActive = false;
@@ -1143,7 +1146,7 @@ export function useHomeLoop() {
         while (!isStopped()) {
           if (first) { first = false; await sleep(10); continue; }
           if (offlineActive) { await sleep(30); continue; }
-          if (featuresRef.current.gatherResources && !featuresRef.current.autoWorldChat) {
+          if (featuresRef.current.gatherResources && !featuresRef.current.autoWorldChat && !isGatherPaused(currentAccountId)) {
             const gatherTasks = featuresRef.current.gatherTasks
               .map((t: { type: string; level: number }, i: number) => ({ ...t, team: i + 1 }))
               .filter((t: { type: string; level: number; team: number }) => t.type);
@@ -1876,6 +1879,39 @@ export function useHomeLoop() {
 
           pushLog(`⚠️ 检测到被攻击`);
 
+          // [2.5] 召回队伍（独立于开盾开关）：召回成功即写入采集暂停期
+          if (f.recallTroopsEnabled) {
+            pushLog(`⚔️ 检测到被攻击，召回所有队伍`);
+            attackPreempt = true;
+            try {
+              if (!await acquireLockForAttack()) break;
+              try {
+                await ensureGameRunning();
+                const crR = await createTask(currentAccountId, 'com.rok.automation', 'recall-all-troops');
+                if (crR.success) {
+                  runningTaskIdsRef.current = [...runningTaskIdsRef.current, crR.task.id];
+                  setRunningTaskIds([...runningTaskIdsRef.current]);
+                  const rrR = await api.tasks.run(crR.task.id);
+                  runningTaskIdsRef.current = runningTaskIdsRef.current.filter(id => id !== crR.task.id);
+                  setRunningTaskIds([...runningTaskIdsRef.current]);
+                  const logsR = rrR.task?.logs ?? [];
+                  const recallDone = logsR.some((l: string) =>
+                    l.includes('召回所有队伍: recalled') || l.includes('召回所有队伍: no_teams'));
+                  if (recallDone) {
+                    setGatherPause(f.attackRecallPauseMinutes, currentAccountId);
+                    pushLog(`⏸️ 采集暂停 ${f.attackRecallPauseMinutes} 分钟`);
+                  }
+                }
+              } finally {
+                releaseLock();
+              }
+            } catch (e: any) {
+              pushLog(`⚠️ 召回队伍失败: ${e.message || e}`);
+            } finally {
+              attackPreempt = false;
+            }
+          }
+
           // [2] 未启用自动开盾：只记日志，间隔加长避免刷屏
           if (!f.autoShieldEnabled) {
             await sleep(30);
@@ -2345,6 +2381,8 @@ export function useHomeLoop() {
           if (!f.gemGatherEnabled || isFeatureLocked('gemGather') || f.gemGatherTeams.length === 0 || f.autoWorldChat) {
             await sleep(30); continue;
           }
+          // 受攻击召回后的暂停期：拦截新的采集轮次
+          if (isGatherPaused(currentAccountId)) { await sleep(30); continue; }
           // 勾了「分享宝石矿(小号用)」时，本卡片只走 shareGemLoop，不执行采集
           if (f.shareGemEnabled && !isFeatureLocked('shareGem')) {
             await sleep(30); continue;
