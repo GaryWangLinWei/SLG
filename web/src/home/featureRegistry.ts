@@ -334,8 +334,6 @@ export const FEATURES: FeatureDef[] = [
     summarize: summarizeSilkRoad,
     tooltip: '活动开启自动跟牛车，未开启队伍驻守出发点',
     Panel: SilkRoadPanel,
-    disabledWhen: () => true,
-    disabledHint: '敬请期待',
   },
 
   // ── 独占模式 ──
