@@ -772,12 +772,15 @@ async function runVisionAttack(
 
   let attacked = 0;
   let teamOut = false; // 部队是否已派出（驻扎中/行军中）
+  // 螺旋滑动游标：跨攻击累计，方向序列接着上次继续（右→下→左→上…），
+  // 不因新一轮攻击从头重滑（每次攻击扫光当前屏后，下一屏应沿螺旋往下走）
+  let sweepCursor = 0;
 
   try {
     // ---- 第一次攻击：常规视野 → 点最近斧头 → 画面放大 → 屏幕中心选中 → 攻击按钮 → 编队流程 ----
     let firstDone = false;
     for (let sweep = 0; sweep <= maxSweeps && !firstDone; sweep++) {
-      if (sweep > 0) await sweepMap(ctx, sweep, sweepHalfW, sweepHalfH); // 无候选 → 滑动去下一屏
+      if (sweep > 0) { sweepCursor++; await sweepMap(ctx, sweepCursor, sweepHalfW, sweepHalfH); } // 无候选 → 滑动去下一屏
       const targets: VisionTarget[] = await collect(ctx, reader, allowedLevels, uncertain);
       ctx.log(`  [vision] 首攻第${sweep + 1}屏 候选 ${targets.length} 个`);
       for (const t of targets) {
@@ -846,7 +849,7 @@ async function runVisionAttack(
       let staminaRetried = false;
       sweepLoop:
       for (let sweep = 0; sweep <= maxSweeps && !clicked; sweep++) {
-        if (sweep > 0) await sweepMap(ctx, sweep, sweepHalfW, sweepHalfH);
+        if (sweep > 0) { sweepCursor++; await sweepMap(ctx, sweepCursor, sweepHalfW, sweepHalfH); }
         const targets: VisionTarget[] = await collect(ctx, reader, allowedLevels, uncertain);
         ctx.log(`  [vision] 第${i + 1}次攻击 第${sweep + 1}屏 候选 ${targets.length} 个`);
         for (const t of targets) {
