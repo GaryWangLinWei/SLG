@@ -34,6 +34,7 @@ import { checkGameRunning } from './actions/checkGameRunning';
 import { detectBarbarian } from './actions/detectBarbarian';
 import { checkAttack } from './actions/checkAttack';
 import { autoShield } from './actions/autoShield';
+import { recallAllTeams } from './utils/recallTroops';
 import { switchAccount } from './actions/switchAccount';
 import { switchRole } from './actions/switchRole';
 import { ensureInCity, ensureBottomBarCollapsed, ensureNoPopupBlocking } from './utils/location';
@@ -1022,6 +1023,16 @@ export const RiseOfKingdomsPlugin: Plugin = {
       run: async (ctx) => {
         const result = await autoShield(ctx);
         ctx.log(`自动开盾: ${result}`);
+      }
+    },
+    {
+      id: 'recall-all-troops',
+      name: '召回所有队伍',
+      description: '受攻击时召回所有在城外的队伍（驻扎/采集/行军中），完成后回城内',
+      run: async (ctx) => {
+        const config = ctx.getConfig('rokConfig', DEFAULT_ROK_CONFIG);
+        const result = await recallAllTeams(ctx, config);
+        ctx.log(`召回所有队伍: ${result}`);
       }
     },
     {
