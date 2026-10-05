@@ -832,6 +832,7 @@ export function useHomeLoop() {
       features.stationBuyEnabled ||
       features.donateAllianceTechEnabled ||
       features.silkRoadEnabled ||
+      features.recallTroopsEnabled ||
       features.attackDetectEnabled;
     if (!hasAnyFeature) {
       alert('请先开启至少一个功能再运行');
@@ -1862,7 +1863,8 @@ export function useHomeLoop() {
           if (first) { first = false; await sleep(5); continue; }
           if (offlineActive) { await sleep(30); continue; }
           const f = featuresRef.current;
-          if (!f.attackDetectEnabled) { await sleep(5); continue; }
+          // 攻击检测（总闸）或受攻击召回任一开启时都需要跑检测循环
+          if (!f.attackDetectEnabled && !f.recallTroopsEnabled) { await sleep(5); continue; }
 
           // [1] 纯检测：不抢锁，直接跑 check-attack
           let attacked = false;

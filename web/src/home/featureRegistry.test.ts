@@ -243,17 +243,17 @@ describe('开启前置校验 canEnable', () => {
     expect(def.canEnable?.(f(), opts(['兵营', '马厩', '靶场', '攻城武器厂']))).toBeNull();
   });
 
-  /** 受攻击召回单列一条：守卫的不是建筑标记而是攻击检测总闸 */
-  it('受攻击召回在攻击检测未开启时拒绝并提示', () => {
+  /** 受攻击召回与自动开盾是并列独立功能：不设 canEnable 前置守卫 */
+  it('受攻击召回无需先开启攻击检测即可开启', () => {
     const def = defOf('attackRecall');
-    expect(def.canEnable?.(f(), opts([]))).toBe('请先开启攻击检测（自动开盾）');
-    expect(def.canEnable?.({ ...f(), attackDetectEnabled: true }, opts([]))).toBeNull();
+    expect(def.canEnable).toBeUndefined();
+    expect(def.canEnable?.({ ...f(), attackDetectEnabled: false }, opts([]))).toBeUndefined();
   });
 
   /** 多一个 canEnable 就意味着多一处开关拦截，必须是有意添加而不是复制粘贴带进来的 */
   it('只有这七个功能定义了 canEnable', () => {
     const withGuard = FEATURES.filter(d => d.canEnable).map(d => d.id).sort();
-    expect(withGuard).toEqual([...cases.map(c => c.id), 'trainTroops', 'attackRecall'].sort());
+    expect(withGuard).toEqual([...cases.map(c => c.id), 'trainTroops'].sort());
   });
 });
 

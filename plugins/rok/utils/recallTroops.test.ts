@@ -31,7 +31,7 @@ describe('recallAllTeams', () => {
       [det('zhuzha', 1556, 312)],
       [],
     ]);
-    const result = await recallAllTeams(ctx, config, { detect, ensureInWorldFn: noopEnsure, ensureInCityFn: noopEnsure });
+    const result = await recallAllTeams(ctx, config, { detect, ensureInCityFn: noopEnsure });
     expect(result).toBe('recalled');
     expect(ctx.tap).toHaveBeenCalledTimes(4); // 每队 2 次：头像 + 召回按钮
   });
@@ -39,7 +39,7 @@ describe('recallAllTeams', () => {
   it('首次检测无队伍，返回 no_teams 且不点击', async () => {
     const ctx = makeCtx();
     const detect = makeDetect([[]]);
-    const result = await recallAllTeams(ctx, config, { detect, ensureInWorldFn: noopEnsure, ensureInCityFn: noopEnsure });
+    const result = await recallAllTeams(ctx, config, { detect, ensureInCityFn: noopEnsure });
     expect(result).toBe('no_teams');
     expect(ctx.tap).not.toHaveBeenCalled();
   });
@@ -50,7 +50,7 @@ describe('recallAllTeams', () => {
       [det('zhuzha', 1556, 265)],
       [det('zhuzha', 1556, 265)], // 同一坐标仍在 → 跳过 → 无可点 → 结束
     ]);
-    const result = await recallAllTeams(ctx, config, { detect, ensureInWorldFn: noopEnsure, ensureInCityFn: noopEnsure });
+    const result = await recallAllTeams(ctx, config, { detect, ensureInCityFn: noopEnsure });
     expect(result).toBe('recalled');
     expect(ctx.tap).toHaveBeenCalledTimes(2);
   });
@@ -61,7 +61,7 @@ describe('recallAllTeams', () => {
       [det('zhuzha', 1556, 265)],
       [det('zhuzha', 1556, 275)], // y 相差 10px，位置漂移残影 → 跳过
     ]);
-    const result = await recallAllTeams(ctx, config, { detect, ensureInWorldFn: noopEnsure, ensureInCityFn: noopEnsure });
+    const result = await recallAllTeams(ctx, config, { detect, ensureInCityFn: noopEnsure });
     expect(result).toBe('recalled');
     expect(ctx.tap).toHaveBeenCalledTimes(2);
   });
@@ -73,7 +73,7 @@ describe('recallAllTeams', () => {
       [det('caiji', 1556, 285)], // y 相差 20px → 新队伍
       [],
     ]);
-    const result = await recallAllTeams(ctx, config, { detect, ensureInWorldFn: noopEnsure, ensureInCityFn: noopEnsure });
+    const result = await recallAllTeams(ctx, config, { detect, ensureInCityFn: noopEnsure });
     expect(result).toBe('recalled');
     expect(ctx.tap).toHaveBeenCalledTimes(4);
   });
@@ -88,16 +88,33 @@ describe('recallAllTeams', () => {
       [det('caiji', 1556, 420)],
       [det('zhuzha', 1556, 470)], // 第 6 个不应被处理
     ]);
-    await recallAllTeams(ctx, config, { detect, ensureInWorldFn: noopEnsure, ensureInCityFn: noopEnsure });
+    await recallAllTeams(ctx, config, { detect, ensureInCityFn: noopEnsure });
     expect(ctx.tap).toHaveBeenCalledTimes(10);
   });
 
-  it('切换城外视角抛错，返回 failed', async () => {
+  it('模板命中召回按钮：点击匹配位置而非固定坐标', async () => {
+    const ctx = makeCtx();
+    const detect = makeDetect([[det('caiji', 1556, 265)], []]);
+    const locateRecallButton = jest.fn(async () => ({ x: 900, y: 610 }));
+    await recallAllTeams(ctx, config, { detect, ensureInCityFn: noopEnsure, locateRecallButton });
+    expect(ctx.tap).toHaveBeenCalledWith(1556 - 25, 265 - 25); // 头像
+    expect(ctx.tap).toHaveBeenCalledWith(900, 610);            // 模板位置
+    expect(ctx.tap).not.toHaveBeenCalledWith(924, 570);       // 不走固定坐标
+  });
+
+  it('模板未命中：回退固定坐标 RECALL_BUTTON', async () => {
+    const ctx = makeCtx();
+    const detect = makeDetect([[det('zhuzha', 1556, 265)], []]);
+    const locateRecallButton = jest.fn(async () => null);
+    await recallAllTeams(ctx, config, { detect, ensureInCityFn: noopEnsure, locateRecallButton });
+    expect(ctx.tap).toHaveBeenCalledWith(924, 570);
+  });
+
+  it('回城内抛错，返回 failed', async () => {
     const ctx = makeCtx();
     const result = await recallAllTeams(ctx, config, {
       detect: makeDetect([[]]),
-      ensureInWorldFn: jest.fn(async () => { throw new Error('boom'); }),
-      ensureInCityFn: noopEnsure,
+      ensureInCityFn: jest.fn(async () => { throw new Error('boom'); }),
     });
     expect(result).toBe('failed');
     expect(ctx.log).toHaveBeenCalledWith(expect.stringContaining('boom'));

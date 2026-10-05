@@ -319,7 +319,6 @@ export const FEATURES: FeatureDef[] = [
     enabledKey: 'recallTroopsEnabled',
     summarize: summarizeAttackRecall,
     Panel: AttackRecallPanel,
-    canEnable: (f) => (f.attackDetectEnabled ? null : '请先开启攻击检测（自动开盾）'),
     tooltip: '受到攻击时召回所有在城外的队伍，并暂停资源/宝石采集一段时间',
   },
   {

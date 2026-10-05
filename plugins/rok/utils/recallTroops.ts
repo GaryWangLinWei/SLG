@@ -1,10 +1,11 @@
 import { PluginContext } from '../../../core/plugin';
+import path from 'path';
 import { RokConfig } from '../index';
 import * as fsp from 'fs/promises';
 import sharp from 'sharp';
 import { getTemplatesDir } from '../../../core/resourcePath';
 import { scoreZhuzhaRing, ZHUZHA_RING_RECT, ZHUZHA_RING_RECT_RAISED, ZhuzhaSlot } from './zhuzhaRing';
-import { ensureInCity, ensureInWorld } from './location';
+import { ensureInCity } from './location';
 import { detectTeamStates, DetectedState } from './teamStateDetection';
 
 const TEMPLATE_DIR = getTemplatesDir();
@@ -13,6 +14,8 @@ const TEMPLATE_DIR = getTemplatesDir();
 export const AVATAR_OFFSET = { dx: -25, dy: -25 };
 /** 召回部队按钮（点开队伍信息面板后） */
 export const RECALL_BUTTON = { x: 924, y: 570 };
+/** 召回按钮模板：采集面板与行军/驻扎面板的召回按钮位置不一样，优先按模板定位 */
+const RECALL_BUTTON_TEMPLATE = path.join(TEMPLATE_DIR, 'btn_zhaohui.png');
 
 /**
  * 截图并检测第一个（最上方）槽位头像右下角的驻扎蓝环。
@@ -70,8 +73,21 @@ export type RecallAllTroopsResult = 'recalled' | 'no_teams' | 'failed';
 /** 召回依赖（测试注入用；生产用默认实现） */
 export interface RecallDeps {
   detect?: typeof detectTeamStates;
-  ensureInWorldFn?: typeof ensureInWorld;
   ensureInCityFn?: typeof ensureInCity;
+  /** 点开队伍面板后定位召回按钮；返回 null 走固定坐标兜底 */
+  locateRecallButton?: typeof locateRecallButton;
+}
+
+/**
+ * 点开队伍面板后定位召回按钮：先模板匹配 btn_zhaohui.png，
+ * 未命中（含 ctx 不支持或匹配异常）返回 null，由调用方回退固定坐标 RECALL_BUTTON。
+ */
+export async function locateRecallButton(ctx: PluginContext): Promise<{ x: number; y: number } | null> {
+  try {
+    const m = await ctx.findImageWithLocation(RECALL_BUTTON_TEMPLATE, 0.8);
+    if (m.found) return { x: m.x, y: m.y };
+  } catch {}
+  return null;
 }
 
 const TEAM_TAP_MIN_GAP = 15;   // 与上一次点击坐标小于该距离视为同一队伍（防重入）
@@ -79,7 +95,7 @@ const MAX_RECALL_TEAMS = 5;
 
 /**
  * 召回所有在城外队伍（驻扎/采集/行军中；back 已在返程不处理）。
- * 流程：城外视角 → 逐个：最上方未点过的队伍点头像 + 召回按钮 → 重新检测；
+ * 流程：逐个：最上方未点过的队伍点头像 + 召回按钮 → 重新检测；
  * 全无检测结束 → 回城内。任何异常 → 'failed'。
  */
 export async function recallAllTeams(
@@ -88,13 +104,11 @@ export async function recallAllTeams(
   deps?: RecallDeps,
 ): Promise<RecallAllTroopsResult> {
   const detect = deps?.detect ?? detectTeamStates;
-  const ensureInWorldFn = deps?.ensureInWorldFn ?? ensureInWorld;
   const ensureInCityFn = deps?.ensureInCityFn ?? ensureInCity;
+  const locateRecallButtonFn = deps?.locateRecallButton ?? locateRecallButton;
 
   ctx.log('=== 召回所有城外队伍 ===');
   try {
-    await ensureInWorldFn(ctx, config, { resetView: true });
-
     let recalledAny = false;
     // 已点击过的坐标集合；驻扎检测位置漂移可达 ~35px，必须对全部历史坐标做防重入，
     // 只记 lastTap 会把漂移后的残影当成新队伍重复点击
@@ -110,7 +124,14 @@ export async function recallAllTeams(
       ctx.log(`  召回 [${target.state}] (${target.x},${target.y}) conf=${(target.confidence * 100).toFixed(0)}%`);
       await ctx.tap(target.x + AVATAR_OFFSET.dx, target.y + AVATAR_OFFSET.dy);
       await ctx.sleep(1.5);
-      await ctx.tap(RECALL_BUTTON.x, RECALL_BUTTON.y);
+      // 采集/行军/驻扎面板的召回按钮位置不一样：优先模板定位，未命中回退固定坐标
+      const btn = await locateRecallButtonFn(ctx);
+      if (btn) {
+        await ctx.tap(btn.x, btn.y);
+      } else {
+        ctx.log(`  未匹配到召回按钮模板，点击固定坐标 (${RECALL_BUTTON.x},${RECALL_BUTTON.y})`);
+        await ctx.tap(RECALL_BUTTON.x, RECALL_BUTTON.y);
+      }
       await ctx.sleep(1.5);
       visited.push({ x: target.x, y: target.y });
       recalledAny = true;
