@@ -27,12 +27,15 @@ export class DoubaoRelayClient {
   async askQuizAnswer(
     screenshot: Buffer,
     question: string,
-    options: string[]
+    options: string[],
+    licenseToken?: string
   ): Promise<QuizAiAnswer | null> {
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (licenseToken) headers.Authorization = `Bearer ${licenseToken}`;
       const res = await fetch(`${this.authServerUrl}/api/quiz/ai-answer`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           imageBase64: screenshot.toString('base64'),
           question,

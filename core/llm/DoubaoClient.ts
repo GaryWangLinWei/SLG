@@ -10,7 +10,9 @@ export class DoubaoClient {
   async askQuizAnswer(
     screenshot: Buffer,
     question: string,
-    options: string[]
+    options: string[],
+    /** 直连模式不使用;中继客户端用该参数携带 license token(签名一致,便于互换) */
+    _licenseToken?: string
   ): Promise<{
     question: string;
     answerKey: 'A' | 'B' | 'C' | 'D';

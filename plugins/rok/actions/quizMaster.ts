@@ -323,13 +323,14 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
     if (bankAnswer && !bankHitByText) ctx.log('题库答案无法在 OCR 选项中定位,升级调用豆包…');
     // AI 统一走服务端中继,key 在服务端,客户端不再需要本机 key 门禁
     if (!bankAnswer) ctx.log('题库未命中,调用豆包…');
+    const aiToken = license?.token;
     let ai = await deps.doubao.askQuizAnswer(
-      screenshot, screen.question, screen.options.map((o) => o.text)
+      screenshot, screen.question, screen.options.map((o) => o.text), aiToken
     );
     if (!ai) {
       ctx.log('豆包首次调用失败,重试一次…');
       ai = await deps.doubao.askQuizAnswer(
-        screenshot, screen.question, screen.options.map((o) => o.text)
+        screenshot, screen.question, screen.options.map((o) => o.text), aiToken
       );
     }
     if (!ai) {
