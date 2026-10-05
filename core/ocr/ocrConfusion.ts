@@ -17,6 +17,7 @@ export const OCR_CONFUSION_GROUPS: string[][] = [
   ['佝', '伯'],
   ['偻', '偿'],
   ['猫', '猎'], // 大熊猫被读成"大熊猎"（2026-09-30 真实案例）
+  ['戎', '戏'], // 戎马一生被读成"戏马一生"（2026-10-05 笔记本首条云端别名，真实案例）
 ];
 
 const CANON: Map<string, string> = new Map();
