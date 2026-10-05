@@ -19,7 +19,7 @@ import { DEFAULT_HOME_FEATURES, DEFAULT_COLLECT_RESOURCES_INTERVAL_MINUTES, MIN_
 import { remoteApi } from '../api/remote';
 import { isComboGemActive } from '../utils/comboGemMode';
 import { isTeamPageChoice } from './teamPage';
-import { getGemStatus, setGemStatus, subscribeGemStatus, unsubscribeGemStatus, resetGemStatus } from './gemStatusStore';
+import { getGemStatus, setGemStatus, subscribeGemStatus, unsubscribeGemStatus, resetAllGemStatus, type GemStatusState } from './gemStatusStore';
 import { setGatherPause, isGatherPaused, clearGatherPause } from './gatherPauseStore';
 
 // Electron 打包后 HTML 走 file://，相对路径 /api 会失败；必须显式指向本地后端
@@ -188,7 +188,7 @@ function saveLoopState(accountId: string) {
 
 function clearLoopState() {
   loopLogs = [];
-  resetGemStatus();
+  resetAllGemStatus();
   clearGatherPause();
   offlineActive = false;
   lastOfflineState = false;
@@ -280,9 +280,11 @@ export function useHomeLoop() {
   };
   const [_runningTaskIds, setRunningTaskIds] = useState<string[]>([]);
   const [logs, setLogs] = useState<string[]>(loopLogs);
-  const [gemRestCountdown, setGemRestCountdown] = useState<string>(getGemStatus().restCountdown);
-  const [gemInitialCount, setGemInitialCount] = useState<number | null>(getGemStatus().initialCount);
-  const [gemCollectedCount, setGemCollectedCount] = useState<number>(getGemStatus().collectedCount);
+  // 宝石运行时状态按 profile 分桶：初值读当前激活 profile 的快照；
+  // 切号（activeConfigName 变化）由下方 useEffect 重新灌对应 profile 的快照
+  const [gemRestCountdown, setGemRestCountdown] = useState<string>(getGemStatus(activeConfigName).restCountdown);
+  const [gemInitialCount, setGemInitialCount] = useState<number | null>(getGemStatus(activeConfigName).initialCount);
+  const [gemCollectedCount, setGemCollectedCount] = useState<number>(getGemStatus(activeConfigName).collectedCount);
   const [remoteCodeModal, setRemoteCodeModal] = useState(false);
   const [remoteInfo, setRemoteInfo] = useState<{ shortId: string; hasPassword: boolean } | null>(null);
   const [remoteInfoLoading, setRemoteInfoLoading] = useState(false);
@@ -343,16 +345,20 @@ export function useHomeLoop() {
     setLogs(loopLogs);
     return () => { logSetter = null; };
   }, []);
-  // 宝石运行时状态：挂载时注册监听（旧实例卸载后循环的更新改投到这里），卸载时取消。
-  // state 初值已在上面 useState 处从 store 快照读取，这里无需再灌。
+  // 宝石运行时状态：监听 store 写入并按当前 profile 过滤（旧实例卸载后循环的更新改投到这里），
+  // 卸载时取消；activeConfigName 变化（切号/配置载入）时重新灌对应 profile 的快照。
+  // 切号不再清空计数：各 profile 的桶保留，切回来显示即恢复。
   useEffect(() => {
-    subscribeGemStatus((s) => {
+    const apply = (profile: string, s: GemStatusState) => {
+      if (profile !== activeConfigName) return;
       setGemInitialCount(s.initialCount);
       setGemCollectedCount(s.collectedCount);
       setGemRestCountdown(s.restCountdown);
-    });
+    };
+    apply(activeConfigName, getGemStatus(activeConfigName));
+    subscribeGemStatus(apply);
     return () => { unsubscribeGemStatus(); };
-  }, []);
+  }, [activeConfigName]);
   const logContainerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (logContainerRef.current) {
@@ -941,8 +947,8 @@ export function useHomeLoop() {
       relaunchRequested = true;    // 让宝石 active/rest 循环 break 出去重新开始
       cooldownResetSeq += 1;       // 让 rally/attackBarbarian/joinRally/cave/produceMaterial 的 CD 等待打断
       clearGatherPause();          // 受攻击召回的采集暂停不跨账号
-      // 宝石初始数清空后，宝石子循环会因 initialCount === null 在新账号上重新 readCount
-      setGemStatus({ initialCount: null, collectedCount: 0 });
+      // 宝石计数按 profile 分桶，切号不清空：新号读自己的空 baseline 自动重新 readCount，
+      // 旧号的 baseline/已采数保留，切回来显示即恢复
       moduleGemRestActive = false;
     };
 
@@ -2377,12 +2383,15 @@ export function useHomeLoop() {
           if (first) { first = false; await sleep(10); continue; }
           if (offlineActive) { await sleep(30); continue; }
 
+          // 本轮的 profile 键：循环跨切号长驻，必须每轮新鲜取（与 featuresRef.current 同理）
+          const gemProfile = activeConfigNameRef.current;
+
           // ── 上线重置（launch-game 后等价于重新开始运行）──
           // 只中断当前 active/rest 阶段从头开始，保留已采集计数与初始基准
           if (relaunchRequested) {
             relaunchRequested = false;
             moduleGemRestActive = false;
-            setGemStatus({ restCountdown: '' });
+            setGemStatus(gemProfile, { restCountdown: '' });
             pushLog(`🔄 游戏重新上线，宝石采集从头开始`);
             continue;
           }
@@ -2399,10 +2408,10 @@ export function useHomeLoop() {
           }
 
           // ── 读取初始宝石数（首次进入或被切号 reset 后）──
-          if (getGemStatus().initialCount === null) {
+          if (getGemStatus(gemProfile).initialCount === null) {
             const count = await readCount();
             if (count !== null) {
-              setGemStatus({ initialCount: count, collectedCount: 0 });
+              setGemStatus(gemProfile, { initialCount: count, collectedCount: 0 });
             }
           }
 
@@ -2415,7 +2424,7 @@ export function useHomeLoop() {
 
           // ── active 阶段 ──
           const activeEnd = monotonicNow() + activeHours * 3600 * 1000;
-          setGemStatus({ restCountdown: '' });
+          setGemStatus(gemProfile, { restCountdown: '' });
           const startLabel = mode === 'mixed'
             ? `混合采集开始，首轮驻扎`
             : `${mode === 'focus' ? '驻扎' : '普通'}采集开始`;
@@ -2446,10 +2455,10 @@ export function useHomeLoop() {
             try {
               // 采集前先读一次宝石数，更新已采集计数
               const current = await readCount();
-              const initialCount = getGemStatus().initialCount;
+              const initialCount = getGemStatus(gemProfile).initialCount;
               if (current !== null && initialCount !== null) {
-                setGemStatus({ collectedCount: Math.max(0, current - initialCount) });
-                pushLog(`💎 已采集: ${getGemStatus().collectedCount} 颗`);
+                setGemStatus(gemProfile, { collectedCount: Math.max(0, current - initialCount) });
+                pushLog(`💎 已采集: ${getGemStatus(gemProfile).collectedCount} 颗`);
               }
 
               pushLog(`💎 [DEBUG] maxDistance=${fNow.gemGatherMaxDistance}`);
@@ -2520,10 +2529,10 @@ export function useHomeLoop() {
             const h = Math.floor(remaining / 3600000);
             const m = Math.floor((remaining % 3600000) / 60000);
             const s = Math.floor((remaining % 60000) / 1000);
-            setGemStatus({ restCountdown: `${h}h ${m}m ${s}s` });
+            setGemStatus(gemProfile, { restCountdown: `${h}h ${m}m ${s}s` });
             await sleep(1);
           }
-          setGemStatus({ restCountdown: '' });
+          setGemStatus(gemProfile, { restCountdown: '' });
           moduleGemRestActive = false;
         }
       })();
