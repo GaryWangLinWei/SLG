@@ -5,9 +5,10 @@ import * as os from 'os';
 import { PluginContext } from '../../../core/plugin';
 import { QuestionBank } from '../../../core/quiz/QuestionBank';
 import { normalizeQuestion, similarity, bigramSimilarity } from '../../../core/quiz/quizMatch';
-import { DoubaoClient } from '../../../core/llm/DoubaoClient';
+import type { DoubaoClient } from '../../../core/llm/DoubaoClient';
+import { DoubaoRelayClient } from '../../../core/llm/DoubaoRelayClient';
 import { loadLicense } from '../../../core/license/LicenseStorage';
-import { readQuizScreen, extractQuizBadgeCrops } from '../vision/quizOcr';
+import { readQuizScreen, extractQuizBadgeCrops, QUESTION_REGION, QUESTION_BADGE_REGION } from '../vision/quizOcr';
 import { canonicalizeOcr, applyGarbledAliases, loadDynamicAliases, getAliasFilePath } from '../../../core/ocr/ocrConfusion';
 import { getTemplatesDir } from '../../../core/resourcePath';
 import { SLOT_BOXES, SlotRegion } from '../vision/quizSlots';
@@ -23,12 +24,14 @@ export type QuizResult =
 
 export interface QuizDeps {
   bank: QuestionBank;
-  doubao: DoubaoClient;
+  doubao: DoubaoClient | DoubaoRelayClient;
   getToken: () => Promise<{ token: string } | null>;
   detectFn?: (screenshot: Buffer, slot: SlotRegion, scale: number) => Promise<'correct' | 'wrong' | 'unknown'>;
   greenSlotFn?: (screenshot: Buffer, scale: number) => Promise<'A' | 'B' | 'C' | 'D' | null>;
   /** 答题面板可见性检测(A/C 徽章模板匹配),测试注入用 */
   panelCheckFn?: (screenshot: Buffer) => Promise<boolean>;
+  /** 延时揭示窗口总时长 ms(从点击算起,默认 22000),测试注入用 */
+  pollSlowWindowMs?: number;
 }
 
 async function getLicenseToken(): Promise<{ token: string } | null> {
@@ -91,8 +94,11 @@ export function recordAliasCandidate(ocrText: string, truth: string, ctx: Plugin
     const x = (ocrText ?? '').trim().replace(/\s/g, '');
     const y = (truth ?? '').trim().replace(/\s/g, '');
     if (!x || !y || x === y) return false;
-    if (x.length < 2 || x.length > 12 || y.length > 16) return false;
-    if (isGarbageAnswer(x) || isGarbageAnswer(y)) return false;
+    // 单字符乱码(如 5% 被读成 E)仅当真文本足够短时收,配合 applyGarbledAliases 的整串等值替换,不会误伤子串
+    if (x.length === 1 && y.length > 4) return false;
+    if (x.length < 1 || x.length > 12 || y.length > 16) return false;
+    if (isGarbageAnswer(y)) return false;
+    if (x.length > 1 && isGarbageAnswer(x)) return false; // 单字符乱码(如 5%→E)不按垃圾拦截
     const file = getAliasFilePath();
     let data: { counts: Record<string, number>; pairs: Array<[string, string]> } = { counts: {}, pairs: [] };
     try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* 首次创建 */ }
@@ -147,10 +153,11 @@ function resolveModel(ctx: PluginContext): string {
 }
 
 function defaultDeps(ctx: PluginContext): QuizDeps {
-  const apiKey = resolveApiKey(ctx);
+  // AI 统一走服务端中继(全平台共用服务端 key);本机 quiz.json 配了 key 时作为中继故障的直连回退
+  const file = readQuizFileConfig();
   return {
     bank: new QuestionBank(AUTH_SERVER_URL),
-    doubao: new DoubaoClient(apiKey, resolveModel(ctx)),
+    doubao: new DoubaoRelayClient(AUTH_SERVER_URL, file.doubaoApiKey, file.doubaoModel),
     getToken: getLicenseToken,
   };
 }
@@ -179,6 +186,57 @@ async function checkQuizPanelVisible(ctx: PluginContext, screenshot: Buffer): Pr
       await fsp.unlink(crops.c).catch(() => {});
     }
   }
+}
+
+/**
+ * 提取指定区域的文字掩码(用于题面切换检测)。
+ * mode 'dark':深色笔画像素(题干深字浅底);mode 'bright':亮色像素(Q 徽章红底白字,红色灰度 ~105 被排除)。
+ * 返回位图与命中像素数;提取失败返回 null(调用方按"未变化"处理,继续等待)。
+ */
+async function regionTextMask(
+  buf: Buffer,
+  region: { x: number; y: number; w: number; h: number },
+  scale: number,
+  mode: 'dark' | 'bright'
+): Promise<{ data: Uint8Array; count: number } | null> {
+  try {
+    const { data } = await sharp(buf)
+      .extract({
+        left: Math.round(region.x * scale),
+        top: Math.round(region.y * scale),
+        width: Math.round(region.w * scale),
+        height: Math.round(region.h * scale),
+      })
+      .grayscale()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const mask = new Uint8Array(data.length);
+    let count = 0;
+    for (let i = 0; i < data.length; i++) {
+      const hit = mode === 'dark' ? data[i] < 120 : data[i] > 200;
+      if (hit) {
+        mask[i] = 1;
+        count++;
+      }
+    }
+    return { data: mask, count };
+  } catch {
+    return null;
+  }
+}
+
+/** 两个文字掩码的差异率:|A⊕B| / |A∪B|。同一题 ≈0,换了题即使字数相同也 >0.4 */
+function maskDiffRatio(a: { data: Uint8Array; count: number }, b: { data: Uint8Array; count: number }): number {
+  if (a.data.length !== b.data.length) return 1;
+  let xor = 0;
+  let union = 0;
+  for (let i = 0; i < a.data.length; i++) {
+    const av = a.data[i];
+    const bv = b.data[i];
+    if (av !== bv) xor++;
+    if (av || bv) union++;
+  }
+  return union === 0 ? 0 : xor / union;
 }
 
 async function saveDebug(screenshot: Buffer, tag: string): Promise<void> {
@@ -341,6 +399,51 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
     if (greenKey) {
       fb = 'wrong'; // 自己槽位未变色但别槽见绿 → 答错(极少数漏检按错处理,无害)
       break;
+    }
+  }
+  // 延时揭示窗口:2s 内无高亮 → 可能是初试/终试(全服同题,~15s 倒计时后才揭示)。
+  // 每 0.5s 检测一次,总墙钟 pollSlowWindowMs(默认 22s,从点击算起)封顶。
+  // 期间用题干文字掩码 XOR 检测"是否已切到下一题":日常形式漏拍时 ~1s 即退出,不空等。
+  if (fb === 'unknown') {
+    ctx.log('未立即揭示,等待全场倒计时…(初试/终试形式)');
+    const slowTotal = deps.pollSlowWindowMs ?? 22000;
+    let baseStem: { data: Uint8Array; count: number } | null = null;
+    let baseBadge: { data: Uint8Array; count: number } | null = null;
+    try {
+      let baseScale = 1;
+      const meta = await sharp(screenshot).metadata();
+      if (meta.width) baseScale = meta.width / 1600;
+      baseStem = await regionTextMask(screenshot, QUESTION_REGION, baseScale, 'dark');
+      baseBadge = await regionTextMask(screenshot, QUESTION_BADGE_REGION, baseScale, 'bright');
+    } catch { /* 基线失败则不做切换检测 */ }
+    while (Date.now() - pollStart < slowTotal) {
+      await ctx.sleep(0.5);
+      fbShot = await ctx.getScreenshot();
+      scale = 1;
+      try {
+        const meta = await sharp(fbShot).metadata();
+        if (meta.width) scale = meta.width / 1600;
+      } catch { /* 读失败按 1 处理 */ }
+      fb = await detectFn(fbShot, SLOT_BOXES[option.key], scale);
+      if (fb !== 'unknown') break;
+      greenKey = await greenSlotFn(fbShot, scale);
+      if (greenKey) {
+        fb = 'wrong';
+        break;
+      }
+      // 题面已切换(日常形式漏拍,~1s 切下一题)→ 提前退出,不空等。
+      // 双信号:题干文字掩码 XOR 或 Q 序号徽章掩码 XOR 任一超阈值即判切题
+      // (Q 序号必然逐题递增,比题干文字更硬;两者互为冗余)
+      const stem = baseStem && baseStem.count > 0 ? await regionTextMask(fbShot, QUESTION_REGION, scale, 'dark') : null;
+      if (stem && baseStem && maskDiffRatio(baseStem, stem) > 0.3) {
+        ctx.log('题面已切换(题干变化),退出等待(判定为日常形式漏拍)');
+        break;
+      }
+      const badge = baseBadge && baseBadge.count > 0 ? await regionTextMask(fbShot, QUESTION_BADGE_REGION, scale, 'bright') : null;
+      if (badge && baseBadge && maskDiffRatio(baseBadge, badge) > 0.3) {
+        ctx.log('题面已切换(题号变化),退出等待(判定为日常形式漏拍)');
+        break;
+      }
     }
   }
   if (fb === 'correct') {

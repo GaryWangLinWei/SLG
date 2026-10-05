@@ -46,6 +46,11 @@ export function applyGarbledAliases(s: string, dynamic: Array<[string, string]> 
   if (!s) return s;
   let out = s;
   for (const [garbled, truth] of [...dynamic, ...OCR_GARBLED_ALIASES]) {
+    // 单字符乱码只允许整串等值替换(replaceAll 会误伤其他选项文本的子串)
+    if (garbled.length === 1) {
+      if (out === garbled) out = truth;
+      continue;
+    }
     if (out.includes(garbled)) out = out.replaceAll(garbled, truth);
   }
   return out;

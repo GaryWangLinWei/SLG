@@ -225,13 +225,29 @@ describe('runQuizMaster', () => {
     expect(deps.bank.reportCorrect).toHaveBeenCalledWith('tok', screen.question, '孙子兵法', 'revealed');
   });
 
-  it('反馈无法判定:answered_wrong 且不上报', async () => {
+  it('反馈无法判定:answered_wrong 且不上报(延时窗口超时)', async () => {
     const { ctx } = makeCtx();
     mockedDetectFeedback.mockResolvedValue('unknown');
-    const deps = makeDeps({ getToken: jest.fn().mockResolvedValue({ token: 'tok' }) });
+    const deps = makeDeps({ getToken: jest.fn().mockResolvedValue({ token: 'tok' }), pollSlowWindowMs: 30 });
     const result = await runQuizMaster(ctx, deps);
     expect(result).toBe('answered_wrong');
     expect(deps.bank.reportCorrect).not.toHaveBeenCalled();
+  });
+
+  it('延时揭示:快速窗口 unknown 后,慢速窗口拿到 greenSlot 判错并 revealed 上报', async () => {
+    const { ctx } = makeCtx();
+    // 前 8 次(快速窗口)unknown,之后判 wrong
+    mockedDetectFeedback.mockImplementation(async () => {
+      return (mockedDetectFeedback as jest.Mock).mock.calls.length > 8 ? 'wrong' : 'unknown';
+    });
+    mockedGetGreenOptionSlot.mockResolvedValue('D'); // 别槽见绿 → 答错 + revealed
+    const deps = makeDeps({
+      getToken: jest.fn().mockResolvedValue({ token: 'tok' }),
+      pollSlowWindowMs: 2000,
+    });
+    const result = await runQuizMaster(ctx, deps);
+    expect(result).toBe('answered_wrong');
+    expect(deps.bank.reportCorrect).toHaveBeenCalledWith('tok', screen.question, '孙子兵法', 'revealed');
   });
 });
 
@@ -301,11 +317,26 @@ describe('recordAliasCandidate 自动学习', () => {
     expect(loadDynamicAliases()).toContainEqual(['大熊猎', '大熊猫']);
   });
 
-  it('单字符乱码不收(replaceAll 会误伤其他选项)', () => {
+  it('单字符乱码:真文本短时收(整串等值替换),真文本长时不收', () => {
     const ctx = mkCtx();
-    recordAliasCandidate('s', '3个', ctx);
-    recordAliasCandidate('s', '3个', ctx);
-    expect(fs.existsSync(aliasFile)).toBe(false); // 入口即拒,不落盘
+    recordAliasCandidate('E', '5%', ctx);   // 2026-10-02 案例:5% 被读成 E
+    recordAliasCandidate('E', '5%', ctx);
+    const data = JSON.parse(fs.readFileSync(aliasFile, 'utf8'));
+    expect(data.pairs).toContainEqual(['E', '5%']);
+
+    const ctx2 = mkCtx();
+    recordAliasCandidate('s', '3个', ctx2);
+    recordAliasCandidate('s', '3个', ctx2);
+    const data2 = JSON.parse(fs.readFileSync(aliasFile, 'utf8'));
+    // 整串等值替换语义下单字符别名均安全,长短真文本都收
+    expect(data2.pairs).toContainEqual(['s', '3个']);
+    expect(data2.pairs).toContainEqual(['E', '5%']);
+  });
+
+  it('单字符别名按整串等值替换,不污染子串', () => {
+    expect(matchOptionText('5%', opts(['2506', '1006', '606', 'E']), [['E', '5%']])?.key).toBe('D');
+    // 含 E 子串的选项不被替换
+    expect(matchOptionText('5%', opts(['2506', '1006', '606', 'ELN']))).toBeNull();
   });
 
   it('乱码文本不收,相同文本不收', () => {

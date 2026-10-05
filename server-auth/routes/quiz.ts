@@ -4,6 +4,31 @@ import { getDb } from '../services/AuthDatabase';
 import { verifyTokenWithRotation } from '../services/HeartbeatService';
 import { CONFIG } from '../config';
 
+const ARK_BASE = 'https://ark.cn-beijing.volces.com/api/v3';
+
+// ---------- 豆包中继:全平台共用服务端 key,客户端机器零配置 ----------
+// 限流:每 token 每分钟 20 次(单用户答题节奏 ~6 次/分钟,留余量);防中继被挪作通用视觉 API
+const RELAY_RATE_LIMIT_PER_MIN = 20;
+const relayHits = new Map<string, number[]>();
+
+export function checkRelayRate(token: string, now = Date.now()): boolean {
+  const windowStart = now - 60_000;
+  const hits = (relayHits.get(token) ?? []).filter((t) => t > windowStart);
+  if (hits.length >= RELAY_RATE_LIMIT_PER_MIN) {
+    relayHits.set(token, hits);
+    return false;
+  }
+  hits.push(now);
+  relayHits.set(token, hits);
+  if (relayHits.size > 5000) {
+    // 粗略清理:只保留最近一分钟内的 token
+    for (const [k, v] of relayHits) {
+      if (!v.some((t) => t > windowStart)) relayHits.delete(k);
+    }
+  }
+  return true;
+}
+
 export const quizRouter = new Router({ prefix: '/api/quiz' });
 
 export function upsertSql(source: string): string {
@@ -114,4 +139,109 @@ quizRouter.post('/aliases', async (ctx) => {
   }
   getDb().prepare(aliasUpsertSql()).run(garbled, truth, count);
   ctx.body = { success: true };
+});
+
+// ---------- 豆包 AI 中继 ----------
+const DOUBAO_MODEL = process.env.DOUBAO_MODEL || 'doubao-seed-1-6-vision-250815';
+
+/** 解析火山返回的模型文本为结构化答案;与 core/llm/DoubaoClient 的解析保持一致 */
+export function parseDoubaoResponse(text: string, fallbackQuestion: string): {
+  question: string;
+  answerKey: 'A' | 'B' | 'C' | 'D';
+  optionTexts: Partial<Record<'A' | 'B' | 'C' | 'D', string>>;
+} | null {
+  const jsonText = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+  const start = jsonText.indexOf('{');
+  const end = jsonText.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  try {
+    const parsed = JSON.parse(jsonText.slice(start, end + 1)) as {
+      question?: string;
+      answer?: string;
+      options?: Record<string, string>;
+    };
+    const key = String(parsed.answer ?? '').trim().toUpperCase();
+    if (!['A', 'B', 'C', 'D'].includes(key)) return null;
+    const optionTexts: Partial<Record<'A' | 'B' | 'C' | 'D', string>> = {};
+    for (const k of ['A', 'B', 'C', 'D'] as const) {
+      const t = parsed.options?.[k];
+      if (typeof t === 'string' && t.trim()) optionTexts[k] = t.trim();
+    }
+    return {
+      question: String(parsed.question ?? fallbackQuestion).trim(),
+      answerKey: key as 'A' | 'B' | 'C' | 'D',
+      optionTexts,
+    };
+  } catch {
+    return null;
+  }
+}
+
+quizRouter.post('/ai-answer', async (ctx) => {
+  if (!checkAuth(ctx)) return;
+  const apiKey = process.env.DOUBAO_API_KEY;
+  if (!apiKey) {
+    ctx.status = 503;
+    ctx.body = { success: false, error: 'AI 中继未配置' };
+    return;
+  }
+  // license token 是 JWT,直接当限流键(已含 codeId 信息)
+  if (!checkRelayRate(ctx.headers.authorization!.substring(7))) {
+    ctx.status = 429;
+    ctx.body = { success: false, error: '请求过于频繁' };
+    return;
+  }
+
+  const body = (ctx.request.body ?? {}) as { imageBase64?: string; question?: string; options?: string[] };
+  const imageBase64 = String(body.imageBase64 ?? '');
+  const question = String(body.question ?? '').slice(0, 200);
+  const options = (Array.isArray(body.options) ? body.options : [])
+    .slice(0, 4)
+    .map((o) => String(o ?? '').slice(0, 100));
+  if (!imageBase64 || imageBase64.length > 3_000_000 || !question || options.length !== 4) {
+    ctx.status = 400;
+    ctx.body = { success: false, error: '参数无效' };
+    return;
+  }
+
+  const prompt =
+    `这是万国觉醒国士无双答题界面截图。OCR 初步识别的题目:「${question}」(可能有错别字,以截图为准)。\n` +
+    `请自行阅读截图中的题目与 A/B/C/D 四个选项,回答以下问题并只输出一行 JSON,不要任何其他文字:\n` +
+    `{"question":"截图中的完整题目原文","answer":"正确选项字母,仅 A/B/C/D 之一","options":{"A":"选项A原文","B":"选项B原文","C":"选项C原文","D":"选项D原文"}}`;
+  try {
+    const res = await fetch(`${ARK_BASE}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        model: DOUBAO_MODEL,
+        thinking: { type: 'disabled' },
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${imageBase64}` } },
+              { type: 'text', text: prompt },
+            ],
+          },
+        ],
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) {
+      ctx.status = 502;
+      ctx.body = { success: false, error: `上游错误 ${res.status}` };
+      return;
+    }
+    const data: any = await res.json();
+    const text: string | undefined = data?.choices?.[0]?.message?.content;
+    const answer = text ? parseDoubaoResponse(text, question) : null;
+    if (!answer) {
+      ctx.body = { success: false, error: 'AI 未返回有效答案' };
+      return;
+    }
+    ctx.body = { success: true, answer };
+  } catch {
+    ctx.status = 502;
+    ctx.body = { success: false, error: '上游请求失败' };
+  }
 });
