@@ -336,7 +336,8 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
     if (!ai) {
       aiFailures++;
       aiLastFailureAt = Date.now();
-      ctx.log(`豆包未返回答案(连续失败 ${aiFailures}/${AI_FAILURE_SKIP_THRESHOLD})`);
+      const relayErr = (deps.doubao as any).lastError;
+      ctx.log(`豆包未返回答案(连续失败 ${aiFailures}/${AI_FAILURE_SKIP_THRESHOLD})${relayErr ? ` 中继详情: ${relayErr}` : ''}`);
       await saveDebug(screenshot, 'ai_fail');
       return bankAnswer ? 'click_failed' : 'no_answer';
     }

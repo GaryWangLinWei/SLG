@@ -43,7 +43,8 @@ app.on('error', (err) => {
 
 // Middleware
 app.use(cors({ origin: CONFIG.CORS_ORIGIN }));
-app.use(bodyParser());
+// jsonLimit 8MB:答题中继需要携带截图 base64(~2-3MB),默认 1MB 会 413
+app.use(bodyParser({ enableTypes: ['json', 'form'], jsonLimit: '8mb' }));
 
 // 静态文件根目录：Docker 中编译后 __dirname 为 dist/，通过环境变量指定项目根
 const staticRoot = process.env.STATIC_ROOT || __dirname;

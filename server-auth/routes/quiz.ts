@@ -178,19 +178,18 @@ export function parseDoubaoResponse(text: string, fallbackQuestion: string): {
 }
 
 quizRouter.post('/ai-answer', async (ctx) => {
-  if (!checkAuth(ctx)) return;
+  const tokenShort = String(ctx.headers.authorization ?? '').substring(7, 19);
+  const ts = () => new Date().toISOString().slice(11, 19);
+  const fail = (status: number, msg: string) => {
+    console.log(`[AI-RELAY] ${ts()} token=[${tokenShort}] → ${status} ${msg}`);
+    ctx.status = status;
+    ctx.body = { success: false, error: msg };
+  };
+  if (!checkAuth(ctx)) return fail(401, '未授权');
   const apiKey = process.env.DOUBAO_API_KEY;
-  if (!apiKey) {
-    ctx.status = 503;
-    ctx.body = { success: false, error: 'AI 中继未配置' };
-    return;
-  }
+  if (!apiKey) return fail(503, 'AI 中继未配置');
   // license token 是 JWT,直接当限流键(已含 codeId 信息)
-  if (!checkRelayRate(ctx.headers.authorization!.substring(7))) {
-    ctx.status = 429;
-    ctx.body = { success: false, error: '请求过于频繁' };
-    return;
-  }
+  if (!checkRelayRate(ctx.headers.authorization!.substring(7))) return fail(429, '请求过于频繁');
 
   const body = (ctx.request.body ?? {}) as { imageBase64?: string; question?: string; options?: string[] };
   const imageBase64 = String(body.imageBase64 ?? '');
@@ -199,9 +198,7 @@ quizRouter.post('/ai-answer', async (ctx) => {
     .slice(0, 4)
     .map((o) => String(o ?? '').slice(0, 100));
   if (!imageBase64 || imageBase64.length > 3_000_000 || !question || options.length !== 4) {
-    ctx.status = 400;
-    ctx.body = { success: false, error: '参数无效' };
-    return;
+    return fail(400, '参数无效');
   }
 
   const prompt =
@@ -228,6 +225,8 @@ quizRouter.post('/ai-answer', async (ctx) => {
       signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) {
+      const errBody = await res.text().catch(() => '');
+      console.log(`[AI-RELAY] ${ts()} token=[${tokenShort}] → 上游 ${res.status}: ${errBody.slice(0, 200)}`);
       ctx.status = 502;
       ctx.body = { success: false, error: `上游错误 ${res.status}` };
       return;
@@ -236,11 +235,14 @@ quizRouter.post('/ai-answer', async (ctx) => {
     const text: string | undefined = data?.choices?.[0]?.message?.content;
     const answer = text ? parseDoubaoResponse(text, question) : null;
     if (!answer) {
+      console.log(`[AI-RELAY] ${ts()} token=[${tokenShort}] → 模型输出无法解析: ${String(text).slice(0, 150)}`);
       ctx.body = { success: false, error: 'AI 未返回有效答案' };
       return;
     }
+    console.log(`[AI-RELAY] ${ts()} token=[${tokenShort}] → 成功 ${answer.answerKey}`);
     ctx.body = { success: true, answer };
-  } catch {
+  } catch (e: any) {
+    console.log(`[AI-RELAY] ${ts()} token=[${tokenShort}] → 异常: ${e?.message ?? e}`);
     ctx.status = 502;
     ctx.body = { success: false, error: '上游请求失败' };
   }

@@ -1,4 +1,5 @@
 import { DoubaoClient } from './DoubaoClient';
+import sharp from 'sharp';
 
 export interface QuizAiAnswer {
   question: string;
@@ -14,6 +15,8 @@ export interface QuizAiAnswer {
  */
 export class DoubaoRelayClient {
   private direct: DoubaoClient | null;
+  /** 最近一次失败的详细原因(供调用方记入日志诊断) */
+  lastError: string | null = null;
 
   constructor(
     private authServerUrl: string,
@@ -33,17 +36,20 @@ export class DoubaoRelayClient {
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (licenseToken) headers.Authorization = `Bearer ${licenseToken}`;
+      // PNG 截图 base64 后 2-3MB,转 JPEG(q80)缩到几百 KB,省流量且远离服务端体积限制
+      const jpeg = await sharp(screenshot).jpeg({ quality: 80 }).toBuffer();
       const res = await fetch(`${this.authServerUrl}/api/quiz/ai-answer`, {
         method: 'POST',
         headers,
         body: JSON.stringify({
-          imageBase64: screenshot.toString('base64'),
+          imageBase64: jpeg.toString('base64'),
           question,
           options,
         }),
         signal: AbortSignal.timeout(this.timeoutMs),
       });
       if (res.ok) {
+        this.lastError = null;
         const data: any = await res.json();
         const a = data?.answer;
         if (a && ['A', 'B', 'C', 'D'].includes(String(a.answerKey))) {
@@ -53,10 +59,13 @@ export class DoubaoRelayClient {
             optionTexts: a.optionTexts ?? {},
           };
         }
+        this.lastError = `中继响应异常: ${(data?.error ?? 'unknown').toString().slice(0, 120)}`;
         return null; // 服务端明确返回但解析失败:与直连行为一致
       }
+      this.lastError = `中继 HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 120)}`;
       // 404 = 服务端未部署该路由;503 = 服务端未配 key → 回退直连
-    } catch {
+    } catch (e: any) {
+      this.lastError = `中继请求异常: ${e?.message ?? e}${e?.cause ? ` | cause: ${e.cause}` : ''}`;
       // 网络异常 → 回退直连
     }
     return this.direct ? this.direct.askQuizAnswer(screenshot, question, options) : null;
