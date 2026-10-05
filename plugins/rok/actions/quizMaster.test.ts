@@ -100,10 +100,10 @@ describe('runQuizMaster', () => {
     expect(deps.bank.reportCorrect).not.toHaveBeenCalled();
   });
 
-  it('无 API key 且题库未命中:no_api_key(真实 rokConfig.quizConfig 形状)', async () => {
+  it('无本机 API key:AI 走服务端中继,仍正常作答(不再 no_api_key)', async () => {
     const { ctx } = makeCtx({ getConfig: (k: string, d?: any) => (k === 'rokConfig' ? { quizConfig: {} } : d) });
     const result = await runQuizMaster(ctx, makeDeps());
-    expect(result).toBe('no_api_key');
+    expect(result).toBe('answered_correct');
   });
 
   it('兼容路径:顶层 quizConfig.doubaoApiKey 仍可取到 key', async () => {

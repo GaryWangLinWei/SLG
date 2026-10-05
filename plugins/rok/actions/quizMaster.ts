@@ -321,17 +321,7 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
       return bankAnswer ? 'click_failed' : 'no_answer';
     }
     if (bankAnswer && !bankHitByText) ctx.log('题库答案无法在 OCR 选项中定位,升级调用豆包…');
-    const apiKey = resolveApiKey(ctx);
-    if (!apiKey) {
-      if (!bankAnswer) {
-        ctx.log('题库未命中且未配置豆包 API key');
-        await saveDebug(screenshot, 'no_api_key');
-        return 'no_api_key';
-      }
-      ctx.log('未配置豆包 API key,无法兜底定位');
-      await saveDebug(screenshot, 'match_fail');
-      return 'click_failed';
-    }
+    // AI 统一走服务端中继,key 在服务端,客户端不再需要本机 key 门禁
     if (!bankAnswer) ctx.log('题库未命中,调用豆包…');
     let ai = await deps.doubao.askQuizAnswer(
       screenshot, screen.question, screen.options.map((o) => o.text)
