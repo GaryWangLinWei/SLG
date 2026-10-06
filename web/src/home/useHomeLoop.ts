@@ -1887,12 +1887,12 @@ export function useHomeLoop() {
 
           pushLog(`⚠️ 检测到被攻击`);
 
-          // [2.5] 召回队伍（独立于开盾开关）：召回成功即写入采集暂停期
-          if (f.recallTroopsEnabled) {
+          // 召回队伍：召回成功即写入采集暂停期（优先级低于开盾，见下）
+          const runRecall = async () => {
             pushLog(`⚔️ 检测到被攻击，召回所有队伍`);
             attackPreempt = true;
             try {
-              if (!await acquireLockForAttack()) break;
+              if (!await acquireLockForAttack()) return false;
               try {
                 await ensureGameRunning();
                 const crR = await createTask(currentAccountId, 'com.rok.automation', 'recall-all-troops');
@@ -1926,16 +1926,19 @@ export function useHomeLoop() {
             } finally {
               attackPreempt = false;
             }
-          }
+            return true;
+          };
 
-          // [2] 未启用自动开盾：只记日志，间隔加长避免刷屏
+          // 未启用自动开盾：只召回，间隔加长避免刷屏
           if (!f.autoShieldEnabled) {
+            if (f.recallTroopsEnabled) await runRecall();
             await sleep(30);
             continue;
           }
 
-          // [3] 抬旗抢占，等其它循环 releaseLock，然后拿锁执行开盾
+          // 两者都勾选时优先开盾，开盾完成后再召回
           attackPreempt = true;
+          let shieldDone = false;
           try {
             if (!await acquireLockForAttack()) break;
             try {
@@ -1955,21 +1958,8 @@ export function useHomeLoop() {
                   setExpiredMessage('激活码已到期，请重新激活');
                   refreshStatus();
                 } else {
-                  const shieldSuccess = logs2.some((l: string) => l.includes('自动开盾: success'));
-                  if (shieldSuccess) {
-                    pushLog(`🛡️ 自动开盾 完成，2 小时后再检测`);
-                    releaseLock();
-                    attackPreempt = false;
-                    // 2h 静默期可被切号打断：新账号可能也被打，应立即重新检测
-                    const shieldStartWait = monotonicNow();
-                    const shieldWaitSeq = cooldownResetSeq;
-                    while (!isStopped() && cooldownResetSeq === shieldWaitSeq && (monotonicNow() - shieldStartWait) < 2 * 60 * 60 * 1000) {
-                      await sleep(1);
-                    }
-                    continue;
-                  } else {
-                    pushLog(`🛡️ 自动开盾 完成`);
-                  }
+                  shieldDone = true;
+                  pushLog(`🛡️ 自动开盾 完成`);
                 }
               }
             } catch (e: any) {
@@ -1979,6 +1969,22 @@ export function useHomeLoop() {
             }
           } finally {
             attackPreempt = false;
+          }
+
+          // 开盾后仍执行召回（若开启），再进入 2h 静默
+          if (f.recallTroopsEnabled) {
+            const recalled = await runRecall();
+            if (!recalled) break;
+          }
+
+          if (shieldDone) {
+            // 2h 静默期可被切号打断：新账号可能也被打，应立即重新检测
+            const shieldStartWait = monotonicNow();
+            const shieldWaitSeq = cooldownResetSeq;
+            while (!isStopped() && cooldownResetSeq === shieldWaitSeq && (monotonicNow() - shieldStartWait) < 2 * 60 * 60 * 1000) {
+              await sleep(1);
+            }
+            continue;
           }
 
           // 开盾后拉长间隔避免连触发
