@@ -94,6 +94,9 @@ export function recordAliasCandidate(ocrText: string, truth: string, ctx: Plugin
     const x = (ocrText ?? '').trim().replace(/\s/g, '');
     const y = (truth ?? '').trim().replace(/\s/g, '');
     if (!x || !y || x === y) return false;
+    // 坏编码防线:含孤立代理项/替换符的字符串会使别名表污染(曾致已激活条目被顶掉),直接拒收
+    // eslint-disable-next-line no-control-regex
+    if (/[\ud800-\udfff�\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(x + y)) return false;
     // 单字符乱码(如 5% 被读成 E)仅当真文本足够短时收,配合 applyGarbledAliases 的整串等值替换,不会误伤子串
     if (x.length === 1 && y.length > 4) return false;
     if (x.length < 1 || x.length > 12 || y.length > 16) return false;
@@ -394,7 +397,8 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
     }
   }
   // 延时揭示窗口:2s 内无高亮 → 可能是初试/终试(全服同题,~15s 倒计时后才揭示)。
-  // 每 0.5s 检测一次,总墙钟 pollSlowWindowMs(默认 22s,从点击算起)封顶。
+  // 揭示只停留 ~1s,帧间隔必须 ≤0.5s:用 0.15s 短 sleep(实际帧率由截图耗时决定,~0.5s/帧)。
+  // 总墙钟 pollSlowWindowMs(默认 22s,从点击算起)封顶。
   // 期间用题干文字掩码 XOR 检测"是否已切到下一题":日常形式漏拍时 ~1s 即退出,不空等。
   if (fb === 'unknown') {
     ctx.log('未立即揭示,等待全场倒计时…(初试/终试形式)');
@@ -409,7 +413,7 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
       baseBadge = await regionTextMask(screenshot, QUESTION_BADGE_REGION, baseScale, 'bright');
     } catch { /* 基线失败则不做切换检测 */ }
     while (Date.now() - pollStart < slowTotal) {
-      await ctx.sleep(0.5);
+      await ctx.sleep(0.15);
       fbShot = await ctx.getScreenshot();
       scale = 1;
       try {
