@@ -317,6 +317,23 @@ describe('recordAliasCandidate 自动学习', () => {
     expect(loadDynamicAliases()).toContainEqual(['大熊猎', '大熊猫']);
   });
 
+  it('干扰项互混防线:候选乱码与其他选项形近时不收(兵家至圣案例)', () => {
+    const ctx = mkCtx();
+    // 2026-10-07 真实案例:选项 B=兵家至圣(干扰项)、D=孙子兵法(答案),
+    // OCR 把答案读成"兵家至圣"时,该别名会把干扰项改写成答案导致点错
+    recordAliasCandidate('兵家至圣', '孙子兵法', ctx, ['用兵之道', '兵家至圣', '兵者诡道']);
+    recordAliasCandidate('兵家至圣', '孙子兵法', ctx, ['用兵之道', '兵家至圣', '兵者诡道']);
+    expect(fs.existsSync(aliasFile)).toBe(false); // 入口即拒
+  });
+
+  it('正常候选不受干扰项防线影响', () => {
+    const ctx = mkCtx();
+    recordAliasCandidate('大熊猎', '大熊猫', ctx, ['大象', '考拉', '狮子']);
+    recordAliasCandidate('大熊猎', '大熊猫', ctx, ['大象', '考拉', '狮子']);
+    const data = JSON.parse(fs.readFileSync(aliasFile, 'utf8'));
+    expect(data.pairs).toContainEqual(['大熊猎', '大熊猫']);
+  });
+
   it('单字符乱码:真文本短时收(整串等值替换),真文本长时不收', () => {
     const ctx = mkCtx();
     recordAliasCandidate('E', '5%', ctx);   // 2026-10-02 案例:5% 被读成 E

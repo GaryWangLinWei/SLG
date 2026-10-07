@@ -89,7 +89,12 @@ function isGarbageAnswer(t: string): boolean {
  * 防污染:单字符乱码不收(replaceAll 会误伤其他选项)、垃圾文本不收、上限 100 对。
  * 返回"本次是否新激活"(新激活时调用方上报云端共享)。
  */
-export function recordAliasCandidate(ocrText: string, truth: string, ctx: PluginContext): boolean {
+export function recordAliasCandidate(
+  ocrText: string,
+  truth: string,
+  ctx: PluginContext,
+  otherOptionTexts: string[] = []
+): boolean {
   try {
     const x = (ocrText ?? '').trim().replace(/\s/g, '');
     const y = (truth ?? '').trim().replace(/\s/g, '');
@@ -102,6 +107,13 @@ export function recordAliasCandidate(ocrText: string, truth: string, ctx: Plugin
     if (x.length < 1 || x.length > 12 || y.length > 16) return false;
     if (isGarbageAnswer(y)) return false;
     if (x.length > 1 && isGarbageAnswer(x)) return false; // 单字符乱码(如 5%→E)不按垃圾拦截
+    // 干扰项互混防线:别名生效方式是 replaceAll(X→Y),若本题其他选项文本包含 X,
+    // 会被连带改写成答案文本导致点错(如四个选项都是孙武技能名)——按包含关系拒收
+    for (const t of otherOptionTexts) {
+      const other = canonicalizeOcr((t ?? '').trim().replace(/\s/g, ''));
+      if (!other) continue;
+      if (other.includes(x) || x.includes(other)) return false;
+    }
     const file = getAliasFilePath();
     let data: { counts: Record<string, number>; pairs: Array<[string, string]> } = { counts: {}, pairs: [] };
     try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* 首次创建 */ }
@@ -446,7 +458,8 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
     if (bankAnswer) {
       ctx.log(`答对了 ✓(答案来自题库:${bankAnswer})`);
       // 走到这说明题库答案没能在 OCR 选项里定位(点了 AI 字母):记录乱码别名候选
-      if (recordAliasCandidate(option.text, bankAnswer, ctx) && license) {
+      const others = screen.options.filter((o) => o.key !== option.key).map((o) => o.text);
+      if (recordAliasCandidate(option.text, bankAnswer, ctx, others) && license) {
         void deps.bank.reportAlias?.(license.token, option.text.trim().replace(/\s/g, ''), bankAnswer);
       }
       return 'answered_correct';
@@ -490,7 +503,8 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
     }
     // revealed 揭晓的正确选项若是 OCR 乱码,同样学习别名(下次该题命中题库时可定位)
     const revealedOcrText = screen.options.find((o) => o.key === revealed)?.text;
-    if (revealedOcrText && recordAliasCandidate(revealedOcrText, reportText, ctx) && license) {
+    const revealedOthers = screen.options.filter((o) => o.key !== revealed).map((o) => o.text);
+    if (revealedOcrText && recordAliasCandidate(revealedOcrText, reportText, ctx, revealedOthers) && license) {
       void deps.bank.reportAlias?.(license.token, revealedOcrText.trim().replace(/\s/g, ''), reportText);
     }
     await deps.bank.reportCorrect(license.token, normalized, reportText, 'revealed');
