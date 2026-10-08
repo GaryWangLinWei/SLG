@@ -188,8 +188,8 @@ describe('runQuizMaster', () => {
     expect(taps[0].x).toBeGreaterThan(800); // D 槽在右半
   });
 
-  it('豆包校准题干后命中题库则改用题库答案', async () => {
-    const { ctx } = makeCtx();
+  it('豆包校准题干后命中题库:题库答案可定位时按题库槽位点击', async () => {
+    const { ctx, taps } = makeCtx();
     // OCR 读到的题干不在库,豆包校准后的题干在库
     mockedReadQuizScreen.mockResolvedValue({
       question: 'OCR 错别字版本题干',
@@ -204,12 +204,14 @@ describe('runQuizMaster', () => {
           .mockReturnValueOnce('孙子兵法'), // 豆包校准题干命中
         reportCorrect: jest.fn(),
       } as any,
+      // AI 直答给 B(错误答案),题库答案是 D(孙子兵法)
       doubao: { askQuizAnswer: jest.fn().mockResolvedValue({ question: screen.question, answerKey: 'B' }) } as any,
       getToken: jest.fn().mockResolvedValue({ token: 'tok' }),
     });
     const result = await runQuizMaster(ctx, deps);
     expect(result).toBe('answered_correct');
-    // 校准后命中题库:按 AI 字母点击,但答案已在库,无需重复上报
+    // 题库答案可定位:按题库槽位 D 点击,而不是 AI 的 B
+    expect(taps[0].x).toBeGreaterThan(800); // D 槽在右半
     expect(deps.bank.reportCorrect).not.toHaveBeenCalled();
   });
 
@@ -324,6 +326,13 @@ describe('recordAliasCandidate 自动学习', () => {
     recordAliasCandidate('兵家至圣', '孙子兵法', ctx, ['用兵之道', '兵家至圣', '兵者诡道']);
     recordAliasCandidate('兵家至圣', '孙子兵法', ctx, ['用兵之道', '兵家至圣', '兵者诡道']);
     expect(fs.existsSync(aliasFile)).toBe(false); // 入口即拒
+  });
+
+  it('OCR 重复读出同一答案文本(肺/肺):歧义返回 null 升级 AI,不盲点第一个', () => {
+    // 2026-10-07 真实案例:呼吸系统题,正确答案"肺"被两个槽位同时读出,盲点 C 答错
+    expect(matchOptionText('肺', opts(['心', '肝', '肺', '肺']))).toBeNull();
+    // 唯一包含命中不受影响
+    expect(matchOptionText('肺', opts(['心', '肝', '肺', '胃']))?.key).toBe('C');
   });
 
   it('正常候选不受干扰项防线影响', () => {

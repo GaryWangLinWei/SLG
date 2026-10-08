@@ -144,16 +144,31 @@ export function matchOptionText(
   // "佝偻病 vs 伯偿病"、"Sb vs St"、"吊洁 vs 一只鸟"这类稳定形近混淆先等价掉
   const ans = applyGarbledAliases(canonicalizeOcr(answer), dynamicAliases);
   let best: { option: { key: 'A' | 'B' | 'C' | 'D'; text: string }; score: number; ok: boolean } | null = null;
+  let exactHits = 0; // 包含级命中数:>1 说明多个选项都匹配同一答案(OCR 重复读出,如"肺/肺"),歧义
   for (const o of options) {
     if (!o.text) continue;
     const text = applyGarbledAliases(canonicalizeOcr(o.text), dynamicAliases);
-    if (text.includes(ans) || ans.includes(text)) return o;
+    if (text.includes(ans) || ans.includes(text)) {
+      exactHits++;
+      continue;
+    }
     const jaro = similarity(ans, text);
     const dice = bigramSimilarity(ans, text);
     // 两通道各自达标才算命中:Dice 0.6(同答案 OCR 噪声实测 0.78+)/Jaro 0.8(维持原阈值)
     const ok = dice >= 0.6 || jaro >= 0.8;
     const score = Math.max(jaro, dice);
     if (!best || ok !== best.ok && ok || ok === best.ok && score > best.score) best = { option: o, score, ok };
+  }
+  // 歧义防线:多个选项都包含同一答案文本时,无法确定哪个槽位是真的(另一个是 OCR 误读的干扰项),
+  // 盲点会答错——返回 null 升级豆包读图,由 AI 按字母点正确的槽位
+  if (exactHits > 1) return null;
+  if (exactHits === 1) {
+    const exact = options.find((o) => {
+      if (!o.text) return false;
+      const text = applyGarbledAliases(canonicalizeOcr(o.text), dynamicAliases);
+      return text.includes(ans) || ans.includes(text);
+    });
+    return exact ?? null;
   }
   return best && best.ok ? best.option : null;
 }
@@ -360,7 +375,8 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
     answer = ai.optionTexts?.[ai.answerKey] ?? screen.options.find((o) => o.key === ai.answerKey)?.text ?? ai.answerKey;
     option = screen.options.find((o) => o.key === ai.answerKey) ?? null;
     aiOptionTexts = ai.optionTexts ?? {}; // 豆包读图的四选项原文,入库优先用它(比 OCR 文本准)
-    // 豆包读的题干更准,用于入库/匹配;若校准后命中题库而当前走的是 AI 直答,仍按 AI 字母点击
+    // 豆包读的题干更准,用于入库/匹配。校准后命中题库时,题库答案是历史验证过的,
+    // 优先级高于 AI 直答:若题库答案能定位到 OCR 选项则按题库点击,仅定位不到才用 AI 字母
     const aiNormalized = normalizeQuestion(ai.question);
     if (aiNormalized && aiNormalized !== normalized) {
       ctx.log(`豆包校准题干:${ai.question}`);
@@ -369,6 +385,12 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
       if (bankRetry) {
         bankAnswer = bankRetry;
         ctx.log(`豆包题干命中题库:${bankRetry}`);
+        const bankOpt = matchOptionText(bankRetry, screen.options, dynAliases);
+        if (bankOpt) {
+          option = bankOpt;
+          answer = bankRetry;
+          ctx.log(`题库答案可定位,按题库点击 ${bankOpt.key}(${bankOpt.text})`);
+        }
       }
     }
     ctx.log(`豆包答案:${ai.answerKey}`);
