@@ -440,6 +440,9 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
     let switchStreak = 0;
     let baseStem: { data: Uint8Array; count: number } | null = null;
     let baseBadge: { data: Uint8Array; count: number } | null = null;
+    const frameLog: string[] = []; // 每帧判定摘要,无法判定时随日志输出诊断
+    const frameShots: Buffer[] = []; // 最后 3 帧留档
+    let frameIdx = 0;
     try {
       let baseScale = 1;
       const meta = await sharp(screenshot).metadata();
@@ -462,6 +465,9 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
         fb = 'wrong';
         break;
       }
+      frameIdx++;
+      frameShots.push(fbShot);
+      if (frameShots.length > 3) frameShots.shift();
       // 题面已切换(日常形式漏拍,~1s 切下一题)→ 提前退出,不空等。
       // 双信号:题干文字掩码 XOR 或 Q 序号徽章掩码 XOR 任一超阈值即判切题。
       // 需连续 2 帧都检测到变化才确认——答对时的金色闪光/宝箱动画是瞬态的,
@@ -471,15 +477,27 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
       const changed =
         (stem && baseStem && maskDiffRatio(baseStem, stem) > 0.3) ||
         (badge && baseBadge && maskDiffRatio(baseBadge, badge) > 0.3);
+      frameLog.push(`f${frameIdx}@${Math.round((Date.now() - pollStart) / 100) / 10}s own=${fb} green=${greenKey ?? '-'} stemXOR=${stem && baseStem ? maskDiffRatio(baseStem, stem).toFixed(2) : '-'} badgeXOR=${badge && baseBadge ? maskDiffRatio(baseBadge, badge).toFixed(2) : '-'}`);
       if (changed) {
         switchStreak++;
         if (switchStreak >= 2) {
-          ctx.log('题面已切换,退出等待(判定为日常形式漏拍)');
+          ctx.log(`题面已切换,退出等待(判定为日常形式漏拍) [${frameLog.slice(-2).join(' | ')}]`);
           break;
         }
       } else {
         switchStreak = 0;
       }
+    }
+    if (fb === 'unknown' && frameLog.length > 0) {
+      ctx.log(`[轮询诊断] ${frameLog.length} 帧未识别,摘要: ${frameLog.slice(-6).join(' | ')}`);
+      // 留档最后 3 帧,供人工检查轮询期间画面到底是什么
+      try {
+        const dir = path.join(process.cwd(), 'temp', 'debug', 'quiz');
+        fs.mkdirSync(dir, { recursive: true });
+        frameShots.forEach((f2, i) => {
+          fs.writeFileSync(path.join(dir, `poll_frame_${Date.now()}_${i}.png`), f2);
+        });
+      } catch { /* 留档失败不影响主流程 */ }
     }
   }
   if (fb === 'correct') {
