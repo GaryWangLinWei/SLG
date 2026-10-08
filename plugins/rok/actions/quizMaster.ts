@@ -437,6 +437,7 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
   if (fb === 'unknown') {
     ctx.log('未立即揭示,等待全场倒计时…(初试/终试形式)');
     const slowTotal = deps.pollSlowWindowMs ?? 22000;
+    let switchStreak = 0;
     let baseStem: { data: Uint8Array; count: number } | null = null;
     let baseBadge: { data: Uint8Array; count: number } | null = null;
     try {
@@ -462,17 +463,22 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
         break;
       }
       // 题面已切换(日常形式漏拍,~1s 切下一题)→ 提前退出,不空等。
-      // 双信号:题干文字掩码 XOR 或 Q 序号徽章掩码 XOR 任一超阈值即判切题
-      // (Q 序号必然逐题递增,比题干文字更硬;两者互为冗余)
+      // 双信号:题干文字掩码 XOR 或 Q 序号徽章掩码 XOR 任一超阈值即判切题。
+      // 需连续 2 帧都检测到变化才确认——答对时的金色闪光/宝箱动画是瞬态的,
+      // 会让单帧掩码虚高(2026-10-08 案例:连续误判切题导致漏看揭示),真切题则持续。
       const stem = baseStem && baseStem.count > 0 ? await regionTextMask(fbShot, QUESTION_REGION, scale, 'dark') : null;
-      if (stem && baseStem && maskDiffRatio(baseStem, stem) > 0.3) {
-        ctx.log('题面已切换(题干变化),退出等待(判定为日常形式漏拍)');
-        break;
-      }
       const badge = baseBadge && baseBadge.count > 0 ? await regionTextMask(fbShot, QUESTION_BADGE_REGION, scale, 'bright') : null;
-      if (badge && baseBadge && maskDiffRatio(baseBadge, badge) > 0.3) {
-        ctx.log('题面已切换(题号变化),退出等待(判定为日常形式漏拍)');
-        break;
+      const changed =
+        (stem && baseStem && maskDiffRatio(baseStem, stem) > 0.3) ||
+        (badge && baseBadge && maskDiffRatio(baseBadge, badge) > 0.3);
+      if (changed) {
+        switchStreak++;
+        if (switchStreak >= 2) {
+          ctx.log('题面已切换,退出等待(判定为日常形式漏拍)');
+          break;
+        }
+      } else {
+        switchStreak = 0;
       }
     }
   }
