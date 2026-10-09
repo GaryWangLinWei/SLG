@@ -196,6 +196,20 @@ function initTables() {
     )
   `);
 
+  // 国士无双 - 全平台答题事件流水（每答一题一条,供全平台统计:总量/命中率/各激活码分布）
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS quiz_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      activation_code_id INTEGER NOT NULL,
+      question TEXT NOT NULL,
+      answer TEXT,
+      outcome TEXT NOT NULL DEFAULT 'unknown',
+      source TEXT NOT NULL DEFAULT 'unknown',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+  database.exec('CREATE INDEX IF NOT EXISTS idx_quiz_events_created ON quiz_events(created_at)');
+
   database.exec('CREATE INDEX IF NOT EXISTS idx_codes_status ON activation_codes(status)');
   database.exec('CREATE INDEX IF NOT EXISTS idx_codes_code ON activation_codes(code)');
   database.exec('CREATE INDEX IF NOT EXISTS idx_bindings_fingerprint ON device_bindings(device_fingerprint)');

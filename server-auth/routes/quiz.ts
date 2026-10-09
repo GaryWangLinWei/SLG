@@ -62,6 +62,17 @@ function bearer(ctx: any): string | null {
   return h && h.startsWith('Bearer ') ? h.substring(7) : null;
 }
 
+/** 从 license token 解出激活码 id(已由 checkAuth 验证过有效性) */
+function codeIdFrom(ctx: any): number | null {
+  const token = bearer(ctx);
+  if (!token) return null;
+  try {
+    return verifyTokenWithRotation(token, CONFIG.JWT_SECRET, CONFIG.JWT_SECRET_LEGACY || undefined)?.codeId ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function checkAuth(ctx: any): boolean {
   const token = bearer(ctx);
   if (!token || !isValidLicenseToken(token)) {
@@ -139,6 +150,56 @@ quizRouter.post('/aliases', async (ctx) => {
   }
   getDb().prepare(aliasUpsertSql()).run(garbled, truth, count);
   ctx.body = { success: true };
+});
+
+// ---------- 全平台答题事件统计 ----------
+
+export function eventInsertSql(): string {
+  return `INSERT INTO quiz_events (activation_code_id, question, answer, outcome, source)
+  VALUES (?, ?, ?, ?, ?)`;
+}
+
+quizRouter.post('/events', async (ctx) => {
+  if (!checkAuth(ctx)) return;
+  const codeId = codeIdFrom(ctx);
+  const body = (ctx.request.body ?? {}) as {
+    question?: string;
+    answer?: string;
+    outcome?: string;
+    source?: string;
+  };
+  const question = normalizeQuestion(body.question ?? '').slice(0, 200);
+  const answer = String(body.answer ?? '').slice(0, 100);
+  const outcome = ['correct', 'wrong', 'unknown'].includes(String(body.outcome)) ? String(body.outcome) : 'unknown';
+  const source = ['bank', 'ai', 'unknown'].includes(String(body.source)) ? String(body.source) : 'unknown';
+  if (!question || !codeId) {
+    ctx.status = 400;
+    ctx.body = { success: false, error: 'question 必填' };
+    return;
+  }
+  getDb().prepare(eventInsertSql()).run(codeId, question, answer, outcome, source);
+  ctx.body = { success: true };
+});
+
+quizRouter.get('/events/summary', async (ctx) => {
+  if (!checkAuth(ctx)) return;
+  const db = getDb();
+  const today = db
+    .prepare(
+      `SELECT outcome, COUNT(*) AS n FROM quiz_events
+       WHERE date(created_at) = date('now','localtime') GROUP BY outcome`
+    )
+    .all();
+  const byCode = db
+    .prepare(
+      `SELECT activation_code_id AS code, COUNT(*) AS answered,
+        SUM(CASE WHEN outcome='correct' THEN 1 ELSE 0 END) AS correct
+       FROM quiz_events WHERE date(created_at) = date('now','localtime')
+       GROUP BY activation_code_id ORDER BY answered DESC`
+    )
+    .all();
+  const totals = db.prepare('SELECT COUNT(*) AS answered FROM quiz_events').get() as any;
+  ctx.body = { success: true, today, byCode, totalEvents: totals.answered };
 });
 
 // ---------- 豆包 AI 中继 ----------

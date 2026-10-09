@@ -517,6 +517,10 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
     }
   }
   if (fb === 'correct') {
+    // 全平台答题事件统计(fire-and-forget)
+    if (license) {
+      void deps.bank.reportEvent?.(license.token, normalized, option.text, 'correct', bankAnswer ? 'bank' : 'ai');
+    }
     if (bankAnswer) {
       ctx.log(`答对了 ✓(答案来自题库:${bankAnswer})`);
       // 走到这说明题库答案没能在 OCR 选项里定位(点了 AI 字母):记录乱码别名候选
@@ -543,6 +547,9 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
   }
   if (fb === 'wrong') {
     ctx.log('答错了 ✗');
+    if (license) {
+      void deps.bank.reportEvent?.(license.token, normalized, option.text, 'wrong', bankAnswer ? 'bank' : 'ai');
+    }
     const revealed = greenKey ?? (await greenSlotFn(fbShot, scale));
     if (!license) {
       ctx.log('未连接许可,正确答案不入库');
@@ -574,6 +581,9 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
     return 'answered_wrong';
   }
   ctx.log('无法判定对错,不上报');
+  if (license) {
+    void deps.bank.reportEvent?.(license.token, normalized, option.text, 'unknown', 'unknown');
+  }
   await saveDebug(fbShot, 'feedback_unknown');
   return 'answered_wrong';
 }

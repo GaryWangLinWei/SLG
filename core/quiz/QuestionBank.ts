@@ -89,4 +89,24 @@ export class QuestionBank {
       // 上报失败不影响本地答题流程
     }
   }
+
+  /** 上报一条答题事件(全平台统计用),失败静默 */
+  async reportEvent(
+    token: string,
+    question: string,
+    answer: string,
+    outcome: 'correct' | 'wrong' | 'unknown',
+    source: 'bank' | 'ai' | 'unknown'
+  ): Promise<void> {
+    try {
+      await fetch(`${this.authServerUrl}/api/quiz/events`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ question, answer, outcome, source }),
+        signal: AbortSignal.timeout(5000),
+      });
+    } catch {
+      // 上报失败不影响本地答题流程
+    }
+  }
 }
