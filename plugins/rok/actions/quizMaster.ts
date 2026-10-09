@@ -438,8 +438,8 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
     ctx.log('未立即揭示,等待全场倒计时…(初试/终试形式)');
     const slowTotal = deps.pollSlowWindowMs ?? 22000;
     let switchStreak = 0;
+    let switched = false;
     let baseStem: { data: Uint8Array; count: number } | null = null;
-    let baseBadge: { data: Uint8Array; count: number } | null = null;
     const frameLog: string[] = []; // 每帧判定摘要,无法判定时随日志输出诊断
     const frameShots: Buffer[] = []; // 最后 3 帧留档
     let frameIdx = 0;
@@ -448,7 +448,6 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
       const meta = await sharp(screenshot).metadata();
       if (meta.width) baseScale = meta.width / 1600;
       baseStem = await regionTextMask(screenshot, QUESTION_REGION, baseScale, 'dark');
-      baseBadge = await regionTextMask(screenshot, QUESTION_BADGE_REGION, baseScale, 'bright');
     } catch { /* 基线失败则不做切换检测 */ }
     while (Date.now() - pollStart < slowTotal) {
       await ctx.sleep(0.15);
@@ -468,24 +467,41 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
       frameIdx++;
       frameShots.push(fbShot);
       if (frameShots.length > 3) frameShots.shift();
-      // 题面已切换(日常形式漏拍,~1s 切下一题)→ 提前退出,不空等。
-      // 双信号:题干文字掩码 XOR 或 Q 序号徽章掩码 XOR 任一超阈值即判切题。
-      // 需连续 2 帧都检测到变化才确认——答对时的金色闪光/宝箱动画是瞬态的,
-      // 会让单帧掩码虚高(2026-10-08 案例:连续误判切题导致漏看揭示),真切题则持续。
+      // 题面已切换(本题倒计时耗尽,游戏自动揭示正确答案并切下一题)→ 提前退出,
+      // 退出后立即快速连拍扫描绿槽,抓取揭示画面做 revealed 学习(见下方 switch 分支)。
+      // 双信号精简为题干掩码单信号(实测 badgeXOR 无增量信号,还拖慢帧率至 1.8s/帧,
+      // 曾恰好跨过 1s 的揭示窗口);需连续 2 帧变化才确认,避开答对时的瞬态闪光。
       const stem = baseStem && baseStem.count > 0 ? await regionTextMask(fbShot, QUESTION_REGION, scale, 'dark') : null;
-      const badge = baseBadge && baseBadge.count > 0 ? await regionTextMask(fbShot, QUESTION_BADGE_REGION, scale, 'bright') : null;
-      const changed =
-        (stem && baseStem && maskDiffRatio(baseStem, stem) > 0.3) ||
-        (badge && baseBadge && maskDiffRatio(baseBadge, badge) > 0.3);
-      frameLog.push(`f${frameIdx}@${Math.round((Date.now() - pollStart) / 100) / 10}s own=${fb} green=${greenKey ?? '-'} stemXOR=${stem && baseStem ? maskDiffRatio(baseStem, stem).toFixed(2) : '-'} badgeXOR=${badge && baseBadge ? maskDiffRatio(baseBadge, badge).toFixed(2) : '-'}`);
+      const changed = stem && baseStem ? maskDiffRatio(baseStem, stem) > 0.3 : false;
+      frameLog.push(`f${frameIdx}@${Math.round((Date.now() - pollStart) / 100) / 10}s own=${fb} green=${greenKey ?? '-'} stemXOR=${stem && baseStem ? maskDiffRatio(baseStem, stem).toFixed(2) : '-'}`);
       if (changed) {
         switchStreak++;
         if (switchStreak >= 2) {
+          switched = true;
           ctx.log(`题面已切换,退出等待(判定为日常形式漏拍) [${frameLog.slice(-2).join(' | ')}]`);
           break;
         }
       } else {
         switchStreak = 0;
+      }
+    }
+    // 切题确认后游戏会短暂展示正确答案(~1s):快速连拍 3 帧扫描绿槽,
+    // 抓到则按 revealed 处理(题库未收录的题由此学习正确答案)。
+    // 常规慢速帧因掩码计算间隔 ~1.8s,曾恰好跨过 1s 的揭示窗口(2026-10-09 案例)。
+    if (fb === 'unknown' && switched) {
+      for (let i = 0; i < 3; i++) {
+        fbShot = await ctx.getScreenshot();
+        scale = 1;
+        try {
+          const meta = await sharp(fbShot).metadata();
+          if (meta.width) scale = meta.width / 1600;
+        } catch { /* 读失败按 1 处理 */ }
+        greenKey = await greenSlotFn(fbShot, scale);
+        if (greenKey) {
+          fb = 'wrong';
+          break;
+        }
+        await ctx.sleep(0.1);
       }
     }
     if (fb === 'unknown' && frameLog.length > 0) {
