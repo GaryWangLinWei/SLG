@@ -405,7 +405,9 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
   ctx.log(`点击选项 ${option.key}(${option.text})`);
   await ctx.tap(box.x + box.w / 2, box.y + box.h / 2);
 
-  // 5. 反馈判定:红/绿高亮在点击后 ~0.5-1s 出现、超 ~1s 切下一题,故轮询抢拍。
+  // 5. 反馈判定:点击后答案高亮只显示 ~1s 随即自动切题——帧率是生死线。
+  // 不加任何 sleep,让截图延迟(~0.4s/张)自然成为帧间隔,1s 窗口内能拍 2-3 帧;
+  // 任何 sleep 都可能让帧跨过揭示窗口(2026-10-09 案例:5 帧全部错过 1s 反馈)。
   // 除被点槽位外同时扫绿色槽:自己槽位没抢到红但别槽见绿,同样可判错并拿 revealed 答案。
   const { detectFn = detectFeedback, greenSlotFn = getGreenOptionSlot } = deps;
   let fb: 'correct' | 'wrong' | 'unknown' = 'unknown';
@@ -413,9 +415,7 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
   let scale = 1;
   let greenKey: 'A' | 'B' | 'C' | 'D' | null = null;
   const pollStart = Date.now();
-  for (const wait of [0.2, 0.15, 0.2, 0.25, 0.3, 0.3, 0.3]) { // 有效窗口 2s:高亮 ~0.5-1s 出现、超 ~1s 切下一题,超窗后的截图没有价值
-    if (Date.now() - pollStart > 2000) break; // 墙钟封顶:截图本身耗时 ~0.5s/张,不设上限会拍出大量无效帧
-    await ctx.sleep(wait);
+  while (Date.now() - pollStart < 2000) { // 墙钟封顶 2s,无 sleep 连拍
     fbShot = await ctx.getScreenshot();
     scale = 1;
     try {
