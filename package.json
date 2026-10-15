@@ -57,7 +57,11 @@
       },
       {
         "from": "plugins/rok/models",
-        "to": "models"
+        "to": "models",
+        "filter": [
+          "**/*",
+          "!**/*.bak"
+        ]
       }
     ],
     "compression": "maximum",
