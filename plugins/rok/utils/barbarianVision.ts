@@ -315,3 +315,82 @@ export async function collectVisionTargets(
   targets.sort((a, b) => dist2(a) - dist2(b));
   return targets;
 }
+
+/** 劫掠者模式标记框尺寸（实测亮绿区 24×23，白边全框 28×26） */
+const RAID_MARKER_W = 24;
+const RAID_MARKER_H = 23;
+/** 地图可行区：标记只会出现在地图上，顶栏(y<70)/右侧面板(x>1430)/底部聊天(y>760) 的
+ *  绿色 UI 按钮（+号、队伍取消键）与标记同色同尺寸，靠区域排除 */
+const RAID_MAP_REGION = { x1: 10, y1: 70, x2: 1430, y2: 760 };
+
+/** 8 邻域膨胀 n 轮（桥接被标记中央黑色骷髅劈开的左右绿瓣） */
+function dilate8(mask: Uint8Array, W: number, H: number, n: number): Uint8Array {
+  let cur = mask;
+  for (let k = 0; k < n; k++) {
+    const next = new Uint8Array(cur);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        if (cur[i]) continue;
+        if (
+          (x > 0 && cur[i - 1]) || (x < W - 1 && cur[i + 1]) ||
+          (y > 0 && cur[i - W]) || (y < H - 1 && cur[i + W]) ||
+          (x > 0 && y > 0 && cur[i - W - 1]) || (x < W - 1 && y > 0 && cur[i - W + 1]) ||
+          (x > 0 && y < H - 1 && cur[i + W - 1]) || (x < W - 1 && y < H - 1 && cur[i + W + 1])
+        ) next[i] = 1;
+      }
+    }
+    cur = next;
+  }
+  return cur;
+}
+
+/**
+ * 劫掠者模式：颜色分割检测绿色菱形活动标记（不做 YOLO 斧头检测、不识别等级）。
+ * 标记绿是极低红通道的饱和 lime 绿（实测 RGB≈20,160,20），与地形绿（红通道 100+）
+ * 区分度极高；草地三处对照采样零命中。不用模板匹配：标记锚定世界坐标，
+ * 相机取整会带来 ~1px 亚像素位移，24px 小图标逐像素比对置信度会掉到 0.5~0.7 造成漏检。
+ * 菱形中央的黑色骷髅会把绿环劈成左右两瓣（4 邻接不连通），先膨胀 2 轮桥接再取连通域，
+ * 面积/尺寸过滤按膨胀后组件、bbox 按原始 mask 像素回算（实测定标：bbox 18~32、面积 80~400）。
+ * 活动期地图上才会出现劫掠者，搜不到返回空数组由调用方正常收尾。
+ */
+export async function collectRaiderTargets(ctx: any): Promise<VisionTarget[]> {
+  const shot = await ctx.getScreenshot();
+  const { data, info } = await sharp(shot).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const W = info.width, H = info.height;
+  const mask = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) {
+    const r = data[i * 3], g = data[i * 3 + 1], b = data[i * 3 + 2];
+    if (g >= 120 && g - r >= 80 && b <= 90) mask[i] = 1;
+  }
+  const dilated = dilate8(mask, W, H, 2);
+  const targets: VisionTarget[] = [];
+  for (const c of componentsIn(dilated, W, H, 0, W * H)) {
+    const w = c.maxX - c.minX + 1;
+    const h = c.maxY - c.minY + 1;
+    if (w > 36 || h > 36 || c.area < 100) continue;
+    // 从膨胀组件内回算原始 mask 像素的真实 bbox/面积
+    let minX = W, minY = H, maxX = -1, maxY = -1, area = 0;
+    for (let y = Math.max(0, c.minY); y <= Math.min(H - 1, c.maxY); y++) {
+      for (let x = Math.max(0, c.minX); x <= Math.min(W - 1, c.maxX); x++) {
+        if (!mask[y * W + x]) continue;
+        area++;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+    const bw = maxX - minX + 1, bh = maxY - minY + 1;
+    if (bw < 18 || bw > 32 || bh < 18 || bh > 32) continue;
+    // 面积下限 110：真标记实测 125~157，虚线路径上的小菱形节点 ~94（实测定标）
+    if (area < 110 || area > 400) continue;
+    const cx = minX + bw / 2, cy = minY + bh / 2;
+    if (cx < RAID_MAP_REGION.x1 || cx > RAID_MAP_REGION.x2) continue;
+    if (cy < RAID_MAP_REGION.y1 || cy > RAID_MAP_REGION.y2) continue;
+    targets.push({ x: minX, y: minY, w: bw, h: bh, conf: Math.min(1, area / 160), level: null });
+  }
+  const dist2 = (t: VisionTarget) => (t.x + t.w / 2 - 800) ** 2 + (t.y + t.h / 2 - 450) ** 2;
+  targets.sort((a, b) => dist2(a) - dist2(b));
+  return targets;
+}

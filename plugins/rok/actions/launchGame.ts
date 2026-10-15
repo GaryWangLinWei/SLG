@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import { PluginAction } from '../../../core/plugin';
 import { getTemplatesDir } from '../../../core/resourcePath';
 import { isDebugCaptureEnabled } from '../../../core/debugCapture';
-import { ROK_PACKAGE } from './checkGameRunning';
+import { getRokPackage } from '../utils/rokPackage';
 import { getCurrentLocation } from '../utils/location';
 
 const ROK_ICON_TEMPLATES = [
@@ -33,6 +33,7 @@ export const launchGame: PluginAction = {
 
     // 0. 先检测游戏进程，已在跑就直接跳过启动流程
     // 双重验证：pidof + ps grep（pidof 有时会返回已死进程的残留 pid，用 ps 兜底核实）
+    const ROK_PACKAGE = getRokPackage(ctx);
     try {
       const { stdout: pidStdout } = await ctx.execShell(`"pidof ${ROK_PACKAGE} || echo"`);
       const pid = pidStdout.trim();

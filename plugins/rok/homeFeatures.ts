@@ -42,6 +42,8 @@ export interface HomeFeatures {
   rallyFortFallbackTeamNum: number;
   rallyFortFallbackTroopType: 'any' | 'infantry' | 'cavalry' | 'archer';
   rallyFortTroopType: 'any' | 'infantry' | 'cavalry' | 'archer';
+  /** 发起集结成功后自动治疗伤兵（需在坐标配置页标注「医院」） */
+  rallyFortAutoTreatment: boolean;
   autoAttackBarbarian: boolean;
   attackBarbarianLevelMin: number;
   attackBarbarianLevelMax: number;
@@ -62,6 +64,8 @@ export interface HomeFeatures {
   attackBarbarianVisionMaxSweeps: number;
   /** vision 模式下等级不确定时的处理：attack = 照打，skip = 跳过 */
   attackBarbarianVisionUncertainLevel: 'attack' | 'skip';
+  /** vision 模式打劫掠者：识别绿色菱形活动标记而非野蛮人斧头，不识别等级（活动期才出现劫掠者） */
+  attackBarbarianRaidTarget: boolean;
   shareGemEnabled: boolean;
   shareGemStopCondition: 'spiral' | 'count5' | 'count10' | 'count15' | 'count100';
   /** 丝绸之路：轮询活动标记，开启跟牛车，未开启驻守出发点 */
@@ -97,6 +101,8 @@ export interface HomeFeatures {
   gemSearchWeights: { spiral: number; reverseSpiral: number; randomWalk: number; snake: number };
   autoCaveExplore: boolean;
   nightMode: boolean;
+  /** 国际服：勾选后按国际服包名 com.lilithgame.roc.gp 检测/重启游戏 */
+  internationalServer: boolean;
   joinRallyEnabled: boolean;
   joinRallyTeam: number;
   joinRallyTeamPage: TeamPageChoice;
@@ -105,6 +111,8 @@ export interface HomeFeatures {
   joinRallyMaxDistance: number;
   joinRallyUsePotion: boolean;
   joinRallyUseDefaultTeam: boolean;
+  /** 加入集结成功后自动治疗伤兵（需在坐标配置页标注「医院」） */
+  joinRallyAutoTreatment: boolean;
   produceMaterialEnabled: boolean;
   produceMaterialType: 'leather' | 'iron' | 'ebony' | 'bone';
   claimAllianceTerritoryEnabled: boolean;
@@ -176,6 +184,7 @@ export const DEFAULT_HOME_FEATURES: HomeFeatures = {
   rallyFortFallbackTeamNum: 2,
   rallyFortFallbackTroopType: 'any',
   rallyFortTroopType: 'any',
+  rallyFortAutoTreatment: false,
   autoAttackBarbarian: false,
   attackBarbarianLevelMin: 3,
   attackBarbarianLevelMax: 7,
@@ -187,8 +196,9 @@ export const DEFAULT_HOME_FEATURES: HomeFeatures = {
   attackBarbarianLoopCount: 0,
   attackBarbarianFortressEnabled: true,
   attackBarbarianMode: 'search',
-  attackBarbarianVisionMaxSweeps: 16,
+  attackBarbarianVisionMaxSweeps: 36,
   attackBarbarianVisionUncertainLevel: 'skip',
+  attackBarbarianRaidTarget: false,
   shareGemEnabled: false,
   shareGemStopCondition: 'spiral',
   silkRoadEnabled: false,
@@ -212,6 +222,7 @@ export const DEFAULT_HOME_FEATURES: HomeFeatures = {
   gemSearchWeights: { spiral: 40, reverseSpiral: 40, randomWalk: 10, snake: 10 },
   autoCaveExplore: false,
   nightMode: false,
+  internationalServer: false,
   joinRallyEnabled: false,
   joinRallyTeam: 1,
   joinRallyTeamPage: 'attack',
@@ -220,6 +231,7 @@ export const DEFAULT_HOME_FEATURES: HomeFeatures = {
   joinRallyMaxDistance: 50,
   joinRallyUsePotion: false,
   joinRallyUseDefaultTeam: false,
+  joinRallyAutoTreatment: false,
   produceMaterialEnabled: false,
   produceMaterialType: 'leather',
   claimAllianceTerritoryEnabled: false,

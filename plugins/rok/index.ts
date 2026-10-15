@@ -14,7 +14,7 @@ import { readQueueOverview } from './actions/readQueueOverview';
 import { rallyFort } from './actions/rallyFort';
 import { rallyFortSpiral } from './actions/rallyFortSpiral';
 import { joinRally } from './actions/joinRally';
-import { attackBarbarian } from './actions/attackBarbarian';
+import { attackBarbarian, collectWounded } from './actions/attackBarbarian';
 import { gatherGem } from './actions/gatherGem';
 import { gatherGemFocus } from './actions/gatherGemFocus';
 import { shareGem } from './actions/shareGem';
@@ -733,7 +733,7 @@ export const RiseOfKingdomsPlugin: Plugin = {
       id: 'rally-fort',
       name: '攻打城寨',
       description: '使用游戏内置搜索查找野蛮人城寨并发起集结',
-      run: async (ctx, params: { level?: number; team?: number; downgrade?: boolean; teamPage?: TeamPage; usePotion?: boolean; fallbackTeam?: boolean; fallbackTeamNum?: number; fallbackTroopType?: 'any' | 'infantry' | 'cavalry' | 'archer'; troopType?: 'any' | 'infantry' | 'cavalry' | 'archer'; marauder?: boolean } = {}) => {
+      run: async (ctx, params: { accountId?: string; level?: number; team?: number; downgrade?: boolean; teamPage?: TeamPage; usePotion?: boolean; fallbackTeam?: boolean; fallbackTeamNum?: number; fallbackTroopType?: 'any' | 'infantry' | 'cavalry' | 'archer'; troopType?: 'any' | 'infantry' | 'cavalry' | 'archer'; marauder?: boolean; autoTreatment?: boolean } = {}) => {
         if (await ensureNoPopupBlocking(ctx, 'rally-fort')) return;
         const config = ctx.getConfig('rokConfig', DEFAULT_ROK_CONFIG);
         const level = params.level || 5;
@@ -767,9 +767,18 @@ export const RiseOfKingdomsPlugin: Plugin = {
           ctx.log('⚠️ 未识别到队伍计数，继续城寨集结');
         }
 
-        const outcome = await rallyFort(ctx, config, level, team, downgrade, params.teamPage ?? 'attack', params.usePotion === true, params.troopType ?? 'any', params.fallbackTeam === true, params.fallbackTeamNum || 2, params.fallbackTroopType ?? 'any', params.marauder === true);
+        const outcome = await rallyFort(ctx, config, level, team, downgrade, params.teamPage ?? 'attack', params.usePotion === true, params.troopType ?? 'any', params.fallbackTeam === true, params.fallbackTeamNum || 2, params.fallbackTroopType ?? 'any', params.marauder === true, params.accountId ?? '', params.autoTreatment === true);
         ctx.log(`城寨集结: Lv.${outcome.foundLevel || level} 队伍${team} → ${outcome.result}`);
       }
+    },
+    {
+      id: 'collect-wounded',
+      name: '收取伤兵',
+      description: '切回城内视角后点击上次治疗按钮下方的收取位，收走上一轮治疗好的伤兵',
+      run: async (ctx) => {
+        await collectWounded(ctx);
+        ctx.log('收取伤兵: done');
+      },
     },
     {
       id: 'attack-barbarian',
@@ -790,8 +799,11 @@ export const RiseOfKingdomsPlugin: Plugin = {
           usePotion: params.usePotion === true,
           fortressEnabled: params.fortressEnabled === true,
           mode: params.mode ?? (homeFeatures.attackBarbarianMode === 'vision' ? 'vision' : 'search'),
-          visionMaxSweeps: params.visionMaxSweeps ?? homeFeatures.attackBarbarianVisionMaxSweeps,
+          // visionMaxSweeps 无 UI，不读 homeFeatures（存量配置方案里是 4/16 的历史默认值化石），
+          // 统一由 runVisionAttack 的代码默认（36）兜底
+          visionMaxSweeps: params.visionMaxSweeps,
           visionUncertainLevel: params.visionUncertainLevel ?? homeFeatures.attackBarbarianVisionUncertainLevel,
+          raidTarget: homeFeatures.attackBarbarianRaidTarget === true,
         });
         ctx.log(`自动打野: ${outcome.result}`);
       }
@@ -848,6 +860,7 @@ export const RiseOfKingdomsPlugin: Plugin = {
         firstRun?: boolean;
         usePotion?: boolean;
         useDefaultTeam?: boolean;
+        autoTreatment?: boolean;
       } = {}) => {
         if (await ensureNoPopupBlocking(ctx, 'join-rally')) return;
         const config = ctx.getConfig('rokConfig', DEFAULT_ROK_CONFIG);
@@ -862,6 +875,7 @@ export const RiseOfKingdomsPlugin: Plugin = {
           firstRun: params.firstRun,
           usePotion: params.usePotion === true,
           useDefaultTeam: params.useDefaultTeam === true,
+          autoTreatment: params.autoTreatment === true,
         });
         ctx.log(`加入集结: ${outcome.targetType === 'fort' ? '城寨' : outcome.targetType === 'lohar' ? '洛哈' : '未知'} ${outcome.distance || 0}公里 → ${outcome.result}`);
       }

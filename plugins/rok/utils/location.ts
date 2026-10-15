@@ -2,6 +2,7 @@ import { PluginContext } from '../../../core/plugin';
 import { RokConfig } from '../index';
 import { getTemplatesDir } from '../../../core/resourcePath';
 import { isDebugCaptureEnabled } from '../../../core/debugCapture';
+import { getRokPackage } from './rokPackage';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -251,7 +252,6 @@ export async function ensureBottomBarState(
 // 处理：保存截图 → force-stop → launch-game
 // ============================================
 
-const ROK_PACKAGE = 'com.lilithgames.rok.offical.cn';
 const POPUP_DEBUG_DIR = path.join(process.cwd(), 'temp', 'popup_blocked');
 
 /**
@@ -300,9 +300,10 @@ export async function ensureNoPopupBlocking(ctx: PluginContext, tag: string = 'p
   }
 
   // force-stop 游戏
+  const pkg = getRokPackage(ctx);
   try {
-    await ctx.execShell(`"am force-stop ${ROK_PACKAGE}"`);
-    ctx.log(`  [${tag}] 已 force-stop ${ROK_PACKAGE}`);
+    await ctx.execShell(`"am force-stop ${pkg}"`);
+    ctx.log(`  [${tag}] 已 force-stop ${pkg}`);
   } catch (e: any) {
     ctx.log(`  [${tag}] force-stop 失败: ${e?.message || e}`);
   }

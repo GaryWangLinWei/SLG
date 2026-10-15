@@ -4,6 +4,7 @@ import { getTemplatesDir } from '../../../core/resourcePath';
 import { ensureTeamPage, TeamPage } from '../utils/teamPage';
 import { ocrService } from '../../../core/ocr/OcrService';
 import { handleMarchWithStamina } from '../utils/stamina';
+import { treatWoundedInCity } from '../utils/treatment';
 import * as path from 'path';
 import * as fs from 'fs/promises';
 
@@ -73,6 +74,7 @@ export async function joinRally(
     firstRun?: boolean;
     usePotion?: boolean;
     useDefaultTeam?: boolean;
+    autoTreatment?: boolean;
   }
 ): Promise<JoinRallyOutcome> {
   ctx.log(`=== 加入集结 队伍${params.team} 最大距离${params.maxDistance}公里 ===`);
@@ -115,16 +117,16 @@ export async function joinRally(
   await ctx.tap(stateResult.x, stateResult.y);
   await ctx.sleep(1.5);
 
-  // [3/6] 每次都按距离排序（原首次运行判断暂时注释）
-  // if (isFirstRun) {
-  ctx.log('  [3/6] 设置按距离排序');
-  await ctx.tap(SORT_SETTINGS_BUTTON.x, SORT_SETTINGS_BUTTON.y);
-  await ctx.sleep(1);
-  await ctx.tap(SORT_BY_DISTANCE_BUTTON.x, SORT_BY_DISTANCE_BUTTON.y);
-  await ctx.sleep(0.5);
-  // } else {
-  //   ctx.log('  [3/6] 非首次运行：跳过排序设置');
-  // }
+  // [3/6] 仅首次运行设置按距离排序（游戏会记住排序设置）
+  if (isFirstRun) {
+    ctx.log('  [3/6] 首次运行：设置按距离排序');
+    await ctx.tap(SORT_SETTINGS_BUTTON.x, SORT_SETTINGS_BUTTON.y);
+    await ctx.sleep(1);
+    await ctx.tap(SORT_BY_DISTANCE_BUTTON.x, SORT_BY_DISTANCE_BUTTON.y);
+    await ctx.sleep(0.5);
+  } else {
+    ctx.log('  [3/6] 非首次运行：跳过排序设置');
+  }
 
   // [4/6] 遍历三栏识别可加入的集结
   ctx.log('  [4/6] 遍历三栏识别可加入的集结...');
@@ -318,5 +320,10 @@ export async function joinRally(
     return { result: 'stamina_insufficient', joined: 0, targetType: detectedTarget!, distance: detectedDistance };
   }
   ctx.log(`  ✅ 成功加入${detectedTarget === 'fort' ? '城寨' : '洛哈'}集结 (${detectedDistance}公里)`);
+  // 行军成功后自动治疗伤兵（勾选了自动治疗才执行；未标注医院时内部会跳过）
+  if (params.autoTreatment) {
+    ctx.log(`  --- 自动治疗 ---`);
+    await treatWoundedInCity(ctx, config);
+  }
   return { result: 'success', joined: 1, targetType: detectedTarget!, distance: detectedDistance };
 }

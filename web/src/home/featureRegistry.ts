@@ -272,6 +272,14 @@ export const FEATURES: FeatureDef[] = [
 
   // ── 辅助开关（紧凑区）──
   {
+    id: 'internationalServer',
+    group: 'auxiliary',
+    title: '国际服',
+    enabledKey: 'internationalServer',
+    summarize: summarizeNoConfig,
+    tooltip: '勾选后按国际服包名 com.lilithgame.roc.gp 检测/重启游戏',
+  },
+  {
     id: 'tavernChest',
     group: 'auxiliary',
     title: '领取酒馆宝箱',

@@ -5,7 +5,7 @@ import { isDebugCaptureEnabled } from '../../../core/debugCapture';
 import { ensureInWorld, getCurrentLocation } from '../utils/location';
 import { ensureTeamPage, TeamPage } from '../utils/teamPage';
 import { getTeamButtons } from '../utils/teamButtons';
-import { handleMarchWithStamina, remedyStaminaInPopup } from '../utils/stamina';
+import { handleMarchWithStamina, remedyStaminaInPopup, readStaminaFromAvatar, useStaminaPotionsViaGovernor } from '../utils/stamina';
 import { detectTeamStates } from '../utils/teamStateDetection';
 import { AVATAR_OFFSET, detectTopZhuzha, recallTopGarrison } from '../utils/recallTroops';
 import { ocrService } from '../../../core/ocr/OcrService';
@@ -13,7 +13,7 @@ import { parseTeamCount } from './rallyFort';
 import * as path from 'path';
 import * as fsp from 'fs/promises';
 import sharp from 'sharp';
-import { BadgeLevelReader, collectVisionTargets, VisionTarget } from '../utils/barbarianVision';
+import { BadgeLevelReader, collectVisionTargets, collectRaiderTargets, VisionTarget } from '../utils/barbarianVision';
 import { zoomOutToWorld } from './gatherGem';
 
 const TEMPLATE_DIR = getTemplatesDir();
@@ -43,9 +43,18 @@ const BTN_BIANDUI_TEMPLATE = path.join(TEMPLATE_DIR, 'jijie', 'btn_biandui.png')
 const BTN_XINGJUN_TEMPLATE = path.join(TEMPLATE_DIR, 'btn_xingjun.png');
 const BTN_XINGJUN_REGION = { x: 1068, y: 20, width: 362, height: 860 };
 const PAGE_INDICATOR_TEMPLATE = path.join(TEMPLATE_DIR, 'btn_page_indicator.png');
+// 劫掠者模式：实际可点击目标（斧头）在绿色菱形标记上方
+const RAIDER_CLICK_OFFSET = { dx: -3, dy: -32 };
 
 const MARCH_BUTTON_RECT = { x1: 1031, y1: 754, x2: 1292, y2: 820 };
 const MARCH_BUTTON = { x: 1154, y: 791 };
+// 多选（team=0）时派遣弹窗布局不同，行军按钮区域左移
+const MARCH_BUTTON_RECT_ALL = { x1: 878, y1: 756, x2: 1162, y2: 818 };
+// 派遣页「选择所有队伍」固定按钮（队伍下拉选“所有”时用）
+const ALL_TEAMS_BUTTON = { x: 1384, y: 795 };
+// 地图右侧队列：最后一个队伍状态图标 → 底部「多选」勾选框的固定偏移
+// （四张实机截图 state.onnx 定标：偏移均为 (-83~-84,+48~49)）
+const MULTI_SELECT_OFFSET = { dx: -83, dy: 48 };
 
 const LARGE_REGION = { x: 1443, y: 53, w: 152, h: 753 };
 
@@ -80,10 +89,12 @@ export interface AttackBarbarianParams {
   fortressEnabled: boolean;
   /** 打野方式：search=搜索面板（默认），vision=YOLO 全屏扫描 */
   mode?: 'search' | 'vision';
-  /** vision 模式最大平移次数（额外扫的屏数），默认 4 */
+  /** vision 模式最大平移次数（额外扫的屏数），默认 36 */
   visionMaxSweeps?: number;
   /** vision 模式读不出等级的目标处理：attack=照打（默认），skip=跳过 */
   visionUncertainLevel?: 'attack' | 'skip';
+  /** vision 模式打劫掠者：模板匹配绿色菱形活动标记，不识别等级（活动期才出现） */
+  raidTarget?: boolean;
   /** vision 模式依赖（测试注入用；生产用默认实现） */
   visionDeps?: { collect: typeof collectVisionTargets };
 }
@@ -279,7 +290,30 @@ async function tapBiandui(ctx: PluginContext): Promise<boolean> {
 
 type SelectMarchResult = 'marched' | 'team_unavailable' | 'stamina_insufficient';
 
-/** 选队并行军（含体力处理） */
+/**
+ * 勾选地图右侧队列底部的「多选」勾选框（vision 模式 team=0 时让所有队伍一起出征）。
+ * 定位：state.onnx 检测队列内最后一个队伍状态图标 + 固定偏移 (-83,+48)；
+ * 已知残余风险：若最后一个队伍的状态角标不属于 back/caiji/march/zhuzha 四类，
+ * 锚点会指到倒数第二个队伍（差约 95px），靠 checkButtonStateChange 勾选验证兜底。
+ * checkButtonStateChange 自带点击动作，返回是否确认勾选状态变化。
+ */
+async function clickMapMultiSelectCheckbox(ctx: PluginContext): Promise<boolean> {
+  const dets = await ctx.detectStateWithScreenshot(0.5, [0, 1, 2, 3]);
+  const inCol = dets.filter(d => d.x > 1440).sort((a, b) => a.y - b.y);
+  const last = inCol[inCol.length - 1];
+  if (!last) {
+    ctx.log(`  ⚠️ [多选] 队列内未检测到队伍状态图标，跳过多选`);
+    return false;
+  }
+  const cx = Math.round(last.x + MULTI_SELECT_OFFSET.dx);
+  const cy = Math.round(last.y + MULTI_SELECT_OFFSET.dy);
+  ctx.log(`  [多选] 最后状态 (${Math.round(last.x)},${Math.round(last.y)}) → 勾选框 (${cx},${cy})`);
+  const changed = await ctx.checkButtonStateChange(cx, cy, 40, 40, 0.1);
+  ctx.log(`  [多选] 勾选检测: changed=${changed.changed} 变化率 ${(changed.diffPercentage * 100).toFixed(1)}%`);
+  return changed.changed;
+}
+
+/** 选队并行军（含体力处理）。team=0 表示选择当前页签下的所有队伍（固定全选按钮） */
 async function selectTeamAndMarch(
   ctx: PluginContext,
   team: number,
@@ -293,6 +327,15 @@ async function selectTeamAndMarch(
     if (!ok) return 'team_unavailable';
   }
 
+  // 所有队伍：选好页签后点派遣页固定「全选」按钮，不走单队坐标表
+  if (team === 0) {
+    ctx.log(`${logPrefix} 选择所有队伍 (${ALL_TEAMS_BUTTON.x},${ALL_TEAMS_BUTTON.y}) 并检测选中状态`);
+    const changed = await ctx.checkButtonStateChange(ALL_TEAMS_BUTTON.x, ALL_TEAMS_BUTTON.y, 150, 50, 0.1);
+    ctx.log(`${logPrefix} 全选按钮选中检测: changed=${changed.changed} 变化率 ${(changed.diffPercentage * 100).toFixed(1)}%`);
+    if (!changed.changed) return 'team_unavailable';
+    return await marchWithStamina(ctx, usePotion, logPrefix, true);
+  }
+
   // 选队弹窗布局与采集一致（非 joinRally 的集结列表），共用 teamButtons 坐标表
   const buttons = getTeamButtons(page.found);
   const btn = buttons[team];
@@ -303,13 +346,19 @@ async function selectTeamAndMarch(
   ctx.log(`${logPrefix} 队伍${team} 选中检测: changed=${changed.changed} 变化率 ${(changed.diffPercentage * 100).toFixed(1)}%`);
   if (!changed.changed) return 'team_unavailable';
 
+  return await marchWithStamina(ctx, usePotion, logPrefix);
+}
+
+/** 选队完成后的行军（含体力处理），selectTeamAndMarch 的公共尾部。allTeams=多选模式，行军按钮区域不同 */
+async function marchWithStamina(ctx: PluginContext, usePotion: boolean, logPrefix: string, allTeams: boolean = false): Promise<SelectMarchResult> {
+  const rect = allTeams ? MARCH_BUTTON_RECT_ALL : MARCH_BUTTON_RECT;
   const r = await handleMarchWithStamina(
     ctx,
     TILI_BUTTON_REGION,
     usePotion,
     async () => {
-      ctx.log(`  点击行军 (${MARCH_BUTTON.x},${MARCH_BUTTON.y})`);
-      await ctx.tapRect(MARCH_BUTTON_RECT.x1, MARCH_BUTTON_RECT.y1, MARCH_BUTTON_RECT.x2, MARCH_BUTTON_RECT.y2);
+      ctx.log(`  点击行军区域 (${rect.x1},${rect.y1})-(${rect.x2},${rect.y2})`);
+      await ctx.tapRect(rect.x1, rect.y1, rect.x2, rect.y2);
     },
     async () => {
       await ctx.tap(CLOSE_STAMINA_POPUP.x, CLOSE_STAMINA_POPUP.y);
@@ -470,6 +519,34 @@ async function treatWounded(ctx: PluginContext): Promise<void> {
   await ctx.sleep(1.5);
 }
 
+/**
+ * 收取上一轮治疗好的伤兵（打野循环第二轮起、任务创建前调用）。
+ * 直接在城内视角点击上次治疗按钮下方 70px 的"请求帮助/收取"位；
+ * 已在城内不重置视角，在城外先点切换按钮进城（最多两次，中途复查位置）。
+ * 无历史治疗坐标（重启后首次治疗之前）只切城不点击。
+ */
+export async function collectWounded(ctx: PluginContext): Promise<void> {
+  for (let i = 0; i < 2; i++) {
+    const loc = await getCurrentLocation(ctx);
+    if (loc === 'city') break;
+    ctx.log(`  [收取伤兵] 当前城外，切回城内 (${i + 1}/2)`);
+    await backToCity(ctx);
+  }
+  const loc = await getCurrentLocation(ctx);
+  if (loc !== 'city') {
+    ctx.log(`  ⚠️ [收取伤兵] 未回到城内，跳过`);
+    return;
+  }
+  if (!lastTreatmentBtn) {
+    ctx.log(`  [收取伤兵] 无历史治疗坐标，跳过`);
+    return;
+  }
+  const target = { x: lastTreatmentBtn.x, y: lastTreatmentBtn.y + 70 };
+  ctx.log(`  [收取伤兵] 点击 (${target.x},${target.y})`);
+  await ctx.tap(target.x, target.y);
+  await ctx.sleep(1.5);
+}
+
 /** 轮询约 4s 看城内外切换按钮是否仍可见；一直不可见即被弹窗盖住（直接攻击的体力不足判定）。 */
 async function isStaminaPopupShown(ctx: PluginContext): Promise<boolean> {
   const switchInCityTpl = path.join(getTemplatesDir(), 'switch_in_city.png');
@@ -526,9 +603,11 @@ export async function attackBarbarian(
   config: RokConfig,
   params: AttackBarbarianParams,
 ): Promise<{ result: AttackBarbarianResult }> {
-  const { team, teamPage, usePotion } = params;
+  const { teamPage, usePotion } = params;
   const fortressEnabled = params.fortressEnabled === true;
   const count = Math.max(1, Math.round(params.count) || 1);
+  // 「所有」队伍仅 vision 模式生效：搜索面板模式下回退队伍 1（防御旧配置/直调参数）
+  const team = params.team === 0 && params.mode !== 'vision' ? 1 : params.team;
   // 本轮允许的等级范围 [min,max]（clamp 到 [1,55]），每次攻击在范围内随机起点，搜不到只在本范围内回退
   const allowedLevels = new Set(clampLevelRange(params.levelMin, params.levelMax));
   const rangeLabel = `${Math.min(...allowedLevels)}~${Math.max(...allowedLevels)}`;
@@ -698,20 +777,32 @@ async function runVisionAttack(
   count: number,
 ): Promise<{ result: AttackBarbarianResult }> {
   const { team, teamPage, usePotion } = params;
-  const maxSweeps = Math.max(0, Math.round(params.visionMaxSweeps ?? 4));
+  const maxSweeps = Math.max(0, Math.round(params.visionMaxSweeps ?? 36));
   const uncertain = params.visionUncertainLevel === 'skip' ? 'skip' as const : 'attack' as const;
   // 螺旋滑动步长与宝石采集一致（读同一组配置，缺省 0.7/0.8）
   const gg = config.gemGather;
   const sweepHalfW = Math.round(1600 * (gg?.spiralSwipeRatioH ?? gg?.spiralSwipeRatio ?? 0.7) / 2);
   const sweepHalfH = Math.round(900 * (gg?.spiralSwipeRatio ?? 0.8) / 2);
   const reader = new BadgeLevelReader(path.join(process.cwd(), 'temp', 'barbarian_levels'));
-  const collect = params.visionDeps?.collect ?? collectVisionTargets;
+  // 劫掠者模式：目标=模板匹配绿色菱形标记（不识别等级），点击点在标记上方的斧头
+  const raidMode = params.raidTarget === true;
+  const collect = raidMode
+    ? (c: PluginContext) => collectRaiderTargets(c)
+    : (params.visionDeps?.collect ?? collectVisionTargets);
+  const clickOffset = raidMode ? RAIDER_CLICK_OFFSET : { dx: 0, dy: 0 };
   const worldBtn = {
     x: Math.round((WORLD_SWITCH_BUTTON_RECT.x1 + WORLD_SWITCH_BUTTON_RECT.x2) / 2),
     y: Math.round((WORLD_SWITCH_BUTTON_RECT.y1 + WORLD_SWITCH_BUTTON_RECT.y2) / 2),
   };
 
   ctx.log(`=== 自动打野(vision) 共${count}次 maxSweeps=${maxSweeps} uncertain=${uncertain} ===`);
+  // 多选模式（team=0）每轮开始前体力预检：仅当用户勾选「自动使用体力药水」时检测，
+  // 读头像弧形体力条，接近见底则执政官界面兜底判断后用 3 瓶药水
+  if (team === 0 && usePotion) {
+    const level = await readStaminaFromAvatar(ctx);
+    ctx.log(`  [体力预检] ${level}`);
+    if (level === 'low') await useStaminaPotionsViaGovernor(ctx);
+  }
   // 进野：直接抬高视野（长按城内外切换按钮，不再 ensureInWorld）
   await zoomOutToWorld(ctx, worldBtn);
 
@@ -729,8 +820,8 @@ async function runVisionAttack(
       const targets: VisionTarget[] = await collect(ctx, reader, allowedLevels, uncertain);
       ctx.log(`  [vision] 首攻第${sweep + 1}屏 候选 ${targets.length} 个`);
       for (const t of targets) {
-        const cx = Math.round(t.x + t.w / 2);
-        const cy = Math.round(t.y + t.h / 2);
+        const cx = Math.round(t.x + t.w / 2 + clickOffset.dx);
+        const cy = Math.round(t.y + t.h / 2 + clickOffset.dy);
         ctx.log(`  [vision] 点击最近斧头 (${cx},${cy}) conf=${t.conf.toFixed(2)}${t.level !== null ? ` Lv${t.level}` : ''}`);
         await ctx.tap(cx, cy);
         await ctx.sleep(1.5); // 等画面放大到目标（未指定队伍，不会直接攻击）
@@ -771,7 +862,7 @@ async function runVisionAttack(
         return { result: 'zhuzha_timeout' };
       }
     } else {
-      ctx.log(`  [vision] 首攻未能完成，剩余次数回退搜索面板`);
+      ctx.log(`  [vision] 首攻未能完成，剩余次数继续用直接攻击尝试`);
     }
 
     // ---- 第二次及以后：点斧头直接发起攻击（驻扎队伍自动出兵，无行军按钮）----
@@ -781,10 +872,16 @@ async function runVisionAttack(
         ctx.log(`  [vision] 第 2 次攻击前抬高视野`);
         await zoomOutToWorld(ctx, worldBtn);
       }
-      // 每次攻击前都需要点驻扎队伍头像选中队伍（直接攻击的前置）。
-      // 抬高视野后最上方槽位位置固定，直接点固定坐标，不做 ONNX 定位。
+      // 每次攻击前的选队前置（直接攻击）：抬高视野后最上方槽位位置固定，
+      // 直接点固定坐标选中驻扎队伍头像，不做 ONNX 定位。
       ctx.log(`  [vision] 点击驻扎队伍头像 (1536,266)`);
       await ctx.tap(1536, 266);
+      // 多选模式（team=0）新增操作：选中头像后再勾选地图右侧「多选」勾选框，
+      // 让所有队伍一起出征；勾选未确认时继续按原流程（仅驻扎队伍）执行
+      if (team === 0) {
+        const ok = await clickMapMultiSelectCheckbox(ctx);
+        if (!ok) ctx.log(`  ⚠️ [多选] 勾选未确认，继续按原流程执行`);
+      }
       await ctx.sleep(1);
       // 扫描屏循环：找最近符合等级的斧头点击（直接发起攻击）。
       // 体力不足补救（免费体力/药水）后视野可能被目标位移打乱，补救成功会
@@ -798,8 +895,8 @@ async function runVisionAttack(
         const targets: VisionTarget[] = await collect(ctx, reader, allowedLevels, uncertain);
         ctx.log(`  [vision] 第${i + 1}次攻击 第${sweep + 1}屏 候选 ${targets.length} 个`);
         for (const t of targets) {
-          const cx = Math.round(t.x + t.w / 2);
-          const cy = Math.round(t.y + t.h / 2);
+          const cx = Math.round(t.x + t.w / 2 + clickOffset.dx);
+          const cy = Math.round(t.y + t.h / 2 + clickOffset.dy);
           ctx.log(`  [vision] 点击斧头 (${cx},${cy}) conf=${t.conf.toFixed(2)}${t.level !== null ? ` Lv${t.level}` : ''}（直接发起攻击）`);
           await ctx.tap(cx, cy);
           if (!await isStaminaPopupShown(ctx)) {

@@ -2,11 +2,21 @@ import { useState, useEffect } from 'react';
 import { api, Task } from '../api/client';
 import { useAccount } from '../contexts/AccountContext';
 
+/** 高频任务黑名单（精简模式在任务列表里隐藏这些 action 的条目） */
+const NOISY_ACTION_IDS = new Set([
+  'check-game-running',
+  'help-teammates',
+  'reset-cave-explore',
+  'clear-shared-gem-pool',
+]);
+
 export function TasksPage() {
   const { accounts } = useAccount();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [loading, setLoading] = useState(true);
+  const [actionNames, setActionNames] = useState<Map<string, string>>(new Map());
+  const [compact, setCompact] = useState(true);
 
   const loadTasks = async () => {
     try {
@@ -21,6 +31,18 @@ export function TasksPage() {
     const interval = setInterval(loadTasks, 3000);
     return () => clearInterval(interval);
   }, []);
+
+  // 中文任务名映射：actionId → name，拉一次插件列表即可
+  useEffect(() => {
+    api.plugins.list().then(result => {
+      if (!result.success) return;
+      const map = new Map<string, string>();
+      result.plugins.forEach(p => p.actions.forEach(a => map.set(a.id, a.name)));
+      setActionNames(map);
+    }).catch(() => { /* 拉不到就回退显示 actionId */ });
+  }, []);
+
+  const getActionName = (actionId: string) => actionNames.get(actionId) ?? actionId;
 
   const getAccountName = (accountId: string) => {
     const a = accounts.find(ac => ac.id === accountId);
@@ -64,24 +86,39 @@ export function TasksPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 flex-1 min-h-0">
         <div className="lg:col-span-1 flex flex-col min-h-0">
-          <h2 className="text-lg font-semibold mb-3 flex-shrink-0">任务列表</h2>
+          <div className="flex items-center justify-between mb-3 flex-shrink-0">
+            <h2 className="text-lg font-semibold">任务列表</h2>
+            <div className="flex items-center gap-1 text-sm">
+              <button onClick={() => setCompact(true)}
+                className={`px-3 py-0.5 rounded transition-colors ${compact ? 'bg-emerald-500 text-white' : 'text-slate-500 hover:bg-slate-100'}`}>
+                精简
+              </button>
+              <button onClick={() => setCompact(false)}
+                className={`px-3 py-0.5 rounded transition-colors ${!compact ? 'bg-emerald-500 text-white' : 'text-slate-500 hover:bg-slate-100'}`}>
+                全部
+              </button>
+            </div>
+          </div>
           <div className="space-y-2 overflow-y-auto flex-1 pr-1">
-            {tasks.length === 0 ? (
-              <p className="text-slate-400">暂无任务</p>
-            ) : (
-              tasks.map(task => (
+            {(() => {
+              const visibleTasks = compact ? tasks.filter(t => !NOISY_ACTION_IDS.has(t.actionId)) : tasks;
+              return visibleTasks.length === 0 ? (
+                <p className="text-slate-400">暂无任务</p>
+              ) : (
+                visibleTasks.map(task => (
                 <div key={task.id} onClick={() => setSelectedTask(task)}
                   className={`p-3 rounded-lg cursor-pointer transition-colors border ${selectedTask?.id === task.id ? 'bg-emerald-50 border-emerald-300' : 'bg-white border-slate-100 hover:bg-slate-50 shadow-sm'}`}>
                   <div className="flex items-center gap-2">
                     <span className={`w-2 h-2 rounded-full ${getStatusColor(task.status)}`}></span>
-                    <span className="font-medium truncate">{task.actionId}</span>
+                    <span className="font-medium truncate">{getActionName(task.actionId)}</span>
                   </div>
                   <p className="text-xs text-slate-500">
                     {task.startTime ? new Date(task.startTime).toLocaleString('zh-CN') : '-'}
                   </p>
                 </div>
               ))
-            )}
+              );
+            })()}
           </div>
         </div>
 
@@ -90,7 +127,7 @@ export function TasksPage() {
             <div className="bg-white rounded-xl shadow-sm p-6 border border-slate-100 h-full flex flex-col">
               <div className="flex justify-between items-center mb-4 flex-shrink-0">
                 <div>
-                  <h2 className="text-xl font-bold">{selectedTask.actionId}</h2>
+                  <h2 className="text-xl font-bold">{getActionName(selectedTask.actionId)}</h2>
                   <p className="text-sm text-slate-500 mt-1">
                     账号: {getAccountName(selectedTask.accountId)}
                     <span className="mx-2">|</span>

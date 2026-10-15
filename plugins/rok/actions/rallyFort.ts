@@ -5,6 +5,8 @@ import { ensureInWorld } from '../utils/location';
 import { ensureTeamPage, TeamPage } from '../utils/teamPage';
 import { ocrService } from '../../../core/ocr/OcrService';
 import { handleMarchWithStamina } from '../utils/stamina';
+import { captureQueueStrip, captureTeamAvatar, checkTeamStatusInStrip } from '../utils/teamQueueAvatar';
+import { treatWoundedInCity } from '../utils/treatment';
 import * as path from 'path';
 import * as fsp from 'fs/promises';
 import sharp from 'sharp';
@@ -94,6 +96,8 @@ async function readCurrentFortLevel(ctx: PluginContext): Promise<number | null> 
 
 const TEMPLATE_DIR = getTemplatesDir();
 const PAGE_INDICATOR_TEMPLATE = path.join(TEMPLATE_DIR, 'btn_page_indicator.png');
+// 搜索面板的"搜索"按钮：搜到城寨后面板关闭，按钮消失 = 搜到
+const SEARCH_BUTTON_TEMPLATE = path.join(TEMPLATE_DIR, 'jijie', 'btn_search.png');
 
 // 队伍选择坐标（集结界面，与采集界面坐标不同）
 const SELECT_TEAM_BUTTON = { x: 1259, y: 180 };
@@ -129,7 +133,7 @@ const TILI_BUTTON_REGION = { x: 1014, y: 242, width: 1358 - 1014, height: 407 - 
 const CLOSE_STAMINA_POPUP = { x: 1363, y: 103 };
 
 export interface RallyFortOutcome {
-  result: 'success' | 'not_found' | 'team_unavailable' | 'rally_full' | 'stamina_insufficient';
+  result: 'success' | 'not_found' | 'team_unavailable' | 'rally_full' | 'stamina_insufficient' | 'team_busy';
   dispatched: number;
   foundLevel?: number;
 }
@@ -146,7 +150,9 @@ export async function rallyFort(
   fallbackTeamEnabled: boolean = false,
   fallbackTeamNum: number = 2,
   fallbackTroopType: 'any' | 'infantry' | 'cavalry' | 'archer' = 'any',
-  marauder: boolean = false
+  marauder: boolean = false,
+  accountId: string = '',
+  autoTreatment: boolean = false
 ): Promise<RallyFortOutcome> {
   let team = primaryTeam;
   ctx.log(`=== 自动攻打城寨 Lv.${targetLevel} 队伍${team} ===`);
@@ -154,9 +160,73 @@ export async function rallyFort(
   const fs = config.fortSearch;
   const worldBtn = config.resourceCollect.worldSwitchButton;
 
-  // [1/8] 确保在城外
+  // 派出前的队列条快照：预检用它匹配头像，成功后用它 diff 出新图标留档
+  let beforeStrip: string | null = null;
+  const cleanupStrip = () => {
+    if (beforeStrip) {
+      void fsp.unlink(beforeStrip).catch(() => {});
+      beforeStrip = null;
+    }
+  };
+
+  // [0/8] 队伍派出预检：上一次派出的头像仍出现在队列条 → 队伍尚未回城
+  // （在 ensureInWorld 之前：队伍在外时无需走出城再判断）
+  if (accountId) {
+    try {
+      beforeStrip = await captureQueueStrip(ctx);
+      const pre = await checkTeamStatusInStrip(ctx, beforeStrip, accountId, team);
+      if (pre.busy) {
+        // 返程中且启用备用队伍：主队马上回城，直接用备用队伍发起集结
+        if (pre.state === 'returning' && fallbackTeamEnabled && fallbackTeamNum !== team) {
+          // 备用队伍也做一次占用预检：头像命中且非返程 → 备用队也忙，跳过
+          let fallbackUsable = true;
+          try {
+            const fbPre = await checkTeamStatusInStrip(ctx, beforeStrip, accountId, fallbackTeamNum);
+            if (fbPre.busy && fbPre.state === 'march_or_rally') {
+              ctx.log(`  ⏭️ 备用队伍${fallbackTeamNum}也在集结/行军中，跳过本轮`);
+              fallbackUsable = false;
+            } else if (fbPre.busy && fbPre.state === 'returning') {
+              ctx.log(`  🔄 备用队伍${fallbackTeamNum}也在返程中，仍尝试用它发起集结`);
+            }
+          } catch (fbErr) {
+            ctx.log(`  [预检] 备用队伍状态异常，按可用处理: ${(fbErr as Error).message}`);
+          }
+          if (fallbackUsable) {
+            ctx.log(`  🔄 队伍${team}返程中，直接使用备用队伍${fallbackTeamNum}发起集结`);
+            team = fallbackTeamNum;
+            troopType = fallbackTroopType;
+          } else {
+            cleanupStrip();
+            return { result: 'team_busy', dispatched: 0 };
+          }
+        } else {
+          ctx.log(`  ⏭️ 队伍${team}仍在集结/行军中，跳过本轮`);
+          cleanupStrip();
+          return { result: 'team_busy', dispatched: 0 };
+        }
+      } else if (fallbackTeamEnabled && fallbackTeamNum !== team) {
+        // 主队空闲：每玩家同时只能有一队在集结/行军，备用队在集结/行军时主队发起必失败
+        try {
+          const fbPre = await checkTeamStatusInStrip(ctx, beforeStrip, accountId, fallbackTeamNum);
+          if (fbPre.busy && fbPre.state === 'march_or_rally') {
+            ctx.log(`  ⏭️ 备用队伍${fallbackTeamNum}正在集结/行军中（同时只能一队集结），跳过本轮`);
+            cleanupStrip();
+            return { result: 'team_busy', dispatched: 0 };
+          }
+          // 备用队返程中不阻塞主队发起（返程状态可发起新集结）
+        } catch (fbErr) {
+          ctx.log(`  [预检] 备用队伍状态异常，忽略: ${(fbErr as Error).message}`);
+        }
+      }
+    } catch (e) {
+      ctx.log(`  [预检] 异常，忽略并继续: ${(e as Error).message}`);
+      cleanupStrip();
+    }
+  }
+
+  // [1/8] 确保在城外（已在城外直接跳过，无需重置视角——搜索面板是固定 UI，不受地图视角影响）
   ctx.log('  [1/8] 确保在城外');
-  await ensureInWorld(ctx, config);
+  await ensureInWorld(ctx, config, { resetView: false });
 
   // [2/8] 打开搜索面板
   ctx.log(`  [2/8] 打开搜索面板 (${fs.searchButton.x}, ${fs.searchButton.y})`);
@@ -220,7 +290,7 @@ export async function rallyFort(
    * 返回 'opened'（集结弹窗已打开，继续 [7/8]）、'not_found'（搜不到城寨）、
    * 'rally_full'（队伍已满）、'already_rallied'（城寨正被集结，应搜下一个）。
    */
-  const MAX_ATTEMPTS_PER_LEVEL = 2;
+  const MAX_ATTEMPTS_PER_LEVEL = 3;
   async function searchAndOpenRally(reopenPanel: boolean): Promise<'opened' | 'not_found' | 'rally_full' | 'already_rallied'> {
     if (reopenPanel) {
       ctx.log(`  重新打开搜索面板，直接搜索（不切页签、不重设等级）`);
@@ -229,14 +299,28 @@ export async function rallyFort(
     }
 
     ctx.log(`  点击搜索按钮 Lv.${currentLevel}`);
-    const stateResult = await ctx.checkButtonStateChangeRect(
-      FORT_SEARCH_ACTION_RECT.x1, FORT_SEARCH_ACTION_RECT.y1,
-      FORT_SEARCH_ACTION_RECT.x2, FORT_SEARCH_ACTION_RECT.y2,
-      0.05
-    );
-    if (!stateResult.changed) {
-      ctx.log(`  ❌ 未搜索到城寨`);
-      return 'not_found';
+    // 判定"是否搜到城寨"不能用像素变化率：搜索按钮是青蓝色，点后面地图是冰雪蓝，
+    // 在 Vision 单像素差 >48 的口径下两者算同色（实测变化率仅 5%，贴阈值）。
+    // 改用语义判定：搜到城寨 ⇔ 搜索面板关闭。点后在按钮附近找静态按钮模板——
+    // 找得到 = 面板还在 = 没搜到；找不到 = 面板已关 = 搜到了。
+    let panelProbePath: string | null = null;
+    try {
+      await ctx.tapRect(FORT_SEARCH_ACTION_RECT.x1, FORT_SEARCH_ACTION_RECT.y1, FORT_SEARCH_ACTION_RECT.x2, FORT_SEARCH_ACTION_RECT.y2);
+      await ctx.sleep(1);
+      // 探测区域：按钮周边外扩 40px，面板保留时按钮必在其中
+      panelProbePath = await ctx.captureRegion(
+        FORT_SEARCH_ACTION_RECT.x1 - 40, FORT_SEARCH_ACTION_RECT.y1 - 40,
+        FORT_SEARCH_ACTION_RECT.x2 - FORT_SEARCH_ACTION_RECT.x1 + 80,
+        FORT_SEARCH_ACTION_RECT.y2 - FORT_SEARCH_ACTION_RECT.y1 + 80,
+      );
+      const stillThere = await ctx.findImageWithLocationIn(panelProbePath, SEARCH_BUTTON_TEMPLATE, 0.7, [1.0]);
+      if (stillThere.found) {
+        ctx.log(`  ❌ 未搜索到城寨（[debug] 搜索按钮仍可见 conf=${stillThere.confidence.toFixed(3)}，面板未关闭）`);
+        return 'not_found';
+      }
+      ctx.log(`  搜索面板已关闭（conf=${stillThere.confidence.toFixed(3)}），判定搜到城寨`);
+    } finally {
+      if (panelProbePath) await fsp.unlink(panelProbePath).catch(() => {});
     }
 
     await ctx.sleep(2.5);
@@ -285,8 +369,8 @@ export async function rallyFort(
   // panelOpen：进入搜索时面板是否已开着（首次已开；未搜到时面板保持打开；
   // 点击集结按钮/进入地图后面板关闭，重试需重开）
   let panelOpen = true;
-  // 降级次数上限：最多降 1 级，或已到 Lv.1 即停
-  const MAX_DOWNGRADE = 1;
+  // 降级次数上限：最多降 5 级，或已到 Lv.1 即停
+  const MAX_DOWNGRADE = 5;
   let downgradeCount = 0;
   while (true) {
     let ralliedCount = 0;
@@ -332,12 +416,14 @@ export async function rallyFort(
     await ctx.sleep(1);
     await ctx.tapRect(WORLD_SWITCH_BUTTON_RECT.x1, WORLD_SWITCH_BUTTON_RECT.y1, WORLD_SWITCH_BUTTON_RECT.x2, WORLD_SWITCH_BUTTON_RECT.y2);
     await ctx.sleep(2);
+    cleanupStrip();
     return { result: 'not_found', dispatched: 0 };
   }
 
   if (attemptOutcome === 'rally_full') {
     await ctx.tapRect(WORLD_SWITCH_BUTTON_RECT.x1, WORLD_SWITCH_BUTTON_RECT.y1, WORLD_SWITCH_BUTTON_RECT.x2, WORLD_SWITCH_BUTTON_RECT.y2);
     await ctx.sleep(2);
+    cleanupStrip();
     return { result: 'rally_full', dispatched: 0, foundLevel: currentLevel };
   }
 
@@ -379,6 +465,7 @@ export async function rallyFort(
     );
     if (!onTargetPage) {
       ctx.log(`  ⚠️ 未能切换到目标队伍页`);
+      cleanupStrip();
       return { result: 'team_unavailable', dispatched: 0, foundLevel: currentLevel };
     }
   }
@@ -387,6 +474,7 @@ export async function rallyFort(
   let teamBtn = teamButtons[team];
   if (!teamBtn) {
     ctx.log(`  ❌ 无效的队伍序号: ${team}`);
+    cleanupStrip();
     return { result: 'team_unavailable', dispatched: 0, foundLevel: currentLevel };
   }
 
@@ -401,6 +489,7 @@ export async function rallyFort(
       ctx.log(`  跳过（未启用备用队伍）`);
       await ctx.tap(CLOSE_POPUP_BUTTON.x, CLOSE_POPUP_BUTTON.y);
       await ctx.sleep(0.5);
+      cleanupStrip();
       return { result: 'team_unavailable', dispatched: 0, foundLevel: currentLevel };
     }
 
@@ -410,6 +499,7 @@ export async function rallyFort(
       ctx.log(`  ❌ 无效的备用队伍序号: ${fallbackTeamNum}`);
       await ctx.tap(CLOSE_POPUP_BUTTON.x, CLOSE_POPUP_BUTTON.y);
       await ctx.sleep(0.5);
+      cleanupStrip();
       return { result: 'team_unavailable', dispatched: 0, foundLevel: currentLevel };
     }
 
@@ -443,6 +533,7 @@ export async function rallyFort(
       ctx.log(`  ⚠️ 备用队伍${fallbackTeamNum}也不可用，跳过`);
       await ctx.tap(CLOSE_POPUP_BUTTON.x, CLOSE_POPUP_BUTTON.y);
       await ctx.sleep(0.5);
+      cleanupStrip();
       return { result: 'team_unavailable', dispatched: 0, foundLevel: currentLevel };
     }
     // 选中备用队伍，覆盖 team 变量以便后续日志/行军使用
@@ -468,8 +559,23 @@ export async function rallyFort(
     },
   );
   if (staminaResult === 'insufficient') {
+    cleanupStrip();
     return { result: 'stamina_insufficient', dispatched: 0, foundLevel: currentLevel };
   }
+  // 派出成功：留档队伍头像供下一轮预检（必须在治疗前——治疗会切到城内，队列条布局不同）
+  if (accountId && beforeStrip) {
+    try {
+      await captureTeamAvatar(ctx, accountId, team, beforeStrip);
+    } catch (e) {
+      ctx.log(`  [留档] 异常，忽略: ${(e as Error).message}`);
+    }
+  }
+  cleanupStrip();
   ctx.log(`  ✅ 队伍${team} 已发起 Lv.${currentLevel} 城寨集结`);
+  // 自动治疗伤兵（勾选了才执行；未标注医院/无伤兵时内部会跳过）
+  if (autoTreatment) {
+    ctx.log(`  --- 自动治疗 ---`);
+    await treatWoundedInCity(ctx, config);
+  }
   return { result: 'success', dispatched: 1, foundLevel: currentLevel };
 }

@@ -5,7 +5,7 @@
  * 加进 NEW_FEATURE_IDS，该功能卡片左上角会显示红点；用户打开过该功能的
  * 参数面板后红点消失（localStorage 记忆，无需按版本管理）。
  */
-export const NEW_FEATURE_IDS: readonly string[] = ['quizMode', 'attackRecall', 'silkRoad'];
+export const NEW_FEATURE_IDS: readonly string[] = ['quizMode', 'attackRecall', 'silkRoad', 'joinRally', 'rallyFort'];
 
 /** 红点颜色：纯红（用户提供），不与语义色 --danger 混用 */
 export const NEW_FEATURE_DOT_COLOR = '#ff0000';

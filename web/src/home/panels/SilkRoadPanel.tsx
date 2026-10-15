@@ -26,6 +26,14 @@ export function SilkRoadPanel({ features, setFeatures, disabled }: PanelProps) {
             className={numCls} style={numStyle} />
         </div>
       </div>
+
+      <div className="flex flex-col gap-1">
+        <span className="text-[11px] font-bold" style={{ color: 'var(--text-muted)' }}>注意事项</span>
+        <span className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>使用前：开启「快捷战斗」，并取消勾选所有可攻击目标，避免误点</span>
+        <span className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>使用前：把队伍派往出发点，并保持队伍处于选中状态</span>
+        <span className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>不主动攻击劫匪，只跟随牛车获取个人得分</span>
+        <span className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>护送完成自动返回出发点，等待下一趟护送</span>
+      </div>
     </div>
   );
 }

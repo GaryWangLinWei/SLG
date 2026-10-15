@@ -455,6 +455,9 @@ export function useHomeLoop() {
         if (typeof merged.rallyFortMarauder !== 'boolean') merged.rallyFortMarauder = DEFAULT_FEATURES.rallyFortMarauder;
         if (typeof merged.rallyFortFallbackTeam !== 'boolean') merged.rallyFortFallbackTeam = DEFAULT_FEATURES.rallyFortFallbackTeam;
         if (typeof merged.rallyFortFallbackTeamNum !== 'number') merged.rallyFortFallbackTeamNum = DEFAULT_FEATURES.rallyFortFallbackTeamNum;
+        if (typeof merged.joinRallyAutoTreatment !== 'boolean') merged.joinRallyAutoTreatment = DEFAULT_FEATURES.joinRallyAutoTreatment;
+        if (typeof merged.rallyFortAutoTreatment !== 'boolean') merged.rallyFortAutoTreatment = DEFAULT_FEATURES.rallyFortAutoTreatment;
+        if (typeof merged.internationalServer !== 'boolean') merged.internationalServer = DEFAULT_FEATURES.internationalServer;
         if (!['any','infantry','cavalry','archer'].includes(merged.rallyFortFallbackTroopType)) merged.rallyFortFallbackTroopType = DEFAULT_FEATURES.rallyFortFallbackTroopType;
         if (!Number.isFinite(Number(merged.collectResourcesIntervalMinutes))) merged.collectResourcesIntervalMinutes = DEFAULT_COLLECT_RESOURCES_INTERVAL_MINUTES;
         merged.collectResourcesIntervalMinutes = Math.max(MIN_COLLECT_RESOURCES_INTERVAL_MINUTES, Number(merged.collectResourcesIntervalMinutes));
@@ -1412,7 +1415,7 @@ export function useHomeLoop() {
             await ensureGameRunning();
             let cd = 600; // 默认 CD，实际根据结果确定
             try {
-              const createResult = await createTask(currentAccountId, 'com.rok.automation', 'rally-fort', { level: featuresRef.current.rallyFortLevel, team: featuresRef.current.rallyFortTeam, downgrade: featuresRef.current.rallyFortDowngrade, teamPage: featuresRef.current.rallyFortTeamPage, usePotion: featuresRef.current.rallyFortUsePotion, fallbackTeam: featuresRef.current.rallyFortFallbackTeam, fallbackTeamNum: featuresRef.current.rallyFortFallbackTeamNum, fallbackTroopType: featuresRef.current.rallyFortFallbackTroopType, troopType: featuresRef.current.rallyFortTroopType, marauder: featuresRef.current.rallyFortMarauder });
+              const createResult = await createTask(currentAccountId, 'com.rok.automation', 'rally-fort', { accountId: currentAccountId, level: featuresRef.current.rallyFortLevel, team: featuresRef.current.rallyFortTeam, downgrade: featuresRef.current.rallyFortDowngrade, teamPage: featuresRef.current.rallyFortTeamPage, usePotion: featuresRef.current.rallyFortUsePotion, fallbackTeam: featuresRef.current.rallyFortFallbackTeam, fallbackTeamNum: featuresRef.current.rallyFortFallbackTeamNum, fallbackTroopType: featuresRef.current.rallyFortFallbackTroopType, troopType: featuresRef.current.rallyFortTroopType, marauder: featuresRef.current.rallyFortMarauder, autoTreatment: featuresRef.current.rallyFortAutoTreatment });
               if (createResult.success) {
                 runningTaskIdsRef.current = [...runningTaskIdsRef.current, createResult.task.id];
                 setRunningTaskIds([...runningTaskIdsRef.current]);
@@ -1428,24 +1431,19 @@ export function useHomeLoop() {
 
                 const logs = runResult.task?.logs ?? [];
                 const hasExpiredLog = logs.some((l: string) => l.includes('许可证已过期'));
-                // 根据集结结果确定 CD：成功 10 分钟，行动力不足 75 分钟，其他失败 2 分钟
+                // 有头像预检兜底，CD 固定 1 分钟；仅体力不足保留 75 分钟等恢复（抖动在循环尾部统一加）
                 const isSuccess = logs.some((l: string) => l.includes('→ success'));
                 const isStamina = logs.some((l: string) => l.includes('→ stamina_insufficient'));
-                if (isStamina) {
-                  cd = 4500; // 75 分钟
-                } else if (isSuccess) {
-                  cd = 600;
-                } else {
-                  cd = 120;
-                }
+                const isTeamBusy = logs.some((l: string) => l.includes('→ team_busy'));
+                cd = isStamina ? 4500 : 60;
                 if (hasExpiredLog) {
                   pushLog(`⛔ 许可证已到期，停止运行`);
                   loopStopped = true;
                   setExpiredMessage('激活码已到期，请重新激活');
                   refreshStatus();
                 } else {
-                  const cdLabel = isStamina ? '75分钟' : isSuccess ? '10分钟' : '2分钟';
-                  pushLog(`${isSuccess ? '✅' : isStamina ? '🔋' : '⚠️'} 城寨 Lv.${featuresRef.current.rallyFortLevel} 队伍${featuresRef.current.rallyFortTeam} ${isSuccess ? '集结成功' : isStamina ? '行动力不足' : '未找到城寨'}，CD ${cdLabel}`);
+                  const cdLabel = isStamina ? '75分钟' : '1分钟';
+                  pushLog(`${isSuccess ? '✅' : isStamina ? '🔋' : isTeamBusy ? '⏳' : '⚠️'} 城寨 Lv.${featuresRef.current.rallyFortLevel} 队伍${featuresRef.current.rallyFortTeam} ${isSuccess ? '集结成功' : isStamina ? '行动力不足' : isTeamBusy ? '队伍仍在外，跳过' : '未找到城寨'}，CD ${cdLabel}`);
                   markRoundDone('rally-fort', isSuccess);
                 }
               }
@@ -1498,7 +1496,14 @@ export function useHomeLoop() {
             if (offlineActive) { releaseLock(); barbarianPreempt = false; await sleep(30); continue; }
             await ensureGameRunning();
             try {
-              const createResult = await createTask(currentAccountId, 'com.rok.automation', 'attack-barbarian', { levelMin: featuresRef.current.attackBarbarianLevelMin, levelMax: featuresRef.current.attackBarbarianLevelMax, count: featuresRef.current.attackBarbarianCount, team: featuresRef.current.attackBarbarianTeam, teamPage: featuresRef.current.attackBarbarianTeamPage, usePotion: featuresRef.current.attackBarbarianUsePotion, fortressEnabled: featuresRef.current.attackBarbarianFortressEnabled, mode: featuresRef.current.attackBarbarianMode, visionMaxSweeps: featuresRef.current.attackBarbarianVisionMaxSweeps, visionUncertainLevel: featuresRef.current.attackBarbarianVisionUncertainLevel });
+              // 第二轮起任务开始前先收取上一轮治疗好的伤兵（在打野锁内执行，避免抢设备）
+              if (ranCount >= 1) {
+                try {
+                  const cResult = await createTask(currentAccountId, 'com.rok.automation', 'collect-wounded', {});
+                  if (cResult.success) await api.tasks.run(cResult.task.id);
+                } catch {}
+              }
+              const createResult = await createTask(currentAccountId, 'com.rok.automation', 'attack-barbarian', { levelMin: featuresRef.current.attackBarbarianLevelMin, levelMax: featuresRef.current.attackBarbarianLevelMax, count: featuresRef.current.attackBarbarianCount, team: featuresRef.current.attackBarbarianTeam, teamPage: featuresRef.current.attackBarbarianTeamPage, usePotion: featuresRef.current.attackBarbarianUsePotion, fortressEnabled: featuresRef.current.attackBarbarianFortressEnabled, mode: featuresRef.current.attackBarbarianMode, visionUncertainLevel: featuresRef.current.attackBarbarianVisionUncertainLevel });
               if (createResult.success) {
                 ran = true;
                 runningTaskIdsRef.current = [...runningTaskIdsRef.current, createResult.task.id];
@@ -1565,7 +1570,12 @@ export function useHomeLoop() {
       (async () => {
         let first = true;
         let firstRun = true;
+        let lastSwitchSeq = cooldownResetSeq; // 切号检测：seq 变了 = 切过号，firstRun 重置
         while (!isStopped()) {
+          if (cooldownResetSeq !== lastSwitchSeq) {
+            lastSwitchSeq = cooldownResetSeq;
+            firstRun = true;
+          }
           if (first) { first = false; await sleep(15); continue; }
           if (offlineActive) { await sleep(30); continue; }
           if (featuresRef.current.joinRallyEnabled && !isFeatureLocked('joinRally') && !featuresRef.current.autoWorldChat) {
@@ -1584,6 +1594,7 @@ export function useHomeLoop() {
                 firstRun,
                 usePotion: featuresRef.current.joinRallyUsePotion,
                 useDefaultTeam: featuresRef.current.joinRallyUseDefaultTeam,
+                autoTreatment: featuresRef.current.joinRallyAutoTreatment,
               });
               if (createResult.success) {
                 runningTaskIdsRef.current = [...runningTaskIdsRef.current, createResult.task.id];

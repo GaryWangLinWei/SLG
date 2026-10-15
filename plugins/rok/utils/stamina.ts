@@ -5,8 +5,18 @@ import * as fsp from 'fs/promises';
 import sharp from 'sharp';
 
 export type StaminaColor = 'green' | 'yellow' | 'unknown';
+export type StaminaLevel = 'full' | 'usable' | 'low';
 
 export const STAMINA_BAR_RECT = { x1: 557, y1: 174, x2: 575, y2: 197 };
+/** 主界面头像下方弧形体力条的采样矩形（1600×900） */
+export const AVATAR_STAMINA_RECT = { x1: 10, y1: 75, x2: 110, y2: 105 };
+/**
+ * 执政官资料弹窗内横向体力条的轨道区域（1600×900）。
+ * 注意这是"当前执政官"的弹窗（点击主界面头像进入）；轨道两侧的试管图标/绿色"+"按钮不在此矩形内。
+ */
+export const GOVERNOR_STAMINA_TRACK = { x: 242, y: 558, width: 200, height: 26 };
+/** 轨道总列数参考值（实测满条填充约 203 列，取 242~442 内的 200 列做归一化） */
+export const GOVERNOR_STAMINA_TRACK_COLS = 200;
 export const POTION_USE_BUTTON = { x: 1200, y: 326 };
 export const CLOSE_STAMINA_POPUP = { x: 1363, y: 103 };
 export const MAX_FREE_TILI_CLICKS = 2;
@@ -49,6 +59,143 @@ export async function readStaminaColor(ctx: PluginContext): Promise<StaminaColor
   }
 }
 
+/** 按绿色像素数分档体力：满(≥~90%)/可用/不足(<~15%)。线性拟合 像素≈49+3.32×百分比；实测满 381、一半 215、快没 104、接近见底 91 */
+export function classifyStaminaLevel(greenPx: number): StaminaLevel {
+  if (greenPx >= 330) return 'full';
+  if (greenPx >= 100) return 'usable';
+  return 'low';
+}
+
+/** 统计 RGB raw buffer 中绿色像素数（g 显著大于 r、b） */
+export function countGreenPixels(data: Buffer): number {
+  let count = 0;
+  for (let i = 0; i + 2 < data.length; i += 3) {
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    if (g > 110 && g > r + 40 && g > b + 40) count++;
+  }
+  return count;
+}
+
+/** 判断执政官体力条是否过半（填充比例 > 50%） */
+export function isGovernorStaminaAboveHalf(fillRatio: number): boolean {
+  return fillRatio > 0.5;
+}
+
+/**
+ * 统计 RGB raw buffer 中"绿色列"数（一列中绿色像素 ≥ minGreenPerCol 视为该列有填充）。
+ * 用于横向体力条：按列而不是按像素计数，可以忽略条上白色数字文字挖掉的像素。
+ */
+export function countGreenColumns(data: Buffer, width: number, minGreenPerCol = 3): number {
+  const height = Math.floor(data.length / 3 / width);
+  let cols = 0;
+  for (let x = 0; x < width; x++) {
+    let green = 0;
+    for (let y = 0; y < height; y++) {
+      const i = (y * width + x) * 3;
+      if (i + 2 >= data.length) break;
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      if (g > 110 && g > r + 40 && g > b + 40) green++;
+    }
+    if (green >= minGreenPerCol) cols++;
+  }
+  return cols;
+}
+
+/**
+ * 执政官资料弹窗内读横向体力条，只判断是否过半（>50%）。需先打开弹窗（主界面点头像）。
+ *
+ * 坐标已封装在 GOVERNOR_STAMINA_TRACK，调用方只需 `readStaminaFromGovernor(ctx)`。
+ * 返回 true=过半（实测满条 200/200 列、421/1500≈25% 时 49 列，两者分界清晰）；
+ * false=不过半或采样异常（保守按不足处理）。
+ * 体力不足弹窗的补救逻辑请用 remedyStaminaInPopup，与本函数无关。
+ */
+export async function readStaminaFromGovernor(ctx: PluginContext): Promise<boolean> {
+  let shot: string | null = null;
+  try {
+    shot = await ctx.captureRegion(
+      GOVERNOR_STAMINA_TRACK.x, GOVERNOR_STAMINA_TRACK.y,
+      GOVERNOR_STAMINA_TRACK.width, GOVERNOR_STAMINA_TRACK.height,
+    );
+    const { data, info } = await sharp(shot).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const filledCols = countGreenColumns(data, info.width);
+    const ratio = filledCols / GOVERNOR_STAMINA_TRACK_COLS;
+    ctx.log(`  [体力条] 执政官弹窗填充列=${filledCols}/${GOVERNOR_STAMINA_TRACK_COLS}（约 ${(ratio * 100).toFixed(0)}%）`);
+    return isGovernorStaminaAboveHalf(ratio);
+  } catch (e) {
+    ctx.log(`  [体力条] 执政官弹窗采样异常: ${(e as Error).message}`);
+    return false;
+  } finally {
+    if (shot) await fsp.unlink(shot).catch(() => {});
+  }
+}
+
+/**
+ * 主界面直接采样头像下方弧形体力条并分档，无需打开体力弹窗。
+ *
+ * 坐标已封装在 AVATAR_STAMINA_RECT，调用方只需 `readStaminaFromAvatar(ctx)`，不要自己传区域。
+ * 返回三档（按采样区绿色像素数，阈值见 classifyStaminaLevel）：
+ *   - 'full'   体力基本满（约 ≥90%）
+ *   - 'usable' 有可用体力（约 15%~90%）
+ *   - 'low'    体力 <15%，或采样异常（保守按不足处理）
+ * 不是"绿/非绿"二值判断。调用方按需选档：宽松预检用 `!== 'low'`，保守用 `=== 'full'`。
+ * 体力不足弹窗里的领免费体力/用药水补救请用 remedyStaminaInPopup，与本函数无关。
+ */
+export async function readStaminaFromAvatar(ctx: PluginContext): Promise<StaminaLevel> {
+  let shot: string | null = null;
+  try {
+    shot = await ctx.captureRegion(
+      AVATAR_STAMINA_RECT.x1, AVATAR_STAMINA_RECT.y1,
+      AVATAR_STAMINA_RECT.x2 - AVATAR_STAMINA_RECT.x1,
+      AVATAR_STAMINA_RECT.y2 - AVATAR_STAMINA_RECT.y1,
+    );
+    const { data } = await sharp(shot).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const greenPx = countGreenPixels(data);
+    ctx.log(`  [体力条] 头像弧条绿色像素=${greenPx}`);
+    return classifyStaminaLevel(greenPx);
+  } catch (e) {
+    ctx.log(`  [体力条] 头像弧条采样异常: ${(e as Error).message}`);
+    return 'low';
+  } finally {
+    if (shot) await fsp.unlink(shot).catch(() => {});
+  }
+}
+
+/** 多选模式体力预检流程的固定坐标（执政官界面用体力药水） */
+const GOVERNOR_AVATAR_POINT = { x: 65, y: 47 };     // 头像 → 执政官界面
+const GOVERNOR_STAMINA_TAB = { x: 468, y: 571 };    // 使用体力入口
+const GOVERNOR_POTION_POINT = { x: 1193, y: 321 };  // 体力药水使用按钮
+const CLOSE_STAMINA_TAB = { x: 1363, y: 103 };      // 关闭体力界面
+const CLOSE_GOVERNOR = { x: 1457, y: 89 };          // 关闭执政官界面
+
+/**
+ * 主动使用体力：执政官界面连用 3 次体力药水（多选模式每轮开始前体力不足时调用）。
+ * 流程：头像(65,47) → 执政官体力条兜底判断（过半=足够，直接关界面返回）→
+ * 使用体力(468,571) → 药水(1193,321)×3 → 关体力界面(1363,103) → 关执政官(1457,89)。
+ */
+export async function useStaminaPotionsViaGovernor(ctx: PluginContext): Promise<void> {
+  ctx.log(`  [体力预检] 头像弧条不足，打开执政官界面兜底判断`);
+  await ctx.tap(GOVERNOR_AVATAR_POINT.x, GOVERNOR_AVATAR_POINT.y);
+  await ctx.sleep(1.5);
+  // 兜底判断：头像弧条读数保守（low 含采样异常），执政官体力条过半则足够，不用药
+  if (await readStaminaFromGovernor(ctx)) {
+    ctx.log(`  [体力预检] 执政官体力条过半，足够，跳过用药`);
+    await ctx.tap(CLOSE_GOVERNOR.x, CLOSE_GOVERNOR.y);
+    await ctx.sleep(1.5);
+    return;
+  }
+  await ctx.tap(GOVERNOR_STAMINA_TAB.x, GOVERNOR_STAMINA_TAB.y);
+  await ctx.sleep(1);
+  for (let i = 0; i < 3; i++) {
+    ctx.log(`  [体力预检] 使用药水 #${i + 1} → (${GOVERNOR_POTION_POINT.x},${GOVERNOR_POTION_POINT.y})`);
+    await ctx.tap(GOVERNOR_POTION_POINT.x, GOVERNOR_POTION_POINT.y);
+    await ctx.sleep(0.9);
+  }
+  await ctx.tap(CLOSE_STAMINA_TAB.x, CLOSE_STAMINA_TAB.y);
+  await ctx.sleep(0.5);
+  await ctx.tap(CLOSE_GOVERNOR.x, CLOSE_GOVERNOR.y);
+  await ctx.sleep(1.5);
+}
+
 /** 循环点击 btn_tili 领取免费体力，最多 MAX_FREE_TILI_CLICKS 次或按钮消失 */
 export async function claimAllFreeStamina(ctx: PluginContext, region: Rect): Promise<number> {
   const tpl = path.join(getTemplatesDir(), 'btn_tili.png');
@@ -84,7 +231,9 @@ export async function remedyStaminaInPopup(
     return true;
   }
 
-  if (color === 'yellow' && usePotion) {
+  // 黄色=体力条部分可用；unknown 多为低填充黄条变暗（如 RGB 96,95,28）。
+  // usePotion 时两者都逐瓶用药水，转绿即止——unknown 不再直接放弃
+  if ((color === 'yellow' || color === 'unknown') && usePotion) {
     for (let i = 0; i < MAX_POTION_USES; i++) {
       ctx.log(`  [体力] 使用药水 #${i + 1} → (${POTION_USE_BUTTON.x}, ${POTION_USE_BUTTON.y})`);
       await ctx.tap(POTION_USE_BUTTON.x, POTION_USE_BUTTON.y);

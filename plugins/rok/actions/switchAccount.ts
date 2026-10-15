@@ -4,9 +4,9 @@ import { PluginContext } from '../../../core/plugin';
 import { getTemplatesDir } from '../../../core/resourcePath';
 import { ocrService } from '../../../core/ocr/OcrService';
 import { getCurrentLocation, ensureNoPopupBlocking } from '../utils/location';
+import { getRokPackage } from '../utils/rokPackage';
 import { TAP_REGION } from './launchGame';
 
-const ROK_PACKAGE = 'com.lilithgames.rok.offical.cn';
 const DROPDOWN_OCR_MAX_TRIES = 5;
 
 export type SwitchAccountResult = 'success' | 'not_found' | 'settings_failed' | 'load_timeout' | 'switched_load_timeout' | 'dropdown_ocr_failed';
@@ -107,11 +107,12 @@ export async function switchAccount(ctx: PluginContext, targetName: string): Pro
 
   // 下拉 OCR 5 次都空 → 重启游戏再来一遍
   ctx.log(`  ⚠️ 下拉 OCR 连续失败 ${DROPDOWN_OCR_MAX_TRIES} 次，重启游戏后重试切号`);
-  await ctx.execShell(`am force-stop ${ROK_PACKAGE}`);
-  ctx.log(`  [KILL] force-stop ${ROK_PACKAGE}`);
+  const pkg = getRokPackage(ctx);
+  await ctx.execShell(`am force-stop ${pkg}`);
+  ctx.log(`  [KILL] force-stop ${pkg}`);
   await ctx.sleep(2);
-  await ctx.execShell(`"monkey -p ${ROK_PACKAGE} -c android.intent.category.LAUNCHER 1"`);
-  ctx.log(`  [LAUNCH] monkey 拉起 ${ROK_PACKAGE}，等 25s 进入开始界面`);
+  await ctx.execShell(`"monkey -p ${pkg} -c android.intent.category.LAUNCHER 1"`);
+  ctx.log(`  [LAUNCH] monkey 拉起 ${pkg}，等 25s 进入开始界面`);
   await ctx.sleep(25);
   const tx = randInt(TAP_REGION.x1, TAP_REGION.x2);
   const ty = randInt(TAP_REGION.y1, TAP_REGION.y2);

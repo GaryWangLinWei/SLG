@@ -1,15 +1,16 @@
 import * as path from 'path';
 import { PluginAction } from '../../../core/plugin';
 import { getTemplatesDir } from '../../../core/resourcePath';
+import { getRokPackage } from '../utils/rokPackage';
 
-export const ROK_PACKAGE = 'com.lilithgames.rok.offical.cn';
 const KICKED_POPUP_TEMPLATE = path.join(getTemplatesDir(), '顶号弹窗.png');
 const KICKED_CONFIRM_TAP = { x: 797, y: 638 }; // 顶号弹窗确认按钮，点击后退出游戏
 
 /** 通过 pidof 判断游戏进程是否存活。`|| echo` 兜底非零退出码 */
 async function isGameRunning(ctx: any): Promise<boolean> {
+  const pkg = getRokPackage(ctx);
   try {
-    const { stdout } = await ctx.execShell(`"pidof ${ROK_PACKAGE} || echo"`);
+    const { stdout } = await ctx.execShell(`"pidof ${pkg} || echo"`);
     return stdout.trim().length > 0;
   } catch {
     return false;
@@ -19,7 +20,7 @@ async function isGameRunning(ctx: any): Promise<boolean> {
 export const checkGameRunning: PluginAction = {
   id: 'check-game-running',
   name: '检测游戏进程',
-  description: `检测 ${ROK_PACKAGE} 进程是否在运行，并识别"顶号弹窗"`,
+  description: `检测游戏进程是否在运行，并识别"顶号弹窗"`,
   run: async (ctx) => {
     const processAlive = await isGameRunning(ctx);
 
