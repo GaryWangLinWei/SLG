@@ -1,7 +1,14 @@
-import { matchQuestion, BankEntry } from './quizMatch';
+import { matchQuestion } from './quizMatch';
+
+export interface BankEntryWithStatus {
+  question: string;
+  answer: string;
+  /** 证据分级:confirmed(已验证)/provisional(仅AI上报)/disputed(被答错实锤,跳过) */
+  status: string;
+}
 
 export class QuestionBank {
-  private entries: BankEntry[] = [];
+  private entries: BankEntryWithStatus[] = [];
   private etag: string | null = null;
   private aliases: Array<[string, string]> = [];
   private aliasEtag: string | null = null;
@@ -25,6 +32,7 @@ export class QuestionBank {
         this.entries = data.questions.map((q: any) => ({
           question: String(q.question ?? ''),
           answer: String(q.answer ?? ''),
+          status: String(q.status ?? 'confirmed'),
         }));
       }
     } catch {
@@ -33,7 +41,11 @@ export class QuestionBank {
   }
 
   query(question: string): string | null {
-    return matchQuestion(question, this.entries);
+    // disputed(已被答错实锤)的条目不可信,跳过走 AI 兜底
+    return matchQuestion(
+      question,
+      this.entries.filter((e) => e.status !== 'disputed')
+    );
   }
 
   async reportCorrect(token: string, question: string, answer: string, source: 'ai' | 'revealed' = 'ai'): Promise<void> {

@@ -31,9 +31,62 @@ export function checkRelayRate(token: string, now = Date.now()): boolean {
 
 export const quizRouter = new Router({ prefix: '/api/quiz' });
 
-export function upsertSql(source: string): string {
-  return `INSERT INTO quiz_questions (question, answer, source) VALUES (?, ?, '${source}')
-  ON CONFLICT(question) DO UPDATE SET answer = excluded.answer, source = excluded.source, updated_at = datetime('now')`;
+// ---------- 证据分级入库 ----------
+// 上报来源可信度不同,入库策略不同,防单机误判污染全平台题库:
+//   revealed(亲眼拍到红/绿揭示) 最强 → 直接生效,覆盖任何状态(含 disputed 复活)
+//   ai(豆包回答+闪光判定)      最弱 → 仅能新建/更新 provisional;confirmed/disputed 拒绝
+//   bank 命中答对(事件流)       中   → provisional 独立确认 → confirmed
+//   bank 命中答错(事件流)       强反证 → 任意状态 → disputed(匹配端跳过)
+export type AnswerResult = 'inserted' | 'confirmed' | 'provisional' | 'ignored';
+
+export function recordAnswer(
+  db: import('better-sqlite3').Database,
+  question: string,
+  answer: string,
+  source: string
+): AnswerResult {
+  const row = db.prepare('SELECT id, status FROM quiz_questions WHERE question = ?').get(question) as
+    | { id: number; status: string }
+    | undefined;
+  if (!row) {
+    // 新题:revealed 直接 confirmed;ai 只能当候选
+    const status = source === 'revealed' ? 'confirmed' : 'provisional';
+    db.prepare('INSERT INTO quiz_questions (question, answer, source, status) VALUES (?, ?, ?, ?)').run(
+      question,
+      answer,
+      source,
+      status
+    );
+    return 'inserted';
+  }
+  if (source === 'revealed') {
+    db.prepare(
+      "UPDATE quiz_questions SET answer = ?, source = 'revealed', status = 'confirmed', updated_at = datetime('now') WHERE id = ?"
+    ).run(answer, row.id);
+    return 'confirmed';
+  }
+  // ai 上报:只允许落/留在 provisional,confirmed 与 disputed 一律拒绝覆盖
+  if (row.status === 'provisional') {
+    db.prepare("UPDATE quiz_questions SET answer = ?, source = 'ai', updated_at = datetime('now') WHERE id = ?").run(
+      answer,
+      row.id
+    );
+    return 'provisional';
+  }
+  return 'ignored';
+}
+
+/** 事件流驱动的状态转移:bank 命中答对确认 provisional;答错实锤 disputed */
+export function applyEventFeedback(db: import('better-sqlite3').Database, question: string, outcome: string, source: string): void {
+  if (outcome === 'correct' && source === 'bank') {
+    db.prepare(
+      "UPDATE quiz_questions SET status = 'confirmed', updated_at = datetime('now') WHERE question = ? AND status = 'provisional'"
+    ).run(question);
+  } else if (outcome === 'wrong' && source === 'bank') {
+    db.prepare(
+      "UPDATE quiz_questions SET status = 'disputed', updated_at = datetime('now') WHERE question = ? AND status != 'disputed'"
+    ).run(question);
+  }
 }
 
 // 与 quizMatch.ts（core 侧）保持一致：归一化后两侧题干可比对。
@@ -83,9 +136,19 @@ function checkAuth(ctx: any): boolean {
   return true;
 }
 
+/** 管理接口鉴权:与 routes/admin.ts 相同的 x-admin-key 头 */
+function checkAdmin(ctx: any): boolean {
+  if (ctx.headers['x-admin-key'] !== CONFIG.ADMIN_KEY) {
+    ctx.status = 403;
+    ctx.body = { success: false, error: '未授权' };
+    return false;
+  }
+  return true;
+}
+
 quizRouter.get('/questions', async (ctx) => {
   if (!checkAuth(ctx)) return;
-  const rows = getDb().prepare('SELECT question, answer, source, updated_at FROM quiz_questions').all();
+  const rows = getDb().prepare('SELECT question, answer, source, status, updated_at FROM quiz_questions').all();
   // ETag 协商:题库未变时 304 空体,周末集中答题的 GET 带宽开销降 ~99%
   const etag = `"${createHash('md5').update(JSON.stringify(rows)).digest('hex')}"`;
   ctx.set('ETag', etag);
@@ -94,6 +157,42 @@ quizRouter.get('/questions', async (ctx) => {
     return;
   }
   ctx.body = { success: true, questions: rows };
+});
+
+quizRouter.get('/admin/questions', async (ctx) => {
+  if (!checkAdmin(ctx)) return;
+  const status = String(ctx.query.status ?? '');
+  const rows = (
+    status
+      ? getDb().prepare('SELECT question, answer, source, status, updated_at FROM quiz_questions WHERE status = ? ORDER BY updated_at DESC LIMIT 500').all(status)
+      : getDb().prepare('SELECT question, answer, source, status, updated_at FROM quiz_questions ORDER BY updated_at DESC LIMIT 500').all()
+  ) as any[];
+  ctx.body = { success: true, questions: rows };
+});
+
+// 人工定案:confirm(可顺带改答案) / delete
+quizRouter.post('/admin/questions/resolve', async (ctx) => {
+  if (!checkAdmin(ctx)) return;
+  const body = (ctx.request.body ?? {}) as { question?: string; answer?: string; action?: string };
+  const question = normalizeQuestion(body.question ?? '');
+  const action = String(body.action ?? '');
+  if (!question || !['confirm', 'delete'].includes(action)) {
+    ctx.status = 400;
+    ctx.body = { success: false, error: 'question/action 无效' };
+    return;
+  }
+  const db = getDb();
+  if (action === 'delete') {
+    db.prepare('DELETE FROM quiz_questions WHERE question = ?').run(question);
+  } else {
+    const answer = String(body.answer ?? '').trim();
+    if (answer) {
+      db.prepare("UPDATE quiz_questions SET answer = ?, status = 'confirmed', updated_at = datetime('now') WHERE question = ?").run(answer, question);
+    } else {
+      db.prepare("UPDATE quiz_questions SET status = 'confirmed', updated_at = datetime('now') WHERE question = ?").run(question);
+    }
+  }
+  ctx.body = { success: true };
 });
 
 quizRouter.post('/questions', async (ctx) => {
@@ -108,8 +207,13 @@ quizRouter.post('/questions', async (ctx) => {
     ctx.body = { success: false, error: 'question/answer 必填' };
     return;
   }
-  getDb().prepare(upsertSql(source)).run(normalized, answer);
-  ctx.body = { success: true };
+  const result = recordAnswer(getDb(), normalized, answer, source);
+  if (result === 'ignored') {
+    // confirmed/disputed 不接受 ai 覆盖:单机误判无法污染已验证答案
+    ctx.body = { success: false, error: '该题已确认或有争议,拒绝 ai 覆盖' };
+    return;
+  }
+  ctx.body = { success: true, result };
 });
 
 // ---------- 乱码别名共享 ----------
@@ -178,6 +282,8 @@ quizRouter.post('/events', async (ctx) => {
     return;
   }
   getDb().prepare(eventInsertSql()).run(codeId, question, answer, outcome, source);
+  // 事件流同时驱动题库状态转移:bank 答对确认 provisional、答错标 disputed
+  applyEventFeedback(getDb(), question, outcome, source);
   ctx.body = { success: true };
 });
 

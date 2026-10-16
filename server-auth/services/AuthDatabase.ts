@@ -175,15 +175,22 @@ function initTables() {
   database.exec(`CREATE INDEX IF NOT EXISTS idx_remote_devices_short ON remote_devices(short_id)`);
 
   // 国士无双自动答题 - 云端题库（question 存归一化后的题干文本）
+  // status: 证据分级——confirmed(已验证) / provisional(仅 AI 上报,待确认) / disputed(被答错实锤)
   database.exec(`
     CREATE TABLE IF NOT EXISTS quiz_questions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       question TEXT NOT NULL UNIQUE,
       answer TEXT NOT NULL,
       source TEXT NOT NULL DEFAULT 'ai',
+      status TEXT NOT NULL DEFAULT 'confirmed',
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     )
   `);
+  // 旧库迁移:补 status 列,存量条目视为 confirmed(历史数据大体可靠,可疑项后续人工处理)
+  const quizCols = database.pragma('table_info(quiz_questions)') as Array<{ name: string }>;
+  if (!quizCols.some((c) => c.name === 'status')) {
+    database.exec("ALTER TABLE quiz_questions ADD COLUMN status TEXT NOT NULL DEFAULT 'confirmed'");
+  }
 
   // 国士无双 - 云端乱码别名（OCR 稳定乱码 → 正确答案文本，客户端学习后上报共享）
   database.exec(`
