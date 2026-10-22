@@ -328,6 +328,16 @@ describe('recordAliasCandidate 自动学习', () => {
     expect(fs.existsSync(aliasFile)).toBe(false); // 入口即拒
   });
 
+  it('答案侧互混防线:truth 等于另一个真实选项文本时不收(兵家至圣→孙子兵法 案例)', () => {
+    const ctx = mkCtx();
+    // 2026-10-22 真实案例:选项 A=兵家至圣(干扰项)、C=孙子兵法(答案)。
+    // 若学习"兵家至圣→孙子兵法",A 会被改写成答案文本,C 也命中 → 歧义防线升级豆包 → 豆包选错。
+    // 别名只该修正同一文本的 OCR 乱码,不能把一个真实选项映射成另一个真实选项。
+    recordAliasCandidate('兵家至圣', '孙子兵法', ctx, ['兵者诡道', '孙子兵法', '用兵之道']);
+    recordAliasCandidate('兵家至圣', '孙子兵法', ctx, ['兵者诡道', '孙子兵法', '用兵之道']);
+    expect(fs.existsSync(aliasFile)).toBe(false); // 入口即拒
+  });
+
   it('OCR 重复读出同一答案文本(肺/肺):歧义返回 null 升级 AI,不盲点第一个', () => {
     // 2026-10-07 真实案例:呼吸系统题,正确答案"肺"被两个槽位同时读出,盲点 C 答错
     expect(matchOptionText('肺', opts(['心', '肝', '肺', '肺']))).toBeNull();

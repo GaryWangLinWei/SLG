@@ -113,6 +113,9 @@ export function recordAliasCandidate(
       const other = canonicalizeOcr((t ?? '').trim().replace(/\s/g, ''));
       if (!other) continue;
       if (other.includes(x) || x.includes(other)) return false;
+      // 答案侧防线:truth 若与另一个选项文本相同/包含,说明 X 与它本是两个真实选项,
+      // 别名会把干扰项改写成答案文本(2026-10-22 事故:兵家至圣→孙子兵法,选项 A 被抹成 C)
+      if (other.includes(y) || y.includes(other)) return false;
     }
     const file = getAliasFilePath();
     let data: { counts: Record<string, number>; pairs: Array<[string, string]> } = { counts: {}, pairs: [] };
