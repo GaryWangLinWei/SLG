@@ -91,6 +91,37 @@ describe('runQuizMaster', () => {
     expect(deps.doubao.askQuizAnswer).toHaveBeenCalled();
   });
 
+  it('OCR 选项垃圾时:题库答案在豆包读图选项中定位,不信 AI 直选字母(2026-10-22 斥候营地案例)', async () => {
+    // OCR 把 D=3个 读成 "s",题库答案"3个"在 OCR 里无法定位;
+    // 豆包直选字母 C 是错的,但它读图选项原文里有"3个"→ 应按题库点 D
+    mockedReadQuizScreen.mockResolvedValue({
+      question: '斥候营地最多可以同时容纳几个斥候?',
+      options: [
+        { key: 'A', text: '门' },
+        { key: 'B', text: '4个' },
+        { key: 'C', text: '2' },
+        { key: 'D', text: 's' },
+      ],
+    });
+    const doubao = {
+      askQuizAnswer: jest.fn().mockResolvedValue({
+        question: '斥候营地最多可以同时容纳几个斥候?',
+        answerKey: 'C',
+        optionTexts: { A: '门', B: '4个', C: '2个', D: '3个' },
+      }),
+    };
+    const deps = makeDeps({
+      bank: { refresh: jest.fn(), query: jest.fn().mockReturnValue('3个'), reportCorrect: jest.fn() } as any,
+      doubao: doubao as any,
+    });
+    const { ctx, taps } = makeCtx();
+    const result = await runQuizMaster(ctx, deps);
+    expect(result).toBe('answered_correct');
+    expect(taps).toHaveLength(1);
+    const logs = (ctx.log as jest.Mock).mock.calls.map((c) => c.join(' '));
+    expect(logs.some((l) => l.includes('题库答案在豆包读图选项中定位'))).toBe(true);
+  });
+
   it('无 token:不刷新题库也不上报,仍正常作答', async () => {
     const { ctx } = makeCtx();
     const deps = makeDeps();

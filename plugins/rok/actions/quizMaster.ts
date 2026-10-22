@@ -378,8 +378,7 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
     answer = ai.optionTexts?.[ai.answerKey] ?? screen.options.find((o) => o.key === ai.answerKey)?.text ?? ai.answerKey;
     option = screen.options.find((o) => o.key === ai.answerKey) ?? null;
     aiOptionTexts = ai.optionTexts ?? {}; // 豆包读图的四选项原文,入库优先用它(比 OCR 文本准)
-    // 豆包读的题干更准,用于入库/匹配。校准后命中题库时,题库答案是历史验证过的,
-    // 优先级高于 AI 直答:若题库答案能定位到 OCR 选项则按题库点击,仅定位不到才用 AI 字母
+    // 豆包读的题干更准,用于入库/匹配
     const aiNormalized = normalizeQuestion(ai.question);
     if (aiNormalized && aiNormalized !== normalized) {
       ctx.log(`豆包校准题干:${ai.question}`);
@@ -388,11 +387,28 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
       if (bankRetry) {
         bankAnswer = bankRetry;
         ctx.log(`豆包题干命中题库:${bankRetry}`);
-        const bankOpt = matchOptionText(bankRetry, screen.options, dynAliases);
-        if (bankOpt) {
-          option = bankOpt;
-          answer = bankRetry;
-          ctx.log(`题库答案可定位,按题库点击 ${bankOpt.key}(${bankOpt.text})`);
+      }
+    }
+    // 题库答案(历史验证)优先于 AI 直答的字母:先在 OCR 选项里定位;
+    // 定位不到再用豆包读图返回的选项原文定位。
+    // 2026-10-22 斥候营地案例:OCR 把 D=3个 读成 "s",题库在 OCR 里无法定位;
+    // 豆包直选字母 C 是错的,但豆包读图选项里有"3个"→ 用它定位后按题库点击 D。
+    // 即"豆包当眼睛读文本,题库当大脑定答案",豆包的判断只作最后兜底。
+    if (bankAnswer) {
+      const bankOptOcr = matchOptionText(bankAnswer, screen.options, dynAliases);
+      if (bankOptOcr) {
+        option = bankOptOcr;
+        answer = bankAnswer;
+        ctx.log(`题库答案可定位,按题库点击 ${bankOptOcr.key}(${bankOptOcr.text})`);
+      } else {
+        const aiOptList = (['A', 'B', 'C', 'D'] as const)
+          .filter((k) => aiOptionTexts[k])
+          .map((k) => ({ key: k, text: aiOptionTexts[k]! }));
+        const bankOptAi = matchOptionText(bankAnswer, aiOptList, dynAliases);
+        if (bankOptAi) {
+          option = bankOptAi;
+          answer = bankAnswer;
+          ctx.log(`题库答案在豆包读图选项中定位,按题库点击 ${bankOptAi.key}(${bankOptAi.text})`);
         }
       }
     }
