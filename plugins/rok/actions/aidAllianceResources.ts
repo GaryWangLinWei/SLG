@@ -151,7 +151,7 @@ export async function aidAllianceResources(
     }
     if (!aid.found) {
       // 找不到就不盲点、不清次数——弹窗可能没弹出来或目标不是盟友，留给外层循环 30s 后整轮重试
-      ctx.log(`❌ 未找到资源援助按钮（目标城市弹窗可能未打开或目标非盟友），结束本轮，剩余: ${summarizeRemaining(remaining)}`);
+      ctx.log(`❌ 未找到资源援助按钮（目标城市弹窗可能未打开或目标非盟友），最佳置信度 ${aid.confidence.toFixed(3)}（阈值 ${AID_PAIR_THRESHOLD}），结束本轮，剩余: ${summarizeRemaining(remaining)}`);
       return remaining;
     }
     ctx.log(`  找到资源援助按钮组 (${aid.x}, ${aid.y})，confidence=${aid.confidence.toFixed(3)}`);
