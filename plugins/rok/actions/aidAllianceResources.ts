@@ -69,7 +69,7 @@ export function parseQueueCount(text: string): { used: number; total: number } |
 /**
  * 通过 OCR 读出征队列计数 "x/y" 判断是否有空闲队伍（x < y 即有空闲）。
  * 区域坐标与解析逻辑同宝石采集的队伍数检测（gatherGem）。
- * OCR 失败按"无空闲"处理，由调用方 10s 轮询兜底。
+ * OCR 失败按"有空闲"处理：继续走运输流程，让后续环节暴露问题而不是原地空转。
  */
 export async function hasIdleTeam(ctx: PluginContext): Promise<boolean> {
   const regionPath = await ctx.captureRegion(QUEUE_COUNT_REGION.x, QUEUE_COUNT_REGION.y, QUEUE_COUNT_REGION.width, QUEUE_COUNT_REGION.height);
@@ -77,15 +77,15 @@ export async function hasIdleTeam(ctx: PluginContext): Promise<boolean> {
     const text = await ocrService.readTeamCount(regionPath);
     const counts = parseQueueCount(text);
     if (!counts) {
-      ctx.log(`  [OCR] 队伍计数解析失败，原文="${text.trim()}"，按无空闲处理`);
-      return false;
+      ctx.log(`  [OCR] 队伍计数解析失败，原文="${text.trim()}"，按有空闲处理`);
+      return true;
     }
     const idle = counts.total - counts.used;
     ctx.log(`  [OCR] 队伍计数 ${counts.used}/${counts.total} → ${idle > 0 ? `空闲 ${idle} 队` : '无空闲'}`);
     return idle > 0;
   } catch (e: any) {
-    ctx.log(`  [OCR] 队伍计数读取异常: ${e?.message || e}，按无空闲处理`);
-    return false;
+    ctx.log(`  [OCR] 队伍计数读取异常: ${e?.message || e}，按有空闲处理`);
+    return true;
   } finally {
     await fs.unlink(regionPath).catch(() => {});
   }
