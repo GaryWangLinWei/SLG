@@ -11,6 +11,7 @@ import { claimAllianceTerritory } from './actions/claimAllianceTerritory';
 import { claimTavernChest } from './actions/claimTavernChest';
 import { buyStationGoods, StationBuyRows } from './actions/buyStationGoods';
 import { donateAllianceTech } from './actions/donateAllianceTech';
+import { aidAllianceResources, summarizeRemaining } from './actions/aidAllianceResources';
 import { readQueueOverview } from './actions/readQueueOverview';
 import { rallyFort } from './actions/rallyFort';
 import { rallyFortSpiral } from './actions/rallyFortSpiral';
@@ -718,6 +719,18 @@ export const RiseOfKingdomsPlugin: Plugin = {
       run: async (ctx) => {
         if (await ensureNoPopupBlocking(ctx, 'donate-alliance-tech')) return;
         await donateAllianceTech(ctx);
+      }
+    },
+    {
+      id: 'aid-alliance-resources',
+      name: '联盟资源援助',
+      description: '向目标坐标盟友运输食物/木材/石料/金币，次数由首页配置',
+      run: async (ctx) => {
+        if (await ensureNoPopupBlocking(ctx, 'aid-alliance-resources')) return;
+        const config = ctx.getConfig('rokConfig', DEFAULT_ROK_CONFIG);
+        const hf = config.homeFeatures ?? DEFAULT_HOME_FEATURES;
+        const remaining = await aidAllianceResources(ctx, { x: hf.resourceAidX, y: hf.resourceAidY }, hf.resourceAidCounts);
+        ctx.log(`剩余次数: ${summarizeRemaining(remaining)}`);
       }
     },
     {

@@ -1,0 +1,148 @@
+import { PluginContext } from '../../../core/plugin';
+import { RokConfig, DEFAULT_ROK_CONFIG } from '../index';
+import { getTemplatesDir } from '../../../core/resourcePath';
+import { ensureInWorld } from '../utils/location';
+import { locateByCoord } from '../utils/locateCoord';
+import * as path from 'path';
+import * as fs from 'fs/promises';
+import sharp from 'sharp';
+
+export type ResourceKey = 'food' | 'wood' | 'stone' | 'gold';
+export type ResourceCounts = Record<ResourceKey, number>;
+
+/** 资源援助面板各资源的固定处理顺序 */
+export const RESOURCE_ORDER: ResourceKey[] = ['food', 'wood', 'stone', 'gold'];
+
+export const RESOURCE_LABEL: Record<ResourceKey, string> = {
+  food: '食物',
+  wood: '木材',
+  stone: '石料',
+  gold: '金币',
+};
+
+/** 各资源滑动条的 Y 坐标（1600x900 资源援助面板） */
+export const RESOURCE_SLIDER_Y: Record<ResourceKey, number> = {
+  food: 280,
+  wood: 389,
+  stone: 495,
+  gold: 607,
+};
+
+export const SLIDER_X_START = 743;
+export const SLIDER_X_END = 1206;
+
+export const AID_BUTTON = { x: 297, y: 544 };        // 资源援助按钮
+export const CLOSE_AID_BUTTON = { x: 1368, y: 103 }; // 关闭援助面板
+export const CITY_TAP = { x: 800, y: 450 };          // 屏幕中心，点开目标城市
+export const QUEUE_ADD_BUTTON = { x: 1517, y: 130 }; // AddTeamBtn 中心
+
+const TEMPLATE_DIR = getTemplatesDir();
+const ADD_TEAM_BTN_TEMPLATE = path.join(TEMPLATE_DIR, 'AddTeamBtn.png');
+const BTN_YUNSHU_TEMPLATE = path.join(TEMPLATE_DIR, 'btn_yunshu.png');
+const YUNSHU_THRESHOLD = 0.7;
+
+/** 按固定顺序返回第一个有剩余的资源，全部为 0 返回 null */
+export function nextResourceKey(counts: ResourceCounts): ResourceKey | null {
+  for (const key of RESOURCE_ORDER) {
+    if (counts[key] > 0) return key;
+  }
+  return null;
+}
+
+/** 按固定顺序拼接各资源剩余次数，如 "食物2 木材0 石料1 金币0" */
+export function summarizeRemaining(counts: ResourceCounts): string {
+  return RESOURCE_ORDER.map(key => `${RESOURCE_LABEL[key]}${counts[key]}`).join(' ');
+}
+
+/**
+ * 通过检测出征队列的 AddTeamBtn（加号按钮）判断是否有空闲队伍。
+ * 有空闲队伍时队列末尾会出现加号按钮，与模板匹对差异小。
+ */
+export async function hasIdleTeam(ctx: PluginContext): Promise<boolean> {
+  const { width = 80, height = 80 } = await sharp(ADD_TEAM_BTN_TEMPLATE).metadata();
+  const regionX = QUEUE_ADD_BUTTON.x - Math.floor(width! / 2);
+  const regionY = QUEUE_ADD_BUTTON.y - Math.floor(height! / 2);
+  let regionPath: string | null = null;
+  try {
+    regionPath = await ctx.captureRegion(regionX, regionY, width!, height!);
+    const diff = await ctx.compareImages(regionPath, ADD_TEAM_BTN_TEMPLATE);
+    ctx.log(`  AddTeamBtn 匹对差异: ${(diff * 100).toFixed(1)}%`);
+    return diff < 0.3;
+  } finally {
+    if (regionPath) await fs.unlink(regionPath).catch(() => {});
+  }
+}
+
+/**
+ * 联盟资源援助：向目标坐标盟友运输食物/木材/石料/金币。
+ * 每种资源按次数循环：等空闲队伍 → 定位目标城市 → 拖滑动条 → 点运输。
+ * 返回各资源实际剩余（未完成）次数。
+ */
+export async function aidAllianceResources(
+  ctx: PluginContext,
+  target: { x: number; y: number },
+  counts: ResourceCounts
+): Promise<ResourceCounts> {
+  const config = ctx.getConfig<RokConfig>('rokConfig', DEFAULT_ROK_CONFIG);
+  const remaining: ResourceCounts = { ...counts };
+
+  if (nextResourceKey(remaining) === null) {
+    ctx.log('没有需要运输的资源');
+    return remaining;
+  }
+
+  ctx.log(`=== 联盟资源援助 === 目标 (${target.x}, ${target.y})，${summarizeRemaining(remaining)}`);
+
+  let located = false;
+
+  while (true) {
+    const key = nextResourceKey(remaining);
+    if (key === null) break;
+
+    // 步骤1：等空闲队伍，每 10s 一次（ctx.sleep 可被停止打断）
+    while (!(await hasIdleTeam(ctx))) {
+      ctx.log('没有空闲队伍，10s 后重试');
+      await ctx.sleep(10);
+    }
+
+    // 步骤2-3：仅首次切城外视角（不重置视角）+ 坐标定位
+    if (!located) {
+      await ensureInWorld(ctx, config, { resetView: false });
+      await locateByCoord(ctx, target.x, target.y);
+      located = true;
+    }
+
+    // 步骤4-5：点屏幕中心弹城市菜单 → 点资源援助按钮
+    await ctx.tap(CITY_TAP.x, CITY_TAP.y);
+    await ctx.sleep(1);
+    await ctx.tap(AID_BUTTON.x, AID_BUTTON.y);
+    await ctx.sleep(1);
+
+    // 步骤6：拖滑动条到最大（普通分段 swipe 即可）
+    await ctx.swipe(SLIDER_X_START, RESOURCE_SLIDER_Y[key], SLIDER_X_END, RESOURCE_SLIDER_Y[key], 600);
+    await ctx.sleep(0.5);
+
+    // 步骤7：匹配运输按钮，匹配不到先等 1.5s 重试一次（慢速模拟器渲染延迟）
+    let btn = await ctx.findImageWithLocation(BTN_YUNSHU_TEMPLATE, YUNSHU_THRESHOLD);
+    if (!btn.found) {
+      await ctx.sleep(1.5);
+      btn = await ctx.findImageWithLocation(BTN_YUNSHU_TEMPLATE, YUNSHU_THRESHOLD);
+    }
+
+    // 步骤8
+    if (btn.found) {
+      await ctx.tap(btn.x, btn.y);
+      remaining[key]--;
+      ctx.log(`${RESOURCE_LABEL[key]} 运输成功，剩余 ${remaining[key]} 次`);
+      await ctx.sleep(2); // 等出征动画
+    } else {
+      await ctx.tap(CLOSE_AID_BUTTON.x, CLOSE_AID_BUTTON.y);
+      remaining[key] = 0;
+      ctx.log(`${RESOURCE_LABEL[key]} 资源不足，剩余次数清零`);
+      await ctx.sleep(1);
+    }
+  }
+
+  ctx.log('=== 资源援助完成 ===');
+  return remaining;
+}
