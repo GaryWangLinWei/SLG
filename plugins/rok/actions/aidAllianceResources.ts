@@ -3,9 +3,9 @@ import type { RokConfig } from '../index';
 import { getTemplatesDir } from '../../../core/resourcePath';
 import { ensureInWorld } from '../utils/location';
 import { locateByCoord } from '../utils/locateCoord';
+import { ocrService } from '../../../core/ocr/OcrService';
 import * as path from 'path';
 import * as fs from 'fs/promises';
-import sharp from 'sharp';
 
 export type ResourceKey = 'food' | 'wood' | 'stone' | 'gold';
 export type ResourceCounts = Record<ResourceKey, number>;
@@ -34,10 +34,10 @@ export const SLIDER_X_END = 1206;
 export const AID_BUTTON = { x: 297, y: 544 };        // 资源援助按钮
 export const CLOSE_AID_BUTTON = { x: 1368, y: 103 }; // 关闭援助面板
 export const CITY_TAP = { x: 800, y: 450 };          // 屏幕中心，点开目标城市
-export const QUEUE_ADD_BUTTON = { x: 1517, y: 130 }; // AddTeamBtn 中心
+/** 世界界面右上角出征队列计数 "x/5" 的 OCR 区域（同 gatherGem 的队伍数检测） */
+export const QUEUE_COUNT_REGION = { x: 1507, y: 169, width: 55, height: 31 };
 
 const TEMPLATE_DIR = getTemplatesDir();
-const ADD_TEAM_BTN_TEMPLATE = path.join(TEMPLATE_DIR, 'AddTeamBtn.png');
 const BTN_YUNSHU_TEMPLATE = path.join(TEMPLATE_DIR, 'btn_yunshu.png');
 const YUNSHU_THRESHOLD = 0.7;
 
@@ -55,21 +55,39 @@ export function summarizeRemaining(counts: ResourceCounts): string {
 }
 
 /**
- * 通过检测出征队列的 AddTeamBtn（加号按钮）判断是否有空闲队伍。
- * 有空闲队伍时队列末尾会出现加号按钮，与模板匹对差异小。
+ * 解析 OCR 读出的出征队列计数 "x/y"（容忍杂字符与空格）；无法解析返回 null。
+ */
+export function parseQueueCount(text: string): { used: number; total: number } | null {
+  const m = (text || '').match(/(\d+)\s*\/\s*(\d+)/);
+  if (!m) return null;
+  const used = parseInt(m[1], 10);
+  const total = parseInt(m[2], 10);
+  if (!Number.isFinite(used) || !Number.isFinite(total) || total <= 0) return null;
+  return { used, total };
+}
+
+/**
+ * 通过 OCR 读出征队列计数 "x/y" 判断是否有空闲队伍（x < y 即有空闲）。
+ * 区域坐标与解析逻辑同宝石采集的队伍数检测（gatherGem）。
+ * OCR 失败按"无空闲"处理，由调用方 10s 轮询兜底。
  */
 export async function hasIdleTeam(ctx: PluginContext): Promise<boolean> {
-  const { width = 80, height = 80 } = await sharp(ADD_TEAM_BTN_TEMPLATE).metadata();
-  const regionX = QUEUE_ADD_BUTTON.x - Math.floor(width! / 2);
-  const regionY = QUEUE_ADD_BUTTON.y - Math.floor(height! / 2);
-  let regionPath: string | null = null;
+  const regionPath = await ctx.captureRegion(QUEUE_COUNT_REGION.x, QUEUE_COUNT_REGION.y, QUEUE_COUNT_REGION.width, QUEUE_COUNT_REGION.height);
   try {
-    regionPath = await ctx.captureRegion(regionX, regionY, width!, height!);
-    const diff = await ctx.compareImages(regionPath, ADD_TEAM_BTN_TEMPLATE);
-    ctx.log(`  AddTeamBtn 匹对差异: ${(diff * 100).toFixed(1)}%`);
-    return diff < 0.3;
+    const text = await ocrService.readTeamCount(regionPath);
+    const counts = parseQueueCount(text);
+    if (!counts) {
+      ctx.log(`  [OCR] 队伍计数解析失败，原文="${text.trim()}"，按无空闲处理`);
+      return false;
+    }
+    const idle = counts.total - counts.used;
+    ctx.log(`  [OCR] 队伍计数 ${counts.used}/${counts.total} → ${idle > 0 ? `空闲 ${idle} 队` : '无空闲'}`);
+    return idle > 0;
+  } catch (e: any) {
+    ctx.log(`  [OCR] 队伍计数读取异常: ${e?.message || e}，按无空闲处理`);
+    return false;
   } finally {
-    if (regionPath) await fs.unlink(regionPath).catch(() => {});
+    await fs.unlink(regionPath).catch(() => {});
   }
 }
 
@@ -96,7 +114,7 @@ export async function aidAllianceResources(
   let located = false;
 
   // 步骤2a：首次等待空闲队伍前确保城外视角（不重置视角）。
-  // 游戏重启后可能停在城内视图，AddTeamBtn 不可见会导致空闲检测无限轮询。
+  // 游戏重启后可能停在城内视图，队列计数条不可见会让空闲检测一直按"无空闲"轮询。
   await ensureInWorld(ctx, config, { resetView: false });
 
   while (true) {
