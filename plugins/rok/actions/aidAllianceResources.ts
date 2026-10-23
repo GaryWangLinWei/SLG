@@ -4,6 +4,7 @@ import { getTemplatesDir } from '../../../core/resourcePath';
 import { ensureInWorld } from '../utils/location';
 import { locateByCoord } from '../utils/locateCoord';
 import { ocrService } from '../../../core/ocr/OcrService';
+import { isDebugCaptureEnabled } from '../../../core/debugCapture';
 import * as path from 'path';
 import * as fs from 'fs/promises';
 
@@ -46,6 +47,25 @@ const AID_PAIR_TEMPLATE = path.join(TEMPLATE_DIR, 'btn_yuanzhu_pair.png');
 const BTN_YUNSHU_TEMPLATE = path.join(TEMPLATE_DIR, 'btn_yunshu.png');
 const YUNSHU_THRESHOLD = 0.7;
 const AID_PAIR_THRESHOLD = 0.8;
+
+// 匹配失败时的调试截图目录（仅 dev / SLG_DEBUG_CAPTURE=1 写盘，约定同 readCurrentCoord）
+const YUANZHU_DEBUG_DIR = path.join(process.cwd(), 'temp', 'debug', 'yuanzhu');
+
+/** 排障留档：按钮匹配失败那一刻的全宽画面带（覆盖弹窗下半部与按钮带），文件名带置信度 */
+async function dumpAidMissShot(ctx: PluginContext, confidence: number): Promise<void> {
+  if (!isDebugCaptureEnabled()) return;
+  try {
+    await fs.mkdir(YUANZHU_DEBUG_DIR, { recursive: true });
+    const regionPath = await ctx.captureRegion(0, 430, 1600, 320);
+    try {
+      const dumpPath = path.join(YUANZHU_DEBUG_DIR, `miss_${Date.now()}_conf${confidence.toFixed(3)}.png`);
+      await fs.copyFile(regionPath, dumpPath);
+      ctx.log(`  [debug] 匹配失败画面已保存: ${dumpPath}`);
+    } finally {
+      await fs.unlink(regionPath).catch(() => {});
+    }
+  } catch { /* 调试留档失败不影响主流程 */ }
+}
 
 /** 按固定顺序返回第一个有剩余的资源，全部为 0 返回 null */
 export function nextResourceKey(counts: ResourceCounts): ResourceKey | null {
@@ -152,6 +172,7 @@ export async function aidAllianceResources(
     if (!aid.found) {
       // 找不到就不盲点、不清次数——弹窗可能没弹出来或目标不是盟友，留给外层循环 30s 后整轮重试
       ctx.log(`❌ 未找到资源援助按钮（目标城市弹窗可能未打开或目标非盟友），最佳置信度 ${aid.confidence.toFixed(3)}（阈值 ${AID_PAIR_THRESHOLD}），结束本轮，剩余: ${summarizeRemaining(remaining)}`);
+      await dumpAidMissShot(ctx, aid.confidence);
       return remaining;
     }
     ctx.log(`  找到资源援助按钮组 (${aid.x}, ${aid.y})，confidence=${aid.confidence.toFixed(3)}`);
