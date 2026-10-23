@@ -844,6 +844,7 @@ export function useHomeLoop() {
       features.claimTavernChestEnabled ||
       features.stationBuyEnabled ||
       features.donateAllianceTechEnabled ||
+      features.resourceAidEnabled ||
       features.silkRoadEnabled ||
       features.recallTroopsEnabled ||
       features.attackDetectEnabled;
@@ -1009,6 +1010,7 @@ export function useHomeLoop() {
       if (f.claimTavernChestEnabled) exp.add('tavern-chest');
       if (f.stationBuyEnabled && (f.stationBuyRow1 || f.stationBuyRow2 || f.stationBuyRow3 || f.stationBuyRow4)) exp.add('station-buy');
       if (f.donateAllianceTechEnabled && !isAllianceTechBlockedToday()) exp.add('alliance-tech');
+      if (f.resourceAidEnabled) exp.add('resource-aid');
       // gemGather 与 shareGem 互斥：勾了分享，gemLoop 会 skip，不计入 expected
       if (f.gemGatherEnabled && !isFeatureLocked('gemGather') && f.gemGatherTeams.length > 0 && !(f.shareGemEnabled && !isFeatureLocked('shareGem'))) exp.add('gem');
       if (f.upgradeBuildings || f.autoResearch || f.trainTroops) exp.add('main');
@@ -2285,6 +2287,52 @@ export function useHomeLoop() {
         }
       })();
 
+      // 联盟资源援助独立循环 —— 开启即执行，运完（哨兵日志出现）自动关闭开关
+      const resourceAidLoop = (async () => {
+        while (!isStopped()) {
+          if (offlineActive) { await sleep(30); continue; }
+          if (!featuresRef.current.resourceAidEnabled || featuresRef.current.autoWorldChat) {
+            await sleep(30); continue;
+          }
+          if (!await acquireLock()) continue;
+          if (offlineActive) { releaseLock(); await sleep(30); continue; }
+          await ensureGameRunning();
+          let completed = false;
+          try {
+            const createResult = await createTask(currentAccountId, 'com.rok.automation', 'aid-alliance-resources');
+            if (createResult.success) {
+              runningTaskIdsRef.current = [...runningTaskIdsRef.current, createResult.task.id];
+              setRunningTaskIds([...runningTaskIdsRef.current]);
+              const runResult = await api.tasks.run(createResult.task.id);
+              runningTaskIdsRef.current = runningTaskIdsRef.current.filter(id => id !== createResult.task.id);
+              setRunningTaskIds([...runningTaskIdsRef.current]);
+              const logs = runResult.task?.logs ?? [];
+              const hasExpiredLog = logs.some((l: string) => l.includes('许可证已过期'));
+              if (hasExpiredLog) {
+                pushLog(`⛔ 许可证已到期，停止运行`);
+                loopStopped = true;
+                setExpiredMessage('激活码已到期，请重新激活');
+                refreshStatus();
+              } else {
+                // 完成哨兵：正常运完打出「=== 资源援助完成 ===」；无可运资源时打出「没有需要运输的资源」，
+                // 两者都视为本任务完成，运完即停（CD 等效无限大）
+                const done = logs.some((l: string) => l.includes('=== 资源援助完成 ===')) ||
+                  logs.some((l: string) => l.includes('没有需要运输的资源'));
+                if (done) {
+                  completed = true;
+                  pushLog(`🤝 资源援助 完成，自动关闭开关`);
+                  setFeatures((prev: typeof features) => ({ ...prev, resourceAidEnabled: false }));
+                  markRoundDone('resource-aid');
+                }
+              }
+            }
+          } catch {} finally { releaseLock(); }
+          if (isStopped()) break;
+          // 未完成（哨兵未出现，例如资源仍在运输中）：稍等后重试；已完成则开关已关，走顶部 idle 分支
+          if (!completed) { await sleep(30); continue; }
+        }
+      })();
+
       // ── 诊断：per-round 模式下检测"等待中的 action 集合"长时间无变化 ──
       // 用于暴露"配置开着但运行时被门控挡住"导致 per-round 永久停滞这类问题
       // （本仓库已犯 donateAfterMidnight、打野 finite loopCount 两例）。只打日志提醒，
@@ -2884,7 +2932,7 @@ export function useHomeLoop() {
           await sleep(1);
         }
       }
-      await Promise.all([helpLoop, collectLoop, gatherLoop, rallyLoop, attackBarbarianLoop, exploreLoop, caveLoop, produceMaterialLoop, allianceTerritoryLoop, tavernChestLoop, stationBuyLoop, allianceTechLoop, offlineLoop, attackLoop, accountSwitchLoop, shareGemLoop, silkRoadLoop, stallDiagLoop]);
+      await Promise.all([helpLoop, collectLoop, gatherLoop, rallyLoop, attackBarbarianLoop, exploreLoop, caveLoop, produceMaterialLoop, allianceTerritoryLoop, tavernChestLoop, stationBuyLoop, allianceTechLoop, resourceAidLoop, offlineLoop, attackLoop, accountSwitchLoop, shareGemLoop, silkRoadLoop, stallDiagLoop]);
       if (isCurrentLoopGeneration(myGen, loopGen)) {
         loopRunning = false;
         setLoopRunningState(false);

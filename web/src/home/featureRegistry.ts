@@ -15,6 +15,7 @@ import {
   summarizeResearch,
   summarizeProduceMaterial,
   summarizeDonateTech,
+  summarizeResourceAid,
   summarizeWorldChat,
   summarizeReconnect,
   summarizeAutoShield,
@@ -33,6 +34,7 @@ import { ProduceMaterialPanel } from './panels/ProduceMaterialPanel';
 import { UpgradeBuildingsPanel } from './panels/UpgradeBuildingsPanel';
 import { ResearchPanel } from './panels/ResearchPanel';
 import { DonateAlliancePanel } from './panels/DonateAlliancePanel';
+import { ResourceAidPanel } from './panels/ResourceAidPanel';
 import { ReconnectPanel } from './panels/ReconnectPanel';
 import { AttackRecallPanel } from './panels/AttackRecallPanel';
 import { WorldChatPanel } from './panels/WorldChatPanel';
@@ -268,6 +270,20 @@ export const FEATURES: FeatureDef[] = [
     summarize: summarizeDonateTech,
     Panel: DonateAlliancePanel,
     disabledWhen: suppressedByWorldChat,
+  },
+  {
+    id: 'resourceAid',
+    group: 'alliance',
+    title: '资源援助',
+    enabledKey: 'resourceAidEnabled',
+    summarize: summarizeResourceAid,
+    Panel: ResourceAidPanel,
+    disabledWhen: suppressedByWorldChat,
+    canEnable: (f) =>
+      f.resourceAidX > 0 && f.resourceAidY > 0 &&
+      (f.resourceAidCounts.food > 0 || f.resourceAidCounts.wood > 0 || f.resourceAidCounts.stone > 0 || f.resourceAidCounts.gold > 0)
+        ? null
+        : '请先在参数里填写目标坐标和至少一项运输次数',
   },
 
   // ── 辅助开关（紧凑区）──

@@ -141,6 +141,14 @@ export function summarizeSilkRoad(f: HomeFeatures): string {
   return `出发点 (${f.silkRoadStartX ?? 0},${f.silkRoadStartY ?? 0})`;
 }
 
+/** 资源援助：目标坐标 + 四项运输次数；未配置（坐标 0,0 或四项全 0）降级成「未配置」 */
+export function summarizeResourceAid(f: HomeFeatures): string {
+  const counts = f.resourceAidCounts ?? { food: 0, wood: 0, stone: 0, gold: 0 };
+  const anyCount = (counts.food ?? 0) > 0 || (counts.wood ?? 0) > 0 || (counts.stone ?? 0) > 0 || (counts.gold ?? 0) > 0;
+  if (!((f.resourceAidX ?? 0) > 0 && (f.resourceAidY ?? 0) > 0) || !anyCount) return '未配置';
+  return `(${f.resourceAidX},${f.resourceAidY}) 食${counts.food} 木${counts.wood} 石${counts.stone} 金${counts.gold}`;
+}
+
 /** 帮助盟友、领取领土收益、领取酒馆宝箱、迷雾探索、山洞探索：确实没有任何参数 */
 export function summarizeNoConfig(_f: HomeFeatures): string {
   return '无需配置';
