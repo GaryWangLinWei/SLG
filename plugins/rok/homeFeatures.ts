@@ -144,6 +144,14 @@ export interface HomeFeatures {
   /** 已废弃:豆包 API Key/模型移出前端,由本地文件 ~/.slg-automation/quiz.json 提供;字段保留兼容旧配置 */
   quizDoubaoApiKey: string;
   quizDoubaoModel: string;
+  /** 联盟资源援助：功能总开关 */
+  resourceAidEnabled: boolean;
+  /** 联盟资源援助-目标坐标 X */
+  resourceAidX: number;
+  /** 联盟资源援助-目标坐标 Y */
+  resourceAidY: number;
+  /** 联盟资源援助-各资源援助数量（食物/木材/石料/金币） */
+  resourceAidCounts: { food: number; wood: number; stone: number; gold: number };
 }
 
 export const DEFAULT_HOME_FEATURES: HomeFeatures = {
@@ -253,6 +261,10 @@ export const DEFAULT_HOME_FEATURES: HomeFeatures = {
   switchProfileIds: ['', ''],
   quizDoubaoApiKey: '',
   quizDoubaoModel: '',
+  resourceAidEnabled: false,
+  resourceAidX: 0,
+  resourceAidY: 0,
+  resourceAidCounts: { food: 0, wood: 0, stone: 0, gold: 0 },
 
 };
 

@@ -29,3 +29,12 @@ describe('claim alliance territory', () => {
     expect(DEFAULT_HOME_FEATURES.claimAllianceTerritoryEnabled).toBe(false);
   });
 });
+
+describe('alliance resource aid', () => {
+  it('defaults resource aid fields', () => {
+    expect(DEFAULT_HOME_FEATURES.resourceAidEnabled).toBe(false);
+    expect(DEFAULT_HOME_FEATURES.resourceAidX).toBe(0);
+    expect(DEFAULT_HOME_FEATURES.resourceAidY).toBe(0);
+    expect(DEFAULT_HOME_FEATURES.resourceAidCounts).toEqual({ food: 0, wood: 0, stone: 0, gold: 0 });
+  });
+});
