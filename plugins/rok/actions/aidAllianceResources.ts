@@ -33,20 +33,21 @@ export const SLIDER_X_START = 743;
 export const SLIDER_X_END = 1206;
 
 export const AID_TEXT_SEARCH_REGION = { x: 100, y: 500, width: 660, height: 220 }; // 目标城市弹窗的按钮带
-/** 匹配中心 → 左按钮（资源援助）中心的偏移：模板含两按钮，中心在两按钮之间，资源援助在其左侧 140px */
-export const AID_TAP_OFFSET = { dx: -140, dy: 0 };
 export const CLOSE_AID_BUTTON = { x: 1368, y: 103 }; // 关闭援助面板
 export const CITY_TAP = { x: 800, y: 450 };          // 屏幕中心，点开目标城市
 /** 世界界面右上角出征队列计数 "x/5" 的 OCR 区域（同 gatherGem 的队伍数检测） */
 export const QUEUE_COUNT_REGION = { x: 1507, y: 169, width: 55, height: 31 };
 
 const TEMPLATE_DIR = getTemplatesDir();
-// 模板用"资源援助+增援"双按钮整区（546×81）：两者同底同形，单按钮模板区分度不足
-// （整按钮互比差异仅 ~7%）；双按钮整区同时校验弹窗类型，点错目标时按钮组不同会直接失配
-const AID_PAIR_TEMPLATE = path.join(TEMPLATE_DIR, 'btn_yuanzhu_pair.png');
+// 模板只含"资源"两个字（76×34）。两个约束：
+// 1. 区分度——增援按钮与资源援助同底同形，整按钮互比差异仅 ~7%，"资源"窄模板 ~14%；
+// 2. 匹配器步长——findImage 粗扫步长=模板宽/4、精扫半径 ±8，模板宽必须 ≤64-80px
+//    才能在搜索带内全覆盖漂移位置（双按钮整区 546px 宽时步长 136 > 滑动余地，永远够不着真位置，
+//    实测置信度卡在 0.733）。阈值 0.9：真实位置 ~0.98，增援按钮 ~0.86 被拒。
+const AID_TEXT_TEMPLATE = path.join(TEMPLATE_DIR, 'btn_ziyuan.png');
 const BTN_YUNSHU_TEMPLATE = path.join(TEMPLATE_DIR, 'btn_yunshu.png');
 const YUNSHU_THRESHOLD = 0.7;
-const AID_PAIR_THRESHOLD = 0.8;
+const AID_TEXT_THRESHOLD = 0.9;
 
 // 匹配失败时的调试截图目录（仅 dev / SLG_DEBUG_CAPTURE=1 写盘，约定同 readCurrentCoord）
 const YUANZHU_DEBUG_DIR = path.join(process.cwd(), 'temp', 'debug', 'yuanzhu');
@@ -163,20 +164,20 @@ export async function aidAllianceResources(
     await ctx.tap(CITY_TAP.x, CITY_TAP.y);
     await ctx.sleep(1);
 
-    // 步骤5：在弹窗按钮带内找"资源援助+增援"双按钮区，点匹配中心左偏 140px 即资源援助
-    let aid = await ctx.findImageWithLocation(AID_PAIR_TEMPLATE, AID_PAIR_THRESHOLD, undefined, undefined, undefined, AID_TEXT_SEARCH_REGION);
+    // 步骤5：在弹窗按钮带内找"资源"文字（位于资源援助按钮内），直接点匹配中心
+    let aid = await ctx.findImageWithLocation(AID_TEXT_TEMPLATE, AID_TEXT_THRESHOLD, undefined, undefined, undefined, AID_TEXT_SEARCH_REGION);
     if (!aid.found) {
       await ctx.sleep(1.5); // 慢速模拟器渲染延迟
-      aid = await ctx.findImageWithLocation(AID_PAIR_TEMPLATE, AID_PAIR_THRESHOLD, undefined, undefined, undefined, AID_TEXT_SEARCH_REGION);
+      aid = await ctx.findImageWithLocation(AID_TEXT_TEMPLATE, AID_TEXT_THRESHOLD, undefined, undefined, undefined, AID_TEXT_SEARCH_REGION);
     }
     if (!aid.found) {
       // 找不到就不盲点、不清次数——弹窗可能没弹出来或目标不是盟友，留给外层循环 30s 后整轮重试
-      ctx.log(`❌ 未找到资源援助按钮（目标城市弹窗可能未打开或目标非盟友），最佳置信度 ${aid.confidence.toFixed(3)}（阈值 ${AID_PAIR_THRESHOLD}），结束本轮，剩余: ${summarizeRemaining(remaining)}`);
+      ctx.log(`❌ 未找到资源援助按钮（目标城市弹窗可能未打开或目标非盟友），最佳置信度 ${aid.confidence.toFixed(3)}（阈值 ${AID_TEXT_THRESHOLD}），结束本轮，剩余: ${summarizeRemaining(remaining)}`);
       await dumpAidMissShot(ctx, aid.confidence);
       return remaining;
     }
-    ctx.log(`  找到资源援助按钮组 (${aid.x}, ${aid.y})，confidence=${aid.confidence.toFixed(3)}`);
-    await ctx.tap(aid.x + AID_TAP_OFFSET.dx, aid.y + AID_TAP_OFFSET.dy);
+    ctx.log(`  找到资源援助按钮 (${aid.x}, ${aid.y})，confidence=${aid.confidence.toFixed(3)}`);
+    await ctx.tap(aid.x, aid.y);
     await ctx.sleep(1);
 
     // 步骤6：拖滑动条到最大（普通分段 swipe 即可）
