@@ -2297,7 +2297,6 @@ export function useHomeLoop() {
           if (!await acquireLock()) continue;
           if (offlineActive) { releaseLock(); await sleep(30); continue; }
           await ensureGameRunning();
-          let completed = false;
           try {
             const createResult = await createTask(currentAccountId, 'com.rok.automation', 'aid-alliance-resources');
             if (createResult.success) {
@@ -2319,7 +2318,6 @@ export function useHomeLoop() {
                 const done = logs.some((l: string) => l.includes('=== 资源援助完成 ===')) ||
                   logs.some((l: string) => l.includes('没有需要运输的资源'));
                 if (done) {
-                  completed = true;
                   pushLog(`🤝 资源援助 完成，自动关闭开关`);
                   setFeatures((prev: typeof features) => ({ ...prev, resourceAidEnabled: false }));
                   markRoundDone('resource-aid');
@@ -2328,8 +2326,11 @@ export function useHomeLoop() {
             }
           } catch {} finally { releaseLock(); }
           if (isStopped()) break;
-          // 未完成（哨兵未出现，例如资源仍在运输中）：稍等后重试；已完成则开关已关，走顶部 idle 分支
-          if (!completed) { await sleep(30); continue; }
+          // 无论是否完成都让出宏任务再回门控：完成分支 setFeatures 是裸 useState setter，
+          // featuresRef.current 要等渲染后才刷新（约 479 行）；若同步回到门控会读到
+          // resourceAidEnabled 仍为 true，确定性冗余重跑一次（资源未运完时会双重运输）。
+          // sleep(30) 期间 React 完成调度渲染，门控复查即见到开关已关，走 idle 分支。
+          await sleep(30);
         }
       })();
 
