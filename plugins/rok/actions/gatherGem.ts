@@ -625,6 +625,8 @@ export interface DispatchResult {
   nextTeamIdx: number;
   hasPaging: boolean | null;
   allTeamsBusy: boolean;
+  /** 实际派出的队伍序号（供调用方留档头像） */
+  dispatchedTeam?: number;
 }
 
 /**
@@ -642,7 +644,8 @@ export async function dispatchToTeamPopup(
   nextTeamIdx: number,
   hasPaging: boolean | null,
   collectedCoords: string[],
-  teamPage: TeamPage = 'gather'
+  teamPage: TeamPage = 'gather',
+  opts?: { avatarBusy?: Set<number>; preknownIdle?: Set<number> }
 ): Promise<DispatchResult> {
   ctx.log(`  [6/7] 点击选择队伍按钮 (${SELECT_TEAM_BUTTON.x}, ${SELECT_TEAM_BUTTON.y})`);
   await ctx.tapRect(SELECT_TEAM_BUTTON_RECT.x1, SELECT_TEAM_BUTTON_RECT.y1, SELECT_TEAM_BUTTON_RECT.x2, SELECT_TEAM_BUTTON_RECT.y2);
@@ -687,8 +690,23 @@ export async function dispatchToTeamPopup(
   let dispatched = false;
   let allTeamsBusy = false;
   let newNextTeamIdx = nextTeamIdx;
+  let dispatchedTeam: number | undefined;
 
+  // 头像预检结果：在外（忙）的队伍直接跳过；确认空闲的排前面优先尝试
+  const order: number[] = [];
   for (let ti = nextTeamIdx; ti < teams.length; ti++) {
+    const t = teams[ti];
+    if (opts?.avatarBusy?.has(t)) {
+      ctx.log(`  [预检] 队伍${t}仍在城外，跳过`);
+      continue;
+    }
+    order.push(ti);
+  }
+  if (opts?.preknownIdle && opts.preknownIdle.size > 0) {
+    order.sort((a, b) => (opts.preknownIdle!.has(teams[b]) ? 1 : 0) - (opts.preknownIdle!.has(teams[a]) ? 1 : 0));
+  }
+
+  for (const ti of order) {
     const tryTeam = teams[ti];
     const teamBtn = teamButtons[tryTeam];
     if (!teamBtn) {
@@ -752,6 +770,7 @@ export async function dispatchToTeamPopup(
     }
 
     dispatched = true;
+    dispatchedTeam = tryTeam;
     break;
   }
 
@@ -761,7 +780,7 @@ export async function dispatchToTeamPopup(
     await ctx.sleep(0.5);
   }
 
-  return { dispatched, nextTeamIdx: newNextTeamIdx, hasPaging, allTeamsBusy };
+  return { dispatched, nextTeamIdx: newNextTeamIdx, hasPaging, allTeamsBusy, dispatchedTeam };
 }
 
 export interface GemGatherOutcome {

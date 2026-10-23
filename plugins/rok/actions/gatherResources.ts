@@ -65,6 +65,8 @@ async function readCurrentLevel(ctx: PluginContext, type: string): Promise<numbe
 const TEMPLATE_DIR = getTemplatesDir();
 const PAGE_INDICATOR_TEMPLATE = path.join(TEMPLATE_DIR, 'btn_page_indicator.png');
 const ADD_TEAM_BTN_TEMPLATE = path.join(TEMPLATE_DIR, 'AddTeamBtn.png');
+// 采集搜索面板的「搜索」按钮：消失 = 搜索触发（面板关闭）
+const BTN_CAIJI_SEARCH_TEMPLATE = path.join(TEMPLATE_DIR, 'btn_caiji_search.png');
 
 export interface GatherTask {
   type: string;
@@ -122,7 +124,8 @@ export async function gatherSingleResource(
   hasPaging: boolean | null = null,
   teamPage: TeamPage = 'gather',
   idleTeams: Set<number> | null = null,
-  probeTeams: number[] = []
+  probeTeams: number[] = [],
+  preknownIdle: Set<number> = new Set()
 ): Promise<GatherSingleResult> {
   const rc = config.resourceCollect;
   const rt = rc.resourceTypes[task.type];
@@ -211,11 +214,23 @@ export async function gatherSingleResource(
 
   while (currentLevel >= 1) {
     ctx.log(`  [5/9] 搜索 Lv.${currentLevel} (${searchX}, ${searchY})`);
-    const stateResult = buttonRects
-      ? await ctx.checkButtonStateChangeRect(buttonRects.search.x1, buttonRects.search.y1, buttonRects.search.x2, buttonRects.search.y2, 0.05)
-      : await ctx.checkButtonStateChange(searchX, searchY, 100, 40, 0.05);
-
-    if (stateResult.changed) {
+    // 模板消失检测：搜索按钮是青蓝色，点后面的地图颜色相近，像素变化率不可靠
+    // （实测差异仅 5%，贴阈值）。按钮还在 = 未搜到；消失 = 面板关闭 = 搜到了
+    if (buttonRects) await ctx.tapRect(buttonRects.search.x1, buttonRects.search.y1, buttonRects.search.x2, buttonRects.search.y2);
+    else await ctx.tap(searchX, searchY);
+    await ctx.sleep(1);
+    const probe = buttonRects
+      ? { x: buttonRects.search.x1 - 40, y: buttonRects.search.y1 - 40, width: buttonRects.search.x2 - buttonRects.search.x1 + 80, height: buttonRects.search.y2 - buttonRects.search.y1 + 80 }
+      : { x: searchX - 95, y: searchY - 45, width: 280, height: 130 };
+    let stillThere = { found: false, confidence: 0 };
+    try {
+      stillThere = await ctx.findImageWithLocation(BTN_CAIJI_SEARCH_TEMPLATE, 0.7, [1.0], false, undefined, probe);
+    } catch (e) {
+      ctx.log(`  [5/9] 搜索按钮探测异常，按未搜到处理: ${(e as Error).message}`);
+    }
+    if (stillThere.found) {
+      ctx.log(`  ❌ Lv.${currentLevel} 搜索未触发（按钮仍可见 conf=${stillThere.confidence.toFixed(3)}）`);
+    } else {
       if (currentLevel < task.level) {
         ctx.log(`  Lv.${task.level} 未搜索到，降级至 Lv.${currentLevel} 搜索成功`);
       }
@@ -304,10 +319,14 @@ export async function gatherSingleResource(
 
   // Step 7.7: 首次打开队伍面板时，一次性探测所有目标队伍是否可用，
   // 避免后续忙队伍重复走前 7 步。探测靠点击按钮后是否有选中状态变化判断（不点行军，安全）。
+  // 注意选中态是粘性的：点忙队不会切换选中，点空闲队会切走——
+  // 探测结束后，选中态一定停在「最后一个探测为空闲的队伍」上（selectedAfterProbe）。
   const teamButtons = getTeamButtons(hasPaging);
+  let selectedAfterProbe: number | null = null; // 探测结束时的选中队伍（null = 没探测过/面板已重开）
   if (idleTeams === null) {
-    idleTeams = new Set<number>();
-    const teamsToProbe = probeTeams.length > 0 ? probeTeams : [task.team];
+    // 头像预检已确认空闲的队伍直接计入，不再像素探测（无档案的队伍照旧探测）
+    idleTeams = new Set<number>(preknownIdle);
+    const teamsToProbe = (probeTeams.length > 0 ? probeTeams : [task.team]).filter(n => !preknownIdle.has(n));
     ctx.log(`  [探测] 检查目标队伍 ${teamsToProbe.join(',')} 是否空闲...`);
     for (const num of teamsToProbe) {
       const btn = teamButtons[num];
@@ -315,12 +334,13 @@ export async function gatherSingleResource(
       const res = await ctx.checkButtonStateChange(btn.x, btn.y, 150, 50, 0.1);
       if (res.changed) {
         idleTeams.add(num);
+        selectedAfterProbe = num;
         ctx.log(`  [探测] 队伍${num} 空闲 (变化率 ${(res.diffPercentage * 100).toFixed(1)}%)`);
       } else {
         ctx.log(`  [探测] 队伍${num} 忙，跳过 (变化率 ${(res.diffPercentage * 100).toFixed(1)}%)`);
       }
     }
-    ctx.log(`  [探测] 空闲队伍: [${[...idleTeams].join(',')}]`);
+    ctx.log(`  [探测] 空闲队伍: [${[...idleTeams].join(',')}]，当前选中: ${selectedAfterProbe ?? '无'}`);
 
     if (!idleTeams.has(task.team)) {
       ctx.log(`  ⚠️ 当前队伍${task.team}忙，关闭面板（已记录可用队伍供后续使用）`);
@@ -339,10 +359,25 @@ export async function gatherSingleResource(
     return { success: false, hasPaging: hasPaging ?? false, idleTeams };
   }
 
-  // 探测阶段可能最后选中了别的空闲队，这里重新选中本任务队伍
+  // 选中态处理：探测刚结束时面板上选中的是 selectedAfterProbe（最后一个探测空闲的队）。
+  // - 本队已是选中态 → 直接行军
+  // - 本队不是选中态 → 点本队按钮切走选中；点击无变化 = 本队实际不可用（探测误报闲），
+  //   此时选中态仍停在别的队上，绝不能点行军
+  // - 非首次调用（面板重开，无残留选中）→ selectedAfterProbe 为 null，走点击+验证
   ctx.log(`  [8/9] 选择队伍 ${task.team}...`);
-  await ctx.tap(teamBtn.x, teamBtn.y);
-  await ctx.sleep(0.5);
+  if (selectedAfterProbe === task.team) {
+    ctx.log(`  [8/9] 队伍${task.team}已在探测时选中，直接行军`);
+  } else {
+    const sel = await ctx.checkButtonStateChange(teamBtn.x, teamBtn.y, 150, 50, 0.1);
+    ctx.log(`  [8/9] 选中变化率 ${(sel.diffPercentage * 100).toFixed(1)}%, changed: ${sel.changed}`);
+    if (!sel.changed) {
+      ctx.log(`  ⚠️ 队伍${task.team}不可用（点击无选中变化，探测误报闲），禁止行军，关闭面板`);
+      if (idleTeams) idleTeams.delete(task.team); // 修正探测误报，本轮不再尝试该队
+      await ctx.tap(CLOSE_POPUP_BUTTON.x, CLOSE_POPUP_BUTTON.y);
+      await ctx.sleep(0.5);
+      return { success: false, hasPaging: hasPaging!, idleTeams };
+    }
+  }
 
   // Step 9: Team available, click march button
   ctx.log(`  [9/9] 点击行军按钮 (${MARCH_BUTTON.x}, ${MARCH_BUTTON.y})`);

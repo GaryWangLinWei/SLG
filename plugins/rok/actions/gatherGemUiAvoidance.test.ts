@@ -89,6 +89,9 @@ describe('verifyGemAtCenter 模板兜底', () => {
   test('bigGem 未命中时，中心区域模板命中仍确认成功', async () => {
     const ctx = {
       log: jest.fn(),
+      // verifyGemAtCenter 现在先 getScreenshot 送检帧，再 detectBigGemImage
+      getScreenshot: jest.fn().mockResolvedValue(Buffer.alloc(8)),
+      detectBigGemImage: jest.fn().mockResolvedValue([]),
       detectBigGemWithScreenshot: jest.fn().mockResolvedValue([]),
       findImageWithLocation: jest.fn()
         .mockResolvedValueOnce({ found: true, x: 800, y: 450, confidence: 0.82 }),
@@ -135,6 +138,9 @@ describe('searchAndClickGem UI 避让接线', () => {
       tap: jest.fn().mockResolvedValue(undefined),
       tapRect: jest.fn().mockResolvedValue(undefined),
       detectBigGemWithScreenshot: jest.fn().mockResolvedValue([]),
+      // verifyGemAtCenter 先 getScreenshot 送检帧，再 detectBigGemImage
+      getScreenshot: jest.fn().mockResolvedValue(Buffer.alloc(8)),
+      detectBigGemImage: jest.fn().mockResolvedValue([]),
     } as any;
   }
 

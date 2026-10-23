@@ -5,7 +5,8 @@ import { ensureInWorld } from '../utils/location';
 import { ensureTeamPage, TeamPage } from '../utils/teamPage';
 import { ocrService } from '../../../core/ocr/OcrService';
 import { handleMarchWithStamina } from '../utils/stamina';
-import { captureQueueStrip, captureTeamAvatar, checkTeamStatusInStrip } from '../utils/teamQueueAvatar';
+import { captureQueueStrip, captureTeamAvatar, checkTeamStatusInStrip, locateAvatarOnScreen } from '../utils/teamQueueAvatar';
+import { detectTeamStates } from '../utils/teamStateDetection';
 import { treatWoundedInCity } from '../utils/treatment';
 import * as path from 'path';
 import * as fsp from 'fs/promises';
@@ -138,6 +139,39 @@ export interface RallyFortOutcome {
   foundLevel?: number;
 }
 
+/**
+ * 城寨预检的占用+状态判定：头像定位（任意槽位）+ state.onnx 徽章状态确认。
+ * 徽章颜色分类在橙/红背景图标上不可靠（橙色图标背景本身占比就超阈值，会被误判成返程箭头），
+ * onnx 的 back 类只认返程箭头形态。onnx 给不出候选时回退颜色判定。
+ */
+async function classifyTeamStateByOnnx(
+  ctx: PluginContext,
+  stripPath: string,
+  accountId: string,
+  team: number,
+): Promise<{ busy: boolean; state: 'march_or_rally' | 'returning' | 'unknown' }> {
+  const st = await checkTeamStatusInStrip(ctx, stripPath, accountId, team);
+  if (!st.busy || !st.matchRect) return { busy: st.busy, state: st.state };
+  try {
+    const avatar = locateAvatarOnScreen(st.matchRect);
+    const badge = { x: avatar.x + 23, y: avatar.y + 32 }; // 徽章在头像右下
+    const states = await detectTeamStates(ctx, ['back', 'totarget', 'caiji', 'zhuzha']);
+    const near = states.filter(s => Math.abs(s.x - badge.x) <= 70 && Math.abs(s.y - badge.y) <= 70);
+    if (near.some(s => s.state === 'back')) {
+      ctx.log(`  [预检] 队伍${team} onnx 徽章=back → 返程`);
+      return { busy: true, state: 'returning' };
+    }
+    if (near.length > 0) {
+      ctx.log(`  [预检] 队伍${team} onnx 徽章=${near[0].state} → 非返程`);
+      return { busy: true, state: 'march_or_rally' };
+    }
+    ctx.log(`  [预检] 队伍${team} onnx 无徽章状态候选，回退颜色判定 (${st.state})`);
+  } catch (e) {
+    ctx.log(`  [预检] 队伍${team} onnx 状态检测异常，回退颜色判定: ${(e as Error).message}`);
+  }
+  return { busy: st.busy, state: st.state };
+}
+
 export async function rallyFort(
   ctx: PluginContext,
   config: RokConfig,
@@ -174,14 +208,14 @@ export async function rallyFort(
   if (accountId) {
     try {
       beforeStrip = await captureQueueStrip(ctx);
-      const pre = await checkTeamStatusInStrip(ctx, beforeStrip, accountId, team);
+      const pre = await classifyTeamStateByOnnx(ctx, beforeStrip, accountId, team);
       if (pre.busy) {
         // 返程中且启用备用队伍：主队马上回城，直接用备用队伍发起集结
         if (pre.state === 'returning' && fallbackTeamEnabled && fallbackTeamNum !== team) {
           // 备用队伍也做一次占用预检：头像命中且非返程 → 备用队也忙，跳过
           let fallbackUsable = true;
           try {
-            const fbPre = await checkTeamStatusInStrip(ctx, beforeStrip, accountId, fallbackTeamNum);
+            const fbPre = await classifyTeamStateByOnnx(ctx, beforeStrip, accountId, fallbackTeamNum);
             if (fbPre.busy && fbPre.state === 'march_or_rally') {
               ctx.log(`  ⏭️ 备用队伍${fallbackTeamNum}也在集结/行军中，跳过本轮`);
               fallbackUsable = false;
@@ -207,7 +241,7 @@ export async function rallyFort(
       } else if (fallbackTeamEnabled && fallbackTeamNum !== team) {
         // 主队空闲：每玩家同时只能有一队在集结/行军，备用队在集结/行军时主队发起必失败
         try {
-          const fbPre = await checkTeamStatusInStrip(ctx, beforeStrip, accountId, fallbackTeamNum);
+          const fbPre = await classifyTeamStateByOnnx(ctx, beforeStrip, accountId, fallbackTeamNum);
           if (fbPre.busy && fbPre.state === 'march_or_rally') {
             ctx.log(`  ⏭️ 备用队伍${fallbackTeamNum}正在集结/行军中（同时只能一队集结），跳过本轮`);
             cleanupStrip();

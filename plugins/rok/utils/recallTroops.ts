@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import { getTemplatesDir } from '../../../core/resourcePath';
 import { scoreZhuzhaRing, ZHUZHA_RING_RECT, ZHUZHA_RING_RECT_RAISED, ZhuzhaSlot } from './zhuzhaRing';
 import { ensureInCity } from './location';
+import { captureQueueStrip, locateAttackTeamInStrip, locateAvatarOnScreen } from './teamQueueAvatar';
 import { detectTeamStates, DetectedState } from './teamStateDetection';
 
 const TEMPLATE_DIR = getTemplatesDir();
@@ -49,8 +50,42 @@ export async function detectTopZhuzha(ctx: PluginContext, raised: boolean = fals
   }
 }
 
-/** 召回驻扎部队（点开最上方驻扎队伍并召回部队）。raised=true：图像识别模式抬高视野后，圆环在下移位 (1557,297) */
-export async function recallTopGarrison(ctx: PluginContext, raised: boolean = false): Promise<boolean> {
+/** 召回驻扎部队（点开最上方驻扎队伍并召回部队）。raised=true：图像识别模式抬高视野后，圆环在下移位 (1557,297)。
+ *  定位优先混合判定（打野档案头像定位本队 + onnx 帐篷确认，队伍可在任意槽位，取最靠上者）；
+ *  无档案/未命中回退蓝环比对。accountId 为空（旧调用方未传）时直接走蓝环。 */
+export async function recallTopGarrison(ctx: PluginContext, raised: boolean = false, accountId: string = ''): Promise<boolean> {
+  if (accountId) {
+    try {
+      const strip = await captureQueueStrip(ctx);
+      try {
+        const zhuzha = await detectTeamStates(ctx, ['zhuzha']);
+        const stationed: Array<{ team: number; avatarPos: { x: number; y: number } }> = [];
+        for (let team = 1; team <= 7; team++) {
+          const loc = await locateAttackTeamInStrip(ctx, strip, accountId, team);
+          if (!loc.found || !loc.rect) continue;
+          const avatarPos = locateAvatarOnScreen(loc.rect);
+          const near = zhuzha.find(s => Math.abs(s.x - (avatarPos.x + 23)) <= 60 && Math.abs(s.y - (avatarPos.y + 32)) <= 60);
+          if (near) stationed.push({ team, avatarPos });
+        }
+        if (stationed.length > 0) {
+          stationed.sort((a, b) => a.avatarPos.y - b.avatarPos.y);
+          const top = stationed[0];
+          ctx.log(`  [召回] 混合定位驻扎队伍${top.team} (${top.avatarPos.x},${top.avatarPos.y})，点击`);
+          await ctx.tap(top.avatarPos.x, top.avatarPos.y);
+          await ctx.sleep(1.5);
+          ctx.log(`  点击召回部队 (${RECALL_BUTTON.x},${RECALL_BUTTON.y})`);
+          await ctx.tap(RECALL_BUTTON.x, RECALL_BUTTON.y);
+          await ctx.sleep(1.5);
+          return true;
+        }
+        ctx.log(`  [召回] 头像未找到驻扎中的打野队伍，回退蓝环检测`);
+      } finally {
+        await fsp.unlink(strip).catch(() => {});
+      }
+    } catch (e) {
+      ctx.log(`  [召回] 头像定位异常，回退蓝环: ${(e as Error).message}`);
+    }
+  }
   const found = await detectTopZhuzha(ctx, raised);
   if (!found) {
     ctx.log(`  ⚠️ 未在最上方槽位找到驻扎队伍，跳过召回`);

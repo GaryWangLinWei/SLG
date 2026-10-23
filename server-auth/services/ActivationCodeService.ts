@@ -599,7 +599,10 @@ export function extendAllUsers(days: number, idleDays: number, dryRun: boolean):
 }
 
 // 查询激活码信息（不消耗，仅用于续费前确认）
-export function previewCode(code: string) {
+export function previewCode(code: string): {
+  success: boolean; error?: string; durationDays?: number; tier?: 'basic' | 'pro';
+  rebindable?: boolean; remainingMs?: number;
+} {
   const activationCode = getCode(code);
   if (!activationCode) {
     return { success: false, error: '激活码不存在' };
@@ -608,7 +611,21 @@ export function previewCode(code: string) {
     return { success: false, error: '激活码已被吊销' };
   }
   if (activationCode.status === 'used') {
-    return { success: false, error: '激活码已被使用' };
+    // 解绑过且未过期的码可在新设备重绑（useCode 同 tier 叠加剩余时长），预览不应拦截
+    if (activationCode.last_unbound_at == null) {
+      return { success: false, error: '激活码已被使用' };
+    }
+    if (activationCode.expires_at && activationCode.expires_at <= Date.now()) {
+      return { success: false, error: '许可证已过期' };
+    }
+    const remainingMs = Math.max(0, (activationCode.expires_at || 0) - Date.now());
+    return {
+      success: true,
+      tier: activationCode.tier || 'basic',
+      rebindable: true,
+      remainingMs,
+      durationDays: Math.ceil(remainingMs / 86400000),
+    };
   }
 
   return {

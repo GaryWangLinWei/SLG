@@ -29,6 +29,13 @@ export const ICON_SLOTS = [217, 314, 411, 508, 605].map(top => ({
 export const FACE_OFFSET = { x: 8, y: 7 };
 export const FACE_SIZE = 56;
 
+/**
+ * 采集类功能（城外资源采集 / 采集分享矿）的头像识别开关。
+ * 2026-10-22 暂时关闭：这两条流程恢复为原来的「像素探测选队 + onnx 最上方驻扎定位」，
+ * 不再做队列条预检/留档。实现与调用点都保留，需要恢复时改回 true 即可。
+ */
+export const GATHER_AVATAR_ENABLED = false;
+
 /** 队伍仍在外的判定阈值 */
 const BUSY_THRESHOLD = 0.7;
 /** 槽位与派出前画面匹配低于此值 → 视为新出现的图标 */
@@ -69,27 +76,56 @@ export async function captureQueueStrip(ctx: PluginContext): Promise<string> {
 /**
  * 按徽章颜色分类队伍状态：橙箭头=返程，蓝旗/绿脚印/红叉(攻击)=行军或交战中。
  * faceRect 为"脸部模板"在 stripPath 图片内的匹配位置（56×56）。
+ *
+ * 只采徽章本体：先在脸部右下区域找徽章的白色图案（所有徽章都有白色图标），
+ * 以其为中心只采样 16×16 的徽章圆盘——图标背景（橙/红等）不再进入样本，
+ * 修掉"橙色背景被误判成返程"的问题。找不到白色图案时退回整区域统计。
  */
 export async function classifyBadgeState(stripPath: string, faceRect: { x: number; y: number; width: number; height: number }): Promise<TeamQueueState> {
   const size = Math.round(faceRect.width * BADGE_REL.size);
+  const regionLeft = Math.round(faceRect.x + faceRect.width * BADGE_REL.x);
+  const regionTop = Math.round(faceRect.y + faceRect.height * BADGE_REL.y);
   const { data, info } = await sharp(stripPath)
-    .extract({
-      left: Math.round(faceRect.x + faceRect.width * BADGE_REL.x),
-      top: Math.round(faceRect.y + faceRect.height * BADGE_REL.y),
-      width: size,
-      height: size,
-    })
+    .extract({ left: regionLeft, top: regionTop, width: size, height: size })
     .raw().toBuffer({ resolveWithObject: true });
-  let orange = 0, blue = 0, green = 0, red = 0, total = 0;
-  for (let i = 0; i < data.length; i += info.channels) {
-    const r = data[i], g = data[i + 1], b = data[i + 2];
-    total++;
-    if (r > 180 && g > 90 && g < 190 && b < 110 && r - b > 100) orange++;
-    else if (b > 140 && b - r > 60) blue++;
-    else if (g > 130 && g - r > 50 && g - b > 50) green++;
-    else if (r > 170 && g < 90 && b < 90) red++;
+
+  // 在区域右下 60% 找白色图案块（徽章白色图标），取白色像素最密的 10×10 窗口中心
+  const searchX0 = Math.floor(size * 0.35);
+  const searchY0 = Math.floor(size * 0.35);
+  let bestCx = -1, bestCy = -1, bestWhite = 0;
+  for (let wy = searchY0; wy <= size - 10; wy += 2) {
+    for (let wx = searchX0; wx <= size - 10; wx += 2) {
+      let white = 0;
+      for (let y = wy; y < wy + 10; y++) {
+        for (let x = wx; x < wx + 10; x++) {
+          const i = (y * size + x) * info.channels;
+          if (Math.min(data[i], data[i + 1], data[i + 2]) >= 190) white++;
+        }
+      }
+      if (white > bestWhite) { bestWhite = white; bestCx = wx + 5; bestCy = wy + 5; }
+    }
   }
-  // 按彩色像素归一化：总占比会被红披风/地图背景稀释（城内放大态橙仅 13% 总占比）
+
+  // 采样范围：有白色图案 → 只采徽章圆盘 16×16；否则退回整区域
+  let sx0 = 0, sy0 = 0, sw = size, sh = size;
+  if (bestWhite >= 12) {
+    sw = 16; sh = 16;
+    sx0 = Math.max(0, Math.min(size - sw, bestCx - 8));
+    sy0 = Math.max(0, Math.min(size - sh, bestCy - 8));
+  }
+
+  let orange = 0, blue = 0, green = 0, red = 0, total = 0;
+  for (let y = sy0; y < sy0 + sh; y++) {
+    for (let x = sx0; x < sx0 + sw; x++) {
+      const i = (y * size + x) * info.channels;
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      total++;
+      if (r > 180 && g > 90 && g < 190 && b < 110 && r - b > 100) orange++;
+      else if (b > 140 && b - r > 60) blue++;
+      else if (g > 130 && g - r > 50 && g - b > 50) green++;
+      else if (r > 170 && g < 90 && b < 90) red++;
+    }
+  }
   const colored = orange + blue + green + red;
   if (colored / total < BADGE_COLORED_MIN) return 'unknown';
   if (orange / colored > BADGE_SHARE_THRESHOLD) return 'returning';
@@ -98,32 +134,194 @@ export async function classifyBadgeState(stripPath: string, faceRect: { x: numbe
 }
 
 /**
- * 判断队伍是否仍在外，并识别状态（返程/行军集结）。
- * 无存档时返回 { busy: false }（放行，不影响首次流程）。
+ * 按模板路径判断队伍是否仍在外，并识别状态（返程/行军集结）。
+ * 无存档时返回 { busy: false, hasArchive: false }（放行，不影响首次流程）。
+ */
+export interface AvatarStripStatus {
+  busy: boolean;
+  state: TeamQueueState;
+  /** 是否存在头像存档（false = 从未建档，调用方应走旧探测兜底） */
+  hasArchive: boolean;
+  /** 命中位置（条带内），用于多队同统领的消歧 */
+  matchRect?: { x: number; y: number; width: number; height: number };
+  confidence?: number;
+}
+
+export async function checkAvatarInStrip(
+  ctx: Pick<PluginContext, 'log'>,
+  stripPath: string,
+  tplPath: string,
+  label: string,
+  withState: boolean = true,
+): Promise<AvatarStripStatus> {
+  try {
+    await fsp.access(tplPath);
+  } catch {
+    return { busy: false, state: 'unknown', hasArchive: false }; // 无存档，放行
+  }
+  const r = await vision.findImage(stripPath, tplPath, BUSY_THRESHOLD, [0.9, 1.0, 1.1]);
+  if (!r.found) {
+    ctx.log(`  [预检] ${label} 头像匹配 conf=${r.confidence.toFixed(3)} → 队伍空闲`);
+    return { busy: false, state: 'unknown', hasArchive: true, confidence: r.confidence };
+  }
+  let state: TeamQueueState = 'unknown';
+  if (withState) {
+    try {
+      state = await classifyBadgeState(stripPath, r.rect);
+    } catch { /* 徽章分类失败不阻塞，按 unknown 处理 */ }
+  }
+  ctx.log(`  [预检] ${label} 头像匹配 conf=${r.confidence.toFixed(3)} → 队伍仍在外${withState ? ` (${state})` : ''}`);
+  return { busy: true, state, hasArchive: true, matchRect: r.rect, confidence: r.confidence };
+}
+
+/**
+ * 判断队伍是否仍在外，并识别状态（返程/行军集结）。城寨档案。
  */
 export async function checkTeamStatusInStrip(
   ctx: Pick<PluginContext, 'log'>,
   stripPath: string,
   accountId: string | number,
   team: number,
-): Promise<{ busy: boolean; state: TeamQueueState }> {
-  const tpl = avatarPathFor(accountId, team);
+): Promise<{ busy: boolean; state: TeamQueueState; matchRect?: { x: number; y: number; width: number; height: number }; confidence?: number }> {
+  const { busy, state, matchRect, confidence } = await checkAvatarInStrip(ctx, stripPath, avatarPathFor(accountId, team), `队伍${team}`);
+  return { busy, state, matchRect, confidence };
+}
+
+/**
+ * 判断采集队伍是否仍在外。采集档案（独立于城寨）。
+ * 只判在外/空闲，不做徽章状态分类——采集不关心返程与否，在外即跳过。
+ * hasArchive=false 表示未建档，调用方应走旧的像素探测兜底。
+ */
+export async function checkGatherTeamStatusInStrip(
+  ctx: Pick<PluginContext, 'log'>,
+  stripPath: string,
+  accountId: string | number,
+  team: number,
+): Promise<AvatarStripStatus> {
+  return checkAvatarInStrip(ctx, stripPath, gatherAvatarPathFor(accountId, team), `采集队伍${team}`, false);
+}
+
+/** 判定"同一图标被多队模板命中"的邻近距离（图标 72px，取 48px；槽位间距 97px 不会误伤相邻图标） */
+const HERO_CONFLICT_DISTANCE = 48;
+/** 置信度差超过此值才认为高者是图标真正的主人；接近则无法区分归属 */
+const HERO_CONFLICT_CONF_GAP = 0.1;
+
+/**
+ * 找出所有"新增"图标槽位（与 before 条带匹配 conf 低于阈值）。
+ * 多选出征时会有多个新图标；返回按槽位序号（从上到下）排序。
+ */
+export async function detectNewIconSlots(afterPath: string, beforePath: string): Promise<number[]> {
+  const out: number[] = [];
+  for (let i = 0; i < ICON_SLOTS.length; i++) {
+    const s = ICON_SLOTS[i];
+    const cand = path.join(path.dirname(afterPath), `slot_${i}_${Date.now()}.png`);
+    await sharp(afterPath).extract({ left: s.left, top: s.top, width: s.width, height: s.height }).toFile(cand);
+    try {
+      const r = await vision.findImage(beforePath, cand, 0, [1.0]);
+      if (r.confidence < NEW_ICON_CONF_MAX) out.push(i);
+    } finally {
+      await fsp.unlink(cand).catch(() => {});
+    }
+  }
+  return out;
+}
+
+/**
+ * 多选出征留档：所有队伍同时出征、状态一致，取最上方（第一个）新增图标
+ * 裁脸存到 {accountId}_attack_team0.png，作为整批队伍的状态代表。
+ */
+export async function captureFirstMultiTeamAvatar(
+  ctx: PluginContext,
+  accountId: string | number,
+  beforeStripPath: string,
+): Promise<boolean> {
+  const destPath = attackAvatarPathFor(accountId, 0);
+  await ctx.sleep(2); // 等队列图标出现
+  const afterPath = await captureQueueStrip(ctx);
+  try {
+    const slots = await detectNewIconSlots(afterPath, beforeStripPath);
+    if (slots.length === 0) {
+      ctx.log(`  [留档] 未检测到新队列图标，跳过多选留档`);
+      return false;
+    }
+    const slot = Math.min(...slots); // 最上方 = 派出的第一个队伍
+    const s = ICON_SLOTS[slot];
+    await fsp.mkdir(path.dirname(destPath), { recursive: true });
+    const face = await sharp(afterPath)
+      .extract({ left: s.left + FACE_OFFSET.x, top: s.top + FACE_OFFSET.y, width: FACE_SIZE, height: FACE_SIZE })
+      .raw().toBuffer({ resolveWithObject: true });
+    for (let y = FACE_SIZE - 24; y < FACE_SIZE; y++) {
+      for (let x = FACE_SIZE - 24; x < FACE_SIZE; x++) {
+        face.data[(y * FACE_SIZE + x) * face.info.channels + 3] = 0; // 徽章区置透明
+      }
+    }
+    await sharp(face.data, { raw: { width: face.info.width, height: face.info.height, channels: face.info.channels } })
+      .png()
+      .toFile(destPath);
+    ctx.log(`  [留档] 多选队伍头像已保存 (第一个队伍，槽位${slot + 1})`);
+    return true;
+  } finally {
+    await fsp.unlink(afterPath).catch(() => {});
+  }
+}
+
+/**
+ * 在队列条中定位打野队伍的头像（不做状态判断）。
+ * 无档案 → { found:false }。状态判断由调用方完成（青色徽章无法区分行军/驻扎，
+ * 打野的驻扎判定走「头像定位 + state.onnx zhuzha 帐篷确认」的混合方案）。
+ */
+export async function locateAttackTeamInStrip(
+  ctx: Pick<PluginContext, 'log'>,
+  stripPath: string,
+  accountId: string | number,
+  team: number,
+): Promise<{ found: boolean; rect?: { x: number; y: number; width: number; height: number }; confidence?: number }> {
+  const tpl = attackAvatarPathFor(accountId, team);
   try {
     await fsp.access(tpl);
   } catch {
-    return { busy: false, state: 'unknown' }; // 无存档，放行
+    return { found: false };
   }
   const r = await vision.findImage(stripPath, tpl, BUSY_THRESHOLD, [0.9, 1.0, 1.1]);
   if (!r.found) {
-    ctx.log(`  [预检] 队伍${team} 头像匹配 conf=${r.confidence.toFixed(3)} → 队伍空闲`);
-    return { busy: false, state: 'unknown' };
+    ctx.log(`  [定位] 打野队伍${team} 头像未匹配 conf=${r.confidence.toFixed(3)}`);
+    return { found: false, confidence: r.confidence };
   }
-  let state: TeamQueueState = 'unknown';
-  try {
-    state = await classifyBadgeState(stripPath, r.rect);
-  } catch { /* 徽章分类失败不阻塞，按 unknown 处理 */ }
-  ctx.log(`  [预检] 队伍${team} 头像匹配 conf=${r.confidence.toFixed(3)} → 队伍仍在外 (${state})`);
-  return { busy: true, state };
+  return { found: true, rect: r.rect, confidence: r.confidence };
+}
+
+/** 条带内 rect → 屏幕坐标（取中心）。offsetY：抬视野（raised）后右侧队伍列整体下移约 32px */
+export function locateAvatarOnScreen(
+  matchRect: { x: number; y: number; width: number; height: number },
+  offsetY: number = 0,
+): { x: number; y: number } {
+  return {
+    x: QUEUE_STRIP_REGION.x + Math.round(matchRect.x + matchRect.width / 2),
+    y: QUEUE_STRIP_REGION.y + Math.round(matchRect.y + matchRect.height / 2) + offsetY,
+  };
+}
+
+/**
+ * 多队同统领消歧：一个统领同时只能带一支行军队伍。若队伍 A、B 的模板命中了
+ * 同一个图标位置且 B 明显更可信，则图标属于 B，A 必然空闲。
+ * 返回应从"忙"降级为"空闲"的队伍集合；置信度接近的组不动，交由像素探测兜底。
+ */
+export function resolveSharedHeroConflicts(
+  statuses: Array<{ team: number; busy: boolean; confidence?: number; matchRect?: { x: number; y: number } }>,
+): Set<number> {
+  const demoted = new Set<number>();
+  const busy = statuses.filter(s => s.busy && s.matchRect && s.confidence !== undefined);
+  for (const a of busy) {
+    for (const b of busy) {
+      if (a.team === b.team) continue;
+      if (Math.abs(a.matchRect!.x - b.matchRect!.x) > HERO_CONFLICT_DISTANCE) continue;
+      if (Math.abs(a.matchRect!.y - b.matchRect!.y) > HERO_CONFLICT_DISTANCE) continue;
+      if ((b.confidence as number) - (a.confidence as number) > HERO_CONFLICT_CONF_GAP) {
+        demoted.add(a.team);
+      }
+    }
+  }
+  return demoted;
 }
 
 /**
@@ -166,7 +364,52 @@ export async function detectNewIconSlot(afterPath: string, beforePath: string): 
 
 /**
  * 派出成功后留档队伍头像：对比派出前后的队列条找新图标，
- * 截其脸部区域存到 ~/.slg-automation/avatars/{accountId}_team{team}.png。
+ * 截其脸部区域存到指定路径。城寨与采集各自的公开封装都走这里。
+ */
+async function captureAvatarTo(
+  ctx: PluginContext,
+  destPath: string,
+  label: string,
+  beforeStripPath: string,
+): Promise<boolean> {
+  await ctx.sleep(2); // 等队列图标出现
+  const afterPath = await captureQueueStrip(ctx);
+  try {
+    const slot = await detectNewIconSlot(afterPath, beforeStripPath);
+    // 调试留底：覆盖式保存建档瞬间的队列条截图（每标签只留最新），用于排查错档
+    try {
+      const dbg = path.join(path.dirname(destPath), `_debug_after_${path.basename(destPath)}`);
+      await fsp.copyFile(afterPath, dbg);
+    } catch { /* 忽略 */ }
+    if (slot === null) {
+      ctx.log(`  [留档] 未检测到新队列图标，跳过头像留档`);
+      return false;
+    }
+    const s = ICON_SLOTS[slot];
+    await fsp.mkdir(path.dirname(destPath), { recursive: true });
+    // 脸部裁剪 + 右下角徽章区 alpha=0：徽章随状态变化（行军绿脚印/驻扎蓝帐篷/返程橙箭头…），
+    // 留进模板会让状态切换后的匹配置信度崩掉（实测 0.995→0.0）；Vision 匹配跳过透明像素
+    const face = await sharp(afterPath)
+      .extract({ left: s.left + FACE_OFFSET.x, top: s.top + FACE_OFFSET.y, width: FACE_SIZE, height: FACE_SIZE })
+      .raw().toBuffer({ resolveWithObject: true });
+    const BADGE_MASK = 24; // 右下 24x24 徽章区置透明
+    for (let y = FACE_SIZE - BADGE_MASK; y < FACE_SIZE; y++) {
+      for (let x = FACE_SIZE - BADGE_MASK; x < FACE_SIZE; x++) {
+        face.data[(y * FACE_SIZE + x) * face.info.channels + 3] = 0;
+      }
+    }
+    await sharp(face.data, { raw: { width: face.info.width, height: face.info.height, channels: face.info.channels } })
+      .png()
+      .toFile(destPath);
+    ctx.log(`  [留档] ${label} 头像已保存 (槽位${slot + 1})`);
+    return true;
+  } finally {
+    await fsp.unlink(afterPath).catch(() => {});
+  }
+}
+
+/**
+ * 派出成功后留档队伍头像：存到 ~/.slg-automation/avatars/{accountId}_team{team}.png。
  */
 export async function captureTeamAvatar(
   ctx: PluginContext,
@@ -174,24 +417,61 @@ export async function captureTeamAvatar(
   team: number,
   beforeStripPath: string,
 ): Promise<boolean> {
-  await ctx.sleep(2); // 等队列图标出现
-  const afterPath = await captureQueueStrip(ctx);
+  return captureAvatarTo(ctx, avatarPathFor(accountId, team), `队伍${team}`, beforeStripPath);
+}
+
+/** 采集队伍头像路径：与城寨档案独立，{accountId}_gather_team{N}.png */
+export function gatherAvatarPathFor(accountId: string | number, team: number): string {
+  return path.join(os.homedir(), '.slg-automation', 'avatars', `${accountId}_gather_team${team}.png`);
+}
+
+/** 打野队伍头像路径：独立建档 {accountId}_attack_team{N}.png */
+export function attackAvatarPathFor(accountId: string | number, team: number): string {
+  return path.join(os.homedir(), '.slg-automation', 'avatars', `${accountId}_attack_team${team}.png`);
+}
+
+/**
+ * 采集派出成功后留档：存到 {accountId}_gather_team{team}.png。
+ */
+export async function captureGatherTeamAvatar(
+  ctx: PluginContext,
+  accountId: string | number,
+  team: number,
+  beforeStripPath: string,
+): Promise<boolean> {
+  return captureAvatarTo(ctx, gatherAvatarPathFor(accountId, team), `采集队伍${team}`, beforeStripPath);
+}
+
+/**
+ * 打野首次派遣成功后留档：存到 {accountId}_attack_team{team}.png。
+ * 仅从城内出发的首攻会新增队列图标，驻扎续攻无新图标 diff 可用、不留档。
+ */
+export async function captureAttackTeamAvatar(
+  ctx: PluginContext,
+  accountId: string | number,
+  team: number,
+  beforeStripPath: string,
+): Promise<boolean> {
+  return captureAvatarTo(ctx, attackAvatarPathFor(accountId, team), `打野队伍${team}`, beforeStripPath);
+}
+
+/**
+ * 清空全部头像档案。头像只在一次「运行」（开始→停止）期间可信——
+ * 两次运行之间统领可能被更换，上次运行的档案不能用于本次运行，
+ * 因此每次点击开始运行时调用，档案由本轮任务重新建档。
+ */
+export async function clearAvatarArchives(): Promise<number> {
+  const dir = path.join(os.homedir(), '.slg-automation', 'avatars');
   try {
-    const slot = await detectNewIconSlot(afterPath, beforeStripPath);
-    if (slot === null) {
-      ctx.log(`  [留档] 未检测到新队列图标，跳过头像留档`);
-      return false;
+    const files = await fsp.readdir(dir);
+    let cleared = 0;
+    for (const f of files) {
+      if (!f.endsWith('.png')) continue;
+      await fsp.unlink(path.join(dir, f)).catch(() => {});
+      cleared++;
     }
-    const s = ICON_SLOTS[slot];
-    const dest = avatarPathFor(accountId, team);
-    await fsp.mkdir(path.dirname(dest), { recursive: true });
-    await sharp(afterPath)
-      .extract({ left: s.left + FACE_OFFSET.x, top: s.top + FACE_OFFSET.y, width: FACE_SIZE, height: FACE_SIZE })
-      .png()
-      .toFile(dest);
-    ctx.log(`  [留档] 队伍${team} 头像已保存 (槽位${slot + 1})`);
-    return true;
-  } finally {
-    await fsp.unlink(afterPath).catch(() => {});
+    return cleared;
+  } catch {
+    return 0; // 目录不存在等，视为无档案
   }
 }

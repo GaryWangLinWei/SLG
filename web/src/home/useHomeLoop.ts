@@ -775,6 +775,10 @@ export function useHomeLoop() {
       .then(r => r.json())
       .then(d => console.log('[LogClear] result:', d))
       .catch(e => console.log('[LogClear] error:', e));
+    // 头像只在单次运行期间可信：清空上次运行留的档案，本轮任务重新建档
+    api.avatars.clear()
+      .then(r => { if (r.cleared > 0) pushLog(`🧹 已清空 ${r.cleared} 个队伍头像档案，本轮重新建档`); })
+      .catch(() => {});
     if (!deviceConnected) {
       setDeviceLoading(true);
       try {
@@ -1165,7 +1169,7 @@ export function useHomeLoop() {
               if (offlineActive) { releaseLock(); await sleep(30); continue; }
               await ensureGameRunning();
               try {
-                const createResult = await createTask(currentAccountId, 'com.rok.automation', 'gather-resources', { gatherTasks, teamPage: featuresRef.current.resourceGatherTeamPage });
+                const createResult = await createTask(currentAccountId, 'com.rok.automation', 'gather-resources', { accountId: currentAccountId, gatherTasks, teamPage: featuresRef.current.resourceGatherTeamPage });
                 if (createResult.success) {
                   runningTaskIdsRef.current = [...runningTaskIdsRef.current, createResult.task.id];
                   setRunningTaskIds([...runningTaskIdsRef.current]);
@@ -1503,7 +1507,7 @@ export function useHomeLoop() {
                   if (cResult.success) await api.tasks.run(cResult.task.id);
                 } catch {}
               }
-              const createResult = await createTask(currentAccountId, 'com.rok.automation', 'attack-barbarian', { levelMin: featuresRef.current.attackBarbarianLevelMin, levelMax: featuresRef.current.attackBarbarianLevelMax, count: featuresRef.current.attackBarbarianCount, team: featuresRef.current.attackBarbarianTeam, teamPage: featuresRef.current.attackBarbarianTeamPage, usePotion: featuresRef.current.attackBarbarianUsePotion, fortressEnabled: featuresRef.current.attackBarbarianFortressEnabled, mode: featuresRef.current.attackBarbarianMode, visionUncertainLevel: featuresRef.current.attackBarbarianVisionUncertainLevel });
+              const createResult = await createTask(currentAccountId, 'com.rok.automation', 'attack-barbarian', { accountId: currentAccountId, levelMin: featuresRef.current.attackBarbarianLevelMin, levelMax: featuresRef.current.attackBarbarianLevelMax, count: featuresRef.current.attackBarbarianCount, team: featuresRef.current.attackBarbarianTeam, teamPage: featuresRef.current.attackBarbarianTeamPage, usePotion: featuresRef.current.attackBarbarianUsePotion, fortressEnabled: featuresRef.current.attackBarbarianFortressEnabled, mode: featuresRef.current.attackBarbarianMode, visionUncertainLevel: featuresRef.current.attackBarbarianVisionUncertainLevel });
               if (createResult.success) {
                 ran = true;
                 runningTaskIdsRef.current = [...runningTaskIdsRef.current, createResult.task.id];

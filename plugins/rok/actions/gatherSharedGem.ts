@@ -15,6 +15,14 @@ import {
   detectStatusRegionTeamStates,
   detectTeamStates,
 } from '../utils/teamStateDetection';
+import {
+  GATHER_AVATAR_ENABLED,
+  captureGatherTeamAvatar,
+  captureQueueStrip,
+  checkGatherTeamStatusInStrip,
+  locateAvatarOnScreen,
+  resolveSharedHeroConflicts,
+} from '../utils/teamQueueAvatar';
 import { TeamPage } from '../utils/teamPage';
 import { maybePlayRandomEvent, RANDOM_EVENT_CHANCE } from './randomEvents';
 import * as path from 'path';
@@ -142,7 +150,8 @@ async function gatherOne(
   hasPaging: boolean | null,
   collectedCoords: string[],
   teamPage: TeamPage,
-  mode: 'dispatch' | 'march'
+  mode: 'dispatch' | 'march',
+  avatar?: { accountId: string; avatarBusy: Set<number>; preknownIdle: Set<number> }
 ): Promise<{ dispatched: boolean; allTeamsBusy: boolean; nextTeamIdx: number; hasPaging: boolean | null; skipped: boolean; needRestart: boolean }> {
   const caijiBtnTemplate = path.join(getTemplatesDir(), config.gemGather.caijiBtnTemplate);
 
@@ -207,7 +216,28 @@ async function gatherOne(
   }
 
   if (mode === 'dispatch') {
-    const r = await dispatchToTeamPopup(ctx, config, teams, nextTeamIdx, hasPaging, collectedCoords, teamPage);
+    // 行军前队列条快照：成功后 diff 出本队新图标留档，无新图标 = 行军未生效
+    const beforeStrip = avatar?.accountId ? await captureQueueStrip(ctx).catch(() => null) : null;
+    let r;
+    try {
+      r = await dispatchToTeamPopup(ctx, config, teams, nextTeamIdx, hasPaging, collectedCoords, teamPage, {
+        avatarBusy: avatar?.avatarBusy,
+        preknownIdle: avatar?.preknownIdle,
+      });
+      if (r.dispatched && r.dispatchedTeam && avatar?.accountId && beforeStrip) {
+        try {
+          const archived = await captureGatherTeamAvatar(ctx, avatar.accountId, r.dispatchedTeam, beforeStrip);
+          if (!archived) {
+            ctx.log(`  ⚠️ 未检测到队伍${r.dispatchedTeam}的新图标，行军可能未生效，不计为派出`);
+            r = { ...r, dispatched: false };
+          }
+        } catch (e) {
+          ctx.log(`  [留档] 异常，忽略: ${(e as Error).message}`);
+        }
+      }
+    } finally {
+      if (beforeStrip) await fs.unlink(beforeStrip).catch(() => {});
+    }
     return {
       dispatched: r.dispatched,
       allTeamsBusy: r.allTeamsBusy,
@@ -231,11 +261,37 @@ async function gatherOne(
     await ctx.sleep(2);
     return { dispatched: false, allTeamsBusy: false, nextTeamIdx, hasPaging, skipped: false, needRestart: true };
   }
-  const topZ = [...zStates].sort((a, b) => a.y - b.y)[0];
-  const zx = topZ.x + AVATAR_OFFSET.dx;
-  const zy = topZ.y + AVATAR_OFFSET.dy;
-  ctx.log(`  点击最上驻扎队伍头像 (${zx}, ${zy})`);
-  await ctx.tap(zx, zy);
+  // 头像优先：在本方队伍的图标里找「徽章位置有 zhuzha 帐篷」的那个（任意槽位），
+  // 避免 onnx 最上方把别的队伍（如采集队）当成接续对象；无档案/未命中回退 onnx 最上方
+  let tapPos: { x: number; y: number } | null = null;
+  if (avatar?.accountId) {
+    try {
+      const strip = await captureQueueStrip(ctx);
+      try {
+        for (const team of teams) {
+          const st = await checkGatherTeamStatusInStrip(ctx, strip, avatar.accountId, team);
+          if (!st.busy || !st.matchRect) continue;
+          const pos = locateAvatarOnScreen(st.matchRect);
+          const near = zStates.find(z => Math.abs((pos.x + 23) - z.x) <= 70 && Math.abs((pos.y + 32) - z.y) <= 70);
+          if (near) {
+            tapPos = pos;
+            ctx.log(`  [驻扎] 头像定位队伍${team} (${pos.x},${pos.y})`);
+            break;
+          }
+        }
+      } finally {
+        await fs.unlink(strip).catch(() => {});
+      }
+    } catch (e) {
+      ctx.log(`  [驻扎] 头像定位异常，回退 onnx: ${(e as Error).message}`);
+    }
+  }
+  if (!tapPos) {
+    const topZ = [...zStates].sort((a, b) => a.y - b.y)[0];
+    tapPos = { x: topZ.x + AVATAR_OFFSET.dx, y: topZ.y + AVATAR_OFFSET.dy };
+    ctx.log(`  点击最上驻扎队伍头像 (${tapPos.x}, ${tapPos.y})`);
+  }
+  await ctx.tap(tapPos.x, tapPos.y);
   await ctx.sleep(1.5);
 
   const march = await ctx.findImageWithLocation(
@@ -292,6 +348,40 @@ export async function gatherSharedGem(
   let gathered = 0;
   let quotaFull = false;
 
+  // 头像预检：采集档案（{accountId}_gather_team{N}.png）判各队在不在外。
+  // 在外的队伍派兵会失败/点空，dispatch 时直接跳过；确认空闲的优先尝试。
+  // GATHER_AVATAR_ENABLED=false（2026-10-22 暂时关闭）时整块跳过，恢复原流程。
+  const avatarBusy = new Set<number>();
+  const preknownIdle = new Set<number>();
+  if (GATHER_AVATAR_ENABLED && accountId) {
+    const strip0 = await captureQueueStrip(ctx).catch(() => null);
+    if (strip0) {
+      try {
+        const uniqueTeams = [...new Set(teams)];
+        const statuses: Array<{ team: number; busy: boolean; confidence?: number; matchRect?: { x: number; y: number } }> = [];
+        for (const team of uniqueTeams) {
+          const st = await checkGatherTeamStatusInStrip(ctx, strip0, accountId, team);
+          statuses.push({ team, busy: st.busy, confidence: st.confidence, matchRect: st.matchRect });
+          if (st.hasArchive && st.busy) avatarBusy.add(team);
+          if (st.hasArchive && !st.busy) preknownIdle.add(team);
+        }
+        if (statuses.some(s => s.matchRect)) {
+          const demoted = resolveSharedHeroConflicts(statuses.filter(s => s.busy));
+          for (const t of demoted) { avatarBusy.delete(t); preknownIdle.add(t); }
+        }
+        if (avatarBusy.size > 0) ctx.log(`[预检] 队伍 ${[...avatarBusy].join(',')} 仍在城外，派兵时跳过`);
+        if (preknownIdle.size > 0) ctx.log(`[预检] 队伍 ${[...preknownIdle].join(',')} 确认空闲`);
+        if (teams.length > 0 && teams.every(t => avatarBusy.has(t))) {
+          ctx.log('[预检] 所有配置队伍都在城外，本轮结束');
+          return { result: 'no_team', gathered: 0 };
+        }
+      } finally {
+        await fs.unlink(strip0).catch(() => {});
+      }
+    }
+  }
+  const avatarOpts = GATHER_AVATAR_ENABLED && accountId ? { accountId, avatarBusy, preknownIdle } : undefined;
+
   while (true) {
     // === step 1: 循环处理返回/驻扎队伍 ===
     while (true) {
@@ -341,7 +431,7 @@ export async function gatherSharedGem(
       ctx.log(`[step 1] 最近矿 (${target.x},${target.y})`);
 
       const r = await gatherOne(
-        ctx, config, target, anchor, poolAccountId, teams, nextTeamIdx, hasPaging, collectedCoords, teamPage, 'march'
+        ctx, config, target, anchor, poolAccountId, teams, nextTeamIdx, hasPaging, collectedCoords, teamPage, 'march', avatarOpts
       );
       nextTeamIdx = r.nextTeamIdx;
       hasPaging = r.hasPaging;
@@ -391,7 +481,7 @@ export async function gatherSharedGem(
 
     const step3Anchor = homeCoord ?? target;
     const r = await gatherOne(
-      ctx, config, target, step3Anchor, poolAccountId, teams, nextTeamIdx, hasPaging, collectedCoords, teamPage, 'dispatch'
+      ctx, config, target, step3Anchor, poolAccountId, teams, nextTeamIdx, hasPaging, collectedCoords, teamPage, 'dispatch', avatarOpts
     );
     nextTeamIdx = r.nextTeamIdx;
     hasPaging = r.hasPaging;

@@ -82,6 +82,12 @@ export interface DeviceInfo {
 export const api = {
   health: () => request<{ status: string }>('/health'),
 
+  avatars: {
+    /** 清空队伍头像档案（每次开始运行时调用：头像只在单次运行期间可信） */
+    clear: () => request<{ success: boolean; cleared: number }>('/avatars/clear', { method: 'POST' }),
+  },
+
+
   accounts: {
     list: () =>
       request<{ success: boolean; accounts: Account[] }>('/accounts'),

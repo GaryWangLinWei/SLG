@@ -2,6 +2,7 @@
 import { collectResources } from './actions/collectResources';
 import { upgradeSingleBuilding } from './actions/upgradeBuildings';
 import { gatherSingleResource, GatherTask } from './actions/gatherResources';
+import { GATHER_AVATAR_ENABLED, captureQueueStrip, captureGatherTeamAvatar, checkGatherTeamStatusInStrip, resolveSharedHeroConflicts } from './utils/teamQueueAvatar';
 import { researchTech, TECH_TEMPLATES, ECONOMIC_TECHS, MILITARY_TECHS } from './actions/researchTech';
 import { trainTroopsSingle } from './actions/trainTroops';
 import { explore } from './actions/explore';
@@ -37,7 +38,7 @@ import { autoShield } from './actions/autoShield';
 import { recallAllTeams } from './utils/recallTroops';
 import { switchAccount } from './actions/switchAccount';
 import { switchRole } from './actions/switchRole';
-import { ensureInCity, ensureBottomBarCollapsed, ensureNoPopupBlocking } from './utils/location';
+import { ensureInCity, ensureInWorld, ensureBottomBarCollapsed, ensureNoPopupBlocking } from './utils/location';
 import { RANDOM_EVENTS, RandomEventName, playRandomEvent } from './actions/randomEvents';
 import { TeamPage } from './utils/teamPage';
 import { ocrService } from '../../core/ocr/OcrService';
@@ -412,11 +413,14 @@ export const RiseOfKingdomsPlugin: Plugin = {
       id: 'gather-resources',
       name: '采集城外资源',
       description: '按队列采集城外资源，5个队伍按顺序派出',
-      run: async (ctx, params: { gatherTasks: GatherTask[]; teamPage?: TeamPage }) => {
+      run: async (ctx, params: { gatherTasks: GatherTask[]; teamPage?: TeamPage; accountId?: string }) => {
         if (await ensureNoPopupBlocking(ctx, 'gather-resources')) return;
         const config = ctx.getConfig('rokConfig', DEFAULT_ROK_CONFIG);
         let hasPaging: boolean | null = null;
         const teamPage = params.teamPage ?? 'gather';
+        const accountId = params.accountId ?? '';
+        // 头像识别暂时关闭（GATHER_AVATAR_ENABLED=false），关闭时整条流程回到原逻辑
+        const avatarEnabled = GATHER_AVATAR_ENABLED && !!accountId;
 
         // Pre-check: OCR team count to skip round if no idle teams
         ctx.log('[预备] OCR 检测空闲队伍数...');
@@ -462,17 +466,78 @@ export const RiseOfKingdomsPlugin: Plugin = {
         const probeTeams = [...new Set(params.gatherTasks.map(t => t.team))];
         let idleTeams: Set<number> | null = null;
 
-        for (let i = 0; i < params.gatherTasks.length; i++) {
-          const task = params.gatherTasks[i];
+        // 头像预检：采集队伍独立建档（{accountId}_gather_team{N}.png）。
+        // 开场截一次队列条：有档案且匹配到 = 队伍在外，直接跳过；有档案且没匹配到 = 确认空闲，
+        // 跳过像素探测；无档案 = 走旧探测。 accountId 为空时全部走旧逻辑。
+        // 头像预检/留档都按世界视图的队列条标定，先确保在城外（已在城外则无操作）
+        if (avatarEnabled) await ensureInWorld(ctx, config, { resetView: false });
+        const strip0 = avatarEnabled ? await captureQueueStrip(ctx).catch(() => null) : null;
+        const avatarBusyTeams = new Set<number>();
+        const preknownIdle = new Set<number>();
+        if (strip0) {
+          const statuses: Array<{ team: number; busy: boolean; confidence?: number; matchRect?: { x: number; y: number } }> = [];
+          for (const team of probeTeams) {
+            const st = await checkGatherTeamStatusInStrip(ctx, strip0, accountId, team);
+            statuses.push({ team, busy: st.busy, confidence: st.confidence, matchRect: st.matchRect });
+            if (st.hasArchive && st.busy) avatarBusyTeams.add(team);
+            if (st.hasArchive && !st.busy) preknownIdle.add(team);
+          }
+          // 消歧：多队配了同一统领时，模板会命中同一个图标；一场行军只属于其中一支，
+          // 置信度明显更高的那队是图标主人，其余判定为空闲
+          const demoted = resolveSharedHeroConflicts(statuses);
+          for (const team of demoted) {
+            avatarBusyTeams.delete(team);
+            preknownIdle.add(team);
+            ctx.log(`[预备] 队伍${team}与更高置信队伍命中同一图标（同统领），判定空闲`);
+          }
+          if (avatarBusyTeams.size > 0) {
+            ctx.log(`[预备] 头像预检：队伍 ${[...avatarBusyTeams].join(',')} 仍在城外，本轮跳过`);
+          }
+        }
+
+        const effectiveTasks = params.gatherTasks.filter(t => !avatarBusyTeams.has(t.team));
+        const effectiveProbeTeams = probeTeams.filter(t => !avatarBusyTeams.has(t));
+
+        let dispatchedCount = 0;
+        for (let i = 0; i < effectiveTasks.length; i++) {
+          const task = effectiveTasks[i];
           ctx.log(`--- 队伍 ${task.team} ---`);
-          const result = await gatherSingleResource(ctx, config, task, hasPaging, teamPage, idleTeams, probeTeams);
-          if (hasPaging === null) hasPaging = result.hasPaging;
-          idleTeams = result.idleTeams;
+          let beforeStrip: string | null = null;
+          let result;
+          try {
+            // 行军前队列条快照：供行军成功后 diff 出本队新图标留档（每队现截，前一支派遣会改变队列条）
+            beforeStrip = avatarEnabled ? await captureQueueStrip(ctx).catch(() => null) : null;
+            result = await gatherSingleResource(ctx, config, task, hasPaging, teamPage, idleTeams, effectiveProbeTeams, preknownIdle);
+            if (hasPaging === null) hasPaging = result.hasPaging;
+            idleTeams = result.idleTeams;
+            if (result.success && avatarEnabled && beforeStrip) {
+              try {
+                const archived = await captureGatherTeamAvatar(ctx, accountId, task.team, beforeStrip);
+                // 行军验证：点击行军后队列条没有新增图标 = 行军实际未生效，
+                // 不计为成功（gatherSingleResource 点完行军就返回 success，无验证）
+                if (!archived) {
+                  ctx.log(`  ⚠️ 未检测到队伍${task.team}的新图标，行军可能未生效，不计为成功`);
+                  result = { ...result, success: false };
+                }
+              } catch (e) {
+                ctx.log(`  [留档] 异常，忽略: ${(e as Error).message}`);
+              }
+            }
+          } finally {
+            if (beforeStrip) await fs.unlink(beforeStrip).catch(() => {});
+          }
+          if (result.success) dispatchedCount++;
           if (result.noIdleTeams) {
             ctx.log('⛔ 没有空闲队伍，停止采集任务');
             await ensureInCity(ctx, config);
+            if (strip0) await fs.unlink(strip0).catch(() => {});
             return;
           }
+        }
+        if (strip0) await fs.unlink(strip0).catch(() => {});
+        if (avatarEnabled && dispatchedCount === 0 && effectiveTasks.length < params.gatherTasks.length) {
+          ctx.log('⏭️ 所有采集队伍都在城外，本轮无事可做');
+          return;
         }
 
         // 所有队伍采集完成后，等待2秒，然后智能切换回城内
@@ -784,7 +849,7 @@ export const RiseOfKingdomsPlugin: Plugin = {
       id: 'attack-barbarian',
       name: '自动打野',
       description: '搜索并攻击野蛮人，循环复用驻扎队伍连续攻击',
-      run: async (ctx, params: { levelMin?: number; levelMax?: number; count?: number; team?: number; teamPage?: TeamPage; usePotion?: boolean; fortressEnabled?: boolean; mode?: 'search' | 'vision'; visionMaxSweeps?: number; visionUncertainLevel?: 'attack' | 'skip' } = {}) => {
+      run: async (ctx, params: { accountId?: string; levelMin?: number; levelMax?: number; count?: number; team?: number; teamPage?: TeamPage; usePotion?: boolean; fortressEnabled?: boolean; mode?: 'search' | 'vision'; visionMaxSweeps?: number; visionUncertainLevel?: 'attack' | 'skip' } = {}) => {
         if (await ensureNoPopupBlocking(ctx, 'attack-barbarian')) return;
         const config = ctx.getConfig('rokConfig', DEFAULT_ROK_CONFIG);
         const homeFeatures = config.homeFeatures ?? DEFAULT_HOME_FEATURES;
@@ -804,6 +869,7 @@ export const RiseOfKingdomsPlugin: Plugin = {
           visionMaxSweeps: params.visionMaxSweeps,
           visionUncertainLevel: params.visionUncertainLevel ?? homeFeatures.attackBarbarianVisionUncertainLevel,
           raidTarget: homeFeatures.attackBarbarianRaidTarget === true,
+          accountId: params.accountId ?? '',
         });
         ctx.log(`自动打野: ${outcome.result}`);
       }

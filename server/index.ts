@@ -60,6 +60,13 @@ router.get('/api/health', async (ctx) => {
   };
 });
 
+// 清空队伍头像档案（前端每次「开始运行」时调用：头像只在单次运行期间可信）
+router.post('/api/avatars/clear', async (ctx) => {
+  const { clearAvatarArchives } = await import('../plugins/rok/utils/teamQueueAvatar');
+  const cleared = await clearAvatarArchives();
+  ctx.body = { success: true, cleared };
+});
+
 // Root API info
 router.get('/api', async (ctx) => {
   ctx.body = {

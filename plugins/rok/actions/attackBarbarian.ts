@@ -8,6 +8,7 @@ import { getTeamButtons } from '../utils/teamButtons';
 import { handleMarchWithStamina, remedyStaminaInPopup, readStaminaFromAvatar, useStaminaPotionsViaGovernor } from '../utils/stamina';
 import { detectTeamStates } from '../utils/teamStateDetection';
 import { AVATAR_OFFSET, detectTopZhuzha, recallTopGarrison } from '../utils/recallTroops';
+import { captureAttackTeamAvatar, captureFirstMultiTeamAvatar, captureQueueStrip, locateAttackTeamInStrip, locateAvatarOnScreen } from '../utils/teamQueueAvatar';
 import { ocrService } from '../../../core/ocr/OcrService';
 import { parseTeamCount } from './rallyFort';
 import * as path from 'path';
@@ -36,6 +37,10 @@ const CLOSE_STAMINA_POPUP = { x: 1363, y: 103 };
 const TILI_BUTTON_REGION = { x: 1014, y: 242, width: 1358 - 1014, height: 407 - 242 };
 
 const BTN_ATTACK_TEMPLATE = path.join(TEMPLATE_DIR, 'btn_attack.png');
+// 搜索面板的「搜索」按钮（与城寨 rallyFort 同款面板/按钮）：消失 = 搜索触发
+const BTN_SEARCH_TEMPLATE = path.join(TEMPLATE_DIR, 'jijie', 'btn_search.png');
+// 搜索按钮探测区域（按钮 rect 外扩 40px）
+const SEARCH_BUTTON_PROBE_REGION = { x: 204, y: 521, width: 272, height: 145 };
 const BTN_TREATMENT_TEMPLATE = path.join(TEMPLATE_DIR, 'btn_treatment.png');
 // 治疗弹窗「确认治疗」按钮固定坐标
 const TREATMENT_CONFIRM_BUTTON = { x: 1198, y: 725 };
@@ -85,6 +90,8 @@ export interface AttackBarbarianParams {
   team: number;
   teamPage: TeamPage;
   usePotion: boolean;
+  /** 账号 id：打野队伍头像档案（{accountId}_attack_team{N}.png）的建档/识别用；空则回退蓝环 */
+  accountId?: string;
   /** 已开启野蛮人城寨：走完整逻辑（点野蛮人页签 + 按范围设级）；未开启则跳过这两步 */
   fortressEnabled: boolean;
   /** 打野方式：search=搜索面板（默认），vision=YOLO 全屏扫描 */
@@ -202,7 +209,14 @@ async function searchAndAttack(ctx: PluginContext, level: number, setLevel: bool
     ctx.log(`  点击搜索按钮 Lv.${level}（跳过设级，使用面板当前等级）`);
   }
   await ctx.tap(SEARCH_ACTION_POINT.x, SEARCH_ACTION_POINT.y);
-  await ctx.sleep(2.5);
+  // 模板消失检测：与城寨 rallyFort 同款——搜索按钮还在面板上 = 未触发搜索
+  await ctx.sleep(1);
+  const stillThere = await ctx.findImageWithLocation(BTN_SEARCH_TEMPLATE, 0.7, [1.0], false, undefined, SEARCH_BUTTON_PROBE_REGION);
+  if (stillThere.found) {
+    ctx.log(`  ❌ Lv.${level} 搜索未触发（搜索按钮仍可见 conf=${stillThere.confidence.toFixed(3)}）`);
+    return 'not_found';
+  }
+  await ctx.sleep(1.5);
   const atk = await ctx.findImageWithLocation(BTN_ATTACK_TEMPLATE, 0.7, [0.9, 1.0, 1.1]);
   if (!atk.found) {
     ctx.log(`  ❌ Lv.${level} 附近未找到野蛮人（无攻击按钮 conf=${atk.confidence.toFixed(3)}），尝试相邻等级`);
@@ -256,10 +270,10 @@ async function backToCity(ctx: PluginContext): Promise<void> {
  * recallGarrison=true 时在关面板后（世界视图下）先召回驻扎中的部队再回城
  * （本轮前面次数攻击过、部队还在野外时）。
  */
-async function backFromSearchPanel(ctx: PluginContext, opts?: { recallGarrison?: boolean; raised?: boolean }): Promise<void> {
+async function backFromSearchPanel(ctx: PluginContext, opts?: { recallGarrison?: boolean; raised?: boolean; accountId?: string }): Promise<void> {
   await ctx.tapRect(WORLD_SWITCH_BUTTON_RECT.x1, WORLD_SWITCH_BUTTON_RECT.y1, WORLD_SWITCH_BUTTON_RECT.x2, WORLD_SWITCH_BUTTON_RECT.y2);
   await ctx.sleep(1);
-  if (opts?.recallGarrison) await recallTopGarrison(ctx, opts.raised ?? false);
+  if (opts?.recallGarrison) await recallTopGarrison(ctx, opts.raised ?? false, opts.accountId ?? '');
   await ctx.tapRect(WORLD_SWITCH_BUTTON_RECT.x1, WORLD_SWITCH_BUTTON_RECT.y1, WORLD_SWITCH_BUTTON_RECT.x2, WORLD_SWITCH_BUTTON_RECT.y2);
   await ctx.sleep(2);
 }
@@ -373,13 +387,72 @@ async function marchWithStamina(ctx: PluginContext, usePotion: boolean, logPrefi
 /** 等待最上方槽位出现驻扎状态，超时返回 false。
  *  需连续两次检测都识别到蓝环才算驻扎：第一次通过后等 2s 再测一次，两次都通过才确认，避免误判。
  *  raised=true 时按抬高视野后的圆环位置检测（vision 模式第 2 次及以后）。 */
-async function waitForTopZhuzha(ctx: PluginContext, raised: boolean = false): Promise<boolean> {
+/**
+ * 打野队伍驻扎判定（混合）：头像定位本队图标（可在任意槽位）+ state.onnx zhuzha 帐篷确认。
+ * 仅凭青色徽章不行——行军蓝旗与驻扎蓝帐篷同为青色系；onnx 的 zhuzha 类只认帐篷形态，
+ * 出现在本队头像右下附近即为本队已驻扎。
+ * 返回驻扎队伍的头像屏幕坐标与帐篷（徽章）位置；未驻扎/无档案返回 null。
+ */
+async function findStationedAttackTeam(
+  ctx: PluginContext,
+  accountId: string,
+  teams: number[],
+): Promise<{ team: number; avatarPos: { x: number; y: number }; badgePos: { x: number; y: number } } | null> {
+  if (!accountId) return null;
+  const strip = await captureQueueStrip(ctx);
+  try {
+    const zhuzha = await detectTeamStates(ctx, ['zhuzha']);
+    for (const team of teams) {
+      const loc = await locateAttackTeamInStrip(ctx, strip, accountId, team);
+      if (!loc.found || !loc.rect) continue;
+      const avatarPos = locateAvatarOnScreen(loc.rect);
+      // 帐篷徽章在头像右下（实测偏移约 +22,+19 ~ +24,+45，随图标尺寸浮动）
+      const badgePos = { x: avatarPos.x + 23, y: avatarPos.y + 32 };
+      const near = zhuzha.find(s => Math.abs(s.x - badgePos.x) <= 60 && Math.abs(s.y - badgePos.y) <= 60);
+      if (near) {
+        ctx.log(`  [驻扎检测] 队伍${team} 头像 (${avatarPos.x},${avatarPos.y}) 附近有 zhuzha 帐篷 (${Math.round(near.x)},${Math.round(near.y)}) conf=${(near.confidence * 100).toFixed(0)}% → 驻扎`);
+        return { team, avatarPos, badgePos };
+      }
+      ctx.log(`  [驻扎检测] 队伍${team} 头像在 (${avatarPos.x},${avatarPos.y})，附近无 zhuzha 帐篷 → 非驻扎（行军中或其他状态）`);
+    }
+    return null;
+  } finally {
+    await fsp.unlink(strip).catch(() => {});
+  }
+}
+
+async function waitForTopZhuzha(ctx: PluginContext, raised: boolean = false, accountId: string = '', team: number = 1): Promise<boolean> {
   const deadline = Date.now() + ZHUZHA_WAIT_TIMEOUT_SEC * 1000;
   let pending = false; // 已通过第一次检测，等待第二次确认
   while (Date.now() < deadline) {
-    const slot = await detectTopZhuzha(ctx, raised);
-    if (slot) {
-      const detail = `蓝环比=${(slot.ratio * 100).toFixed(0)}%`;
+    // 检测主体：有打野头像档案时用混合判定（头像定位 + onnx 帐篷确认）；
+    // 无档案时回退蓝环像素比对
+    let detected = false;
+    let detail = '';
+    let usedAvatar = false;
+    if (accountId) {
+      try {
+        // 多选（team=0）用第一个队伍的档案作整批状态代表
+        const st = await findStationedAttackTeam(ctx, accountId, [team]);
+        usedAvatar = true;
+        if (st) {
+          detected = true;
+          detail = `头像+帐篷确认 (${st.avatarPos.x},${st.avatarPos.y})`;
+        } else {
+          detail = '头像在但无帐篷';
+        }
+      } catch (e) {
+        ctx.log(`  [驻扎检测] 头像识别异常，回退蓝环: ${(e as Error).message}`);
+      }
+    }
+    if (!usedAvatar) {
+      const slot = await detectTopZhuzha(ctx, raised);
+      if (slot) {
+        detected = true;
+        detail = `蓝环比=${(slot.ratio * 100).toFixed(0)}%`;
+      }
+    }
+    if (detected) {
       if (pending) {
         ctx.log(`  队伍已驻扎 ${detail}（二次确认通过）`);
         return true;
@@ -428,19 +501,35 @@ async function detectTopZhuzhaOnnx(ctx: PluginContext): Promise<{ x: number; y: 
 }
 
 /** 点击驻扎中队伍头像并点行军，继续攻击下一个目标（含体力处理）。
- *  第 2 次起用 state.onnx 定位驻扎队伍（与蓝环位置一致，头像在其左上方）。 */
+ *  定位优先混合判定（头像定位本队 + onnx 帐篷确认，队伍可在任意槽位）；
+ *  无档案时回退 state.onnx 最上方驻扎定位（旧行为，假定本队在第一槽位）。 */
 async function marchFromGarrison(
   ctx: PluginContext,
   usePotion: boolean,
+  accountId: string = '',
+  team: number = 1,
 ): Promise<'marched' | 'no_march_button' | 'stamina_insufficient'> {
-  const z = await detectTopZhuzhaOnnx(ctx);
-  if (!z) {
-    ctx.log(`  ⚠️ 未找到驻扎队伍（state.onnx）`);
-    return 'no_march_button';
+  let avatarTap: { x: number; y: number } | null = null;
+  try {
+    const st = await findStationedAttackTeam(ctx, accountId, [team]);
+    if (st) {
+      avatarTap = st.avatarPos;
+      ctx.log(`  混合定位驻扎队伍${st.team} (${st.avatarPos.x},${st.avatarPos.y})`);
+    }
+  } catch (e) {
+    ctx.log(`  混合定位异常，回退 onnx: ${(e as Error).message}`);
   }
-  ctx.log(`  state.onnx 定位驻扎队伍 (${z.x},${z.y}) conf=${(z.confidence * 100).toFixed(0)}%`);
-  // 图标在头像右下角，头像在其左上方 → 用偏移点头像
-  await ctx.tap(z.x + AVATAR_OFFSET.dx, z.y + AVATAR_OFFSET.dy);
+  if (!avatarTap) {
+    const z = await detectTopZhuzhaOnnx(ctx);
+    if (!z) {
+      ctx.log(`  ⚠️ 未找到驻扎队伍（state.onnx）`);
+      return 'no_march_button';
+    }
+    ctx.log(`  state.onnx 定位驻扎队伍 (${z.x},${z.y}) conf=${(z.confidence * 100).toFixed(0)}%`);
+    // 图标在头像右下角，头像在其左上方 → 用偏移点头像
+    avatarTap = { x: z.x + AVATAR_OFFSET.dx, y: z.y + AVATAR_OFFSET.dy };
+  }
+  await ctx.tap(avatarTap.x, avatarTap.y);
   await ctx.sleep(1);
 
   // 先确认行军按钮存在，再进入体力流程；否则 util 会在没点行军的情况下误判体力弹窗并误点药水
@@ -570,9 +659,9 @@ async function isStaminaPopupShown(ctx: PluginContext): Promise<boolean> {
  * 而是用 finishVisionStaminaInsufficient（点城堡召回，点击即去）。
  * 首次攻击就体力不足时没有驻扎队伍，recallTopGarrison 会记日志跳过，可安全无条件调用。
  */
-async function finishAfterStaminaInsufficient(ctx: PluginContext): Promise<void> {
+async function finishAfterStaminaInsufficient(ctx: PluginContext, accountId: string = ''): Promise<void> {
   ctx.log(`  --- 体力不足收尾：召回部队 ---`);
-  await recallTopGarrison(ctx);
+  await recallTopGarrison(ctx, false, accountId);
   // 召回在世界地图上完成，此时还在世界视图；再点一次切换按钮才真正回城，
   // 治疗按钮只在城内可见。
   ctx.log(`  --- 切回城内 ---`);
@@ -625,12 +714,15 @@ export async function attackBarbarian(
 
   await ensureInWorld(ctx, config, { resetView: false });
 
+  const accountId = params.accountId ?? '';
   for (let i = 0; i < count; i++) {
     // 每次攻击都在允许范围内随机一个搜索起点等级
     const startLevel = pickRandomLevel([...allowedLevels], Math.random);
     ctx.log(`--- 第 ${i + 1}/${count} 次攻击，本次搜索 Lv.${startLevel}（范围 ${rangeLabel}）---`);
 
     if (i === 0) {
+      // 首攻行军前的队列条快照：首攻是从城内出发、会新增队列图标，用于留档与行军验证
+      let beforeStrip: string | null = accountId ? await captureQueueStrip(ctx).catch(() => null) : null;
       await ctx.tapRect(SEARCH_ENTRY_RECT.x1, SEARCH_ENTRY_RECT.y1, SEARCH_ENTRY_RECT.x2, SEARCH_ENTRY_RECT.y2);
       await ctx.sleep(1.5);
       // 点搜索入口后，点击打开野蛮人界面
@@ -650,17 +742,33 @@ export async function attackBarbarian(
       if (!await tapBiandui(ctx)) { await closeAndCity(ctx); return { result: 'no_biandui' }; }
 
       const mr = await selectTeamAndMarch(ctx, team, teamPage, usePotion, '[首次]');
+      if (beforeStrip) {
+        try {
+          if (mr === 'marched') {
+            // 单队：留档本队；多选（team=0）：多图标归属不明，取最上方新增图标作为整批代表
+            const archived = team >= 1
+              ? await captureAttackTeamAvatar(ctx, accountId, team, beforeStrip)
+              : await captureFirstMultiTeamAvatar(ctx, accountId, beforeStrip);
+            if (!archived) ctx.log(`  ⚠️ 未检测到新图标，行军可能未生效`);
+          }
+        } catch (e) {
+          ctx.log(`  [留档] 异常，忽略: ${(e as Error).message}`);
+        } finally {
+          await fsp.unlink(beforeStrip).catch(() => {});
+          beforeStrip = null;
+        }
+      }
       if (mr === 'team_unavailable') { await closeAndCity(ctx); return { result: 'team_unavailable' }; }
       if (mr === 'stamina_insufficient') {
-        await finishAfterStaminaInsufficient(ctx);
+        await finishAfterStaminaInsufficient(ctx, accountId);
         return { result: 'stamina_insufficient' };
       }
     } else {
       const r = await searchWithinRange(ctx, startLevel, allowedLevels, true, fortressEnabled);
       // 非首轮搜不到：前面次数的部队还驻扎在野外，回城时先召回，再治疗伤兵
-      if (!r) { await backFromSearchPanel(ctx, { recallGarrison: true }); await treatWounded(ctx); return { result: 'not_found' }; }
+      if (!r) { await backFromSearchPanel(ctx, { recallGarrison: true, accountId }); await treatWounded(ctx); return { result: 'not_found' }; }
 
-      const gr = await marchFromGarrison(ctx, usePotion);
+      const gr = await marchFromGarrison(ctx, usePotion, accountId, team);
       if (gr === 'no_march_button') { await closeAndCity(ctx); return { result: 'no_march_button' }; }
       if (gr === 'stamina_insufficient') {
         await finishAfterStaminaInsufficient(ctx);
@@ -670,7 +778,7 @@ export async function attackBarbarian(
 
     // 每次攻击后都等待驻扎；末次等待是为了确认部队驻扎后召回
     ctx.log(`  等待队伍驻扎...`);
-    const ok = await waitForTopZhuzha(ctx);
+    const ok = await waitForTopZhuzha(ctx, false, accountId, team);
     if (!ok) {
       ctx.log(`  ⚠️ 等待驻扎超时（${ZHUZHA_WAIT_TIMEOUT_SEC}s）`);
       await backToCity(ctx);
@@ -679,7 +787,7 @@ export async function attackBarbarian(
 
     if (i === count - 1) {
       ctx.log(`  末次攻击完成，召回部队`);
-      await recallTopGarrison(ctx);
+      await recallTopGarrison(ctx, false, accountId);
     }
   }
 
@@ -805,6 +913,9 @@ async function runVisionAttack(
   }
   // 进野：直接抬高视野（长按城内外切换按钮，不再 ensureInWorld）
   await zoomOutToWorld(ctx, worldBtn);
+  // 首攻（从城内出发）会新增队列图标：行军前快照供留档（仅单队模式；所有队伍模式多图标 diff 归属不明，不留档）
+  const accountId = params.accountId ?? '';
+  const visionBeforeStrip: string | null = accountId ? await captureQueueStrip(ctx).catch(() => null) : null;
 
   let attacked = 0;
   let teamOut = false; // 部队是否已派出（驻扎中/行军中）
@@ -838,6 +949,21 @@ async function runVisionAttack(
         await ctx.tap(atk.x, atk.y);
         if (!await tapBiandui(ctx)) { await closeAndCity(ctx); return { result: 'no_biandui' }; }
         const mr = await selectTeamAndMarch(ctx, team, teamPage, usePotion, '[vision首次]');
+        if (visionBeforeStrip) {
+          try {
+            if (mr === 'marched') {
+              // 单队留档本队；多选（team=0）取最上方新增图标作为整批代表
+              const archived = team >= 1
+                ? await captureAttackTeamAvatar(ctx, accountId, team, visionBeforeStrip)
+                : await captureFirstMultiTeamAvatar(ctx, accountId, visionBeforeStrip);
+              if (!archived) ctx.log(`  ⚠️ 未检测到新图标，行军可能未生效`);
+            }
+          } catch (e) {
+            ctx.log(`  [留档] 异常，忽略: ${(e as Error).message}`);
+          } finally {
+            await fsp.unlink(visionBeforeStrip).catch(() => {});
+          }
+        }
         if (mr === 'team_unavailable') { await closeAndCity(ctx); return { result: 'team_unavailable' }; }
         if (mr === 'stamina_insufficient') {
           // 首次攻击体力不足：队伍还没派出，无需召回。
@@ -856,7 +982,7 @@ async function runVisionAttack(
       attacked = 1;
       teamOut = true;
       ctx.log(`  等待队伍驻扎...`);
-      if (!await waitForTopZhuzha(ctx)) {
+      if (!await waitForTopZhuzha(ctx, false, accountId, team)) {
         ctx.log(`  ⚠️ 等待驻扎超时`);
         await backToCity(ctx);
         return { result: 'zhuzha_timeout' };
@@ -872,10 +998,27 @@ async function runVisionAttack(
         ctx.log(`  [vision] 第 2 次攻击前抬高视野`);
         await zoomOutToWorld(ctx, worldBtn);
       }
-      // 每次攻击前的选队前置（直接攻击）：抬高视野后最上方槽位位置固定，
-      // 直接点固定坐标选中驻扎队伍头像，不做 ONNX 定位。
-      ctx.log(`  [vision] 点击驻扎队伍头像 (1536,266)`);
-      await ctx.tap(1536, 266);
+      // 每次攻击前的选队前置（直接攻击）：混合定位本队驻扎头像（可在任意槽位）；
+      // 多选（team=0）用第一个队伍的档案作代表；无档案/未驻扎时回退固定坐标
+      let avatarTapped = false;
+      if (accountId) {
+        try {
+          const st = await findStationedAttackTeam(ctx, accountId, [team]);
+          if (st) {
+            ctx.log(`  [vision] 混合定位驻扎队伍${st.team} (${st.avatarPos.x},${st.avatarPos.y})，点击`);
+            await ctx.tap(st.avatarPos.x, st.avatarPos.y);
+            avatarTapped = true;
+          } else {
+            ctx.log(`  [vision] 头像未处于驻扎状态，回退固定坐标`);
+          }
+        } catch (e) {
+          ctx.log(`  [vision] 头像定位异常，回退固定坐标: ${(e as Error).message}`);
+        }
+      }
+      if (!avatarTapped) {
+        ctx.log(`  [vision] 点击驻扎队伍头像 (1536,266)`);
+        await ctx.tap(1536, 266);
+      }
       // 多选模式（team=0）新增操作：选中头像后再勾选地图右侧「多选」勾选框，
       // 让所有队伍一起出征；勾选未确认时继续按原流程（仅驻扎队伍）执行
       if (team === 0) {
@@ -934,8 +1077,8 @@ async function runVisionAttack(
       }
       if (!clicked) break; // 扫不到 → 回退 search 补足
       ctx.log(`  等待队伍驻扎...`);
-      // 抬高视野后右侧队伍列下移，按抬高后的圆环位置检测
-      if (!await waitForTopZhuzha(ctx, true)) {
+      // 抬高视野后右侧队伍列下移；头像识别在整条队列条内搜索，不受下移影响
+      if (!await waitForTopZhuzha(ctx, true, accountId, team)) {
         ctx.log(`  ⚠️ 等待驻扎超时`);
         await backToCity(ctx);
         return { result: 'zhuzha_timeout' };

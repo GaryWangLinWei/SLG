@@ -6,7 +6,7 @@ const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pro-trial-'));
 process.env.DB_PATH = path.join(tempDir, 'auth.db');
 
 import { getDb, closeDb } from './AuthDatabase';
-import { useCode, extendAllUsers, generateCodes } from './ActivationCodeService';
+import { useCode, extendAllUsers, generateCodes, previewCode } from './ActivationCodeService';
 
 function makeUsedCode(fingerprint: string, opts: { expiresAt: number; lastHeartbeatAt?: number | null }) {
   const db = getDb();
@@ -143,5 +143,57 @@ describe('extendAllUsers', () => {
     expect(r.extended).toBeGreaterThanOrEqual(1);
     const row = getDb().prepare('SELECT expires_at FROM activation_codes WHERE id = ?').get(c.id) as any;
     expect(row.expires_at).toBe(now + 3 * DAY + 7 * DAY);
+  });
+});
+
+describe('previewCode', () => {
+  const DAY = 86400000;
+
+  test('unused 码正常返回天数与 tier', () => {
+    const [c] = generateCodes(1, 30, 'pro');
+    const r = previewCode(c.code);
+    expect(r.success).toBe(true);
+    expect(r.durationDays).toBe(30);
+    expect(r.tier).toBe('pro');
+  });
+
+  test('used 且从未解绑：拒绝（已被使用）', () => {
+    const now = Date.now();
+    const c = makeUsedCode('pv-dev-1', { expiresAt: now + 3 * DAY });
+    // makeUsedCode 未写 last_unbound_at → NULL
+    const r = previewCode(c.code);
+    expect(r.success).toBe(false);
+    expect(r.error).toBe('激活码已被使用');
+  });
+
+  test('used 且解绑过、未过期：放行，返回剩余时间与 tier', () => {
+    const now = Date.now();
+    const c = makeUsedCode('pv-dev-2', { expiresAt: now + 3 * DAY });
+    getDb().prepare('UPDATE activation_codes SET last_unbound_at = ? WHERE id = ?').run(now - DAY, c.id);
+    const r = previewCode(c.code);
+    expect(r.success).toBe(true);
+    expect(r.tier).toBe('basic');
+    expect(r.rebindable).toBe(true);
+    // 剩余 3 天：durationDays 按剩余时间向上取整
+    expect(r.durationDays).toBe(3);
+    expect(r.remainingMs).toBeGreaterThan(2 * DAY);
+    expect(r.remainingMs).toBeLessThanOrEqual(3 * DAY);
+  });
+
+  test('used 且解绑过但已过期：拒绝', () => {
+    const now = Date.now();
+    const c = makeUsedCode('pv-dev-3', { expiresAt: now - DAY });
+    getDb().prepare('UPDATE activation_codes SET last_unbound_at = ? WHERE id = ?').run(now - 2 * DAY, c.id);
+    const r = previewCode(c.code);
+    expect(r.success).toBe(false);
+    expect(r.error).toBe('许可证已过期');
+  });
+
+  test('revoked 码拒绝', () => {
+    const [c] = generateCodes(1, 30, 'basic');
+    getDb().prepare("UPDATE activation_codes SET status = 'revoked' WHERE id = ?").run(c.id);
+    const r = previewCode(c.code);
+    expect(r.success).toBe(false);
+    expect(r.error).toBe('激活码已被吊销');
   });
 });
