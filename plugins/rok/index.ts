@@ -729,7 +729,7 @@ export const RiseOfKingdomsPlugin: Plugin = {
         if (await ensureNoPopupBlocking(ctx, 'aid-alliance-resources')) return;
         const config = ctx.getConfig('rokConfig', DEFAULT_ROK_CONFIG);
         const hf = config.homeFeatures ?? DEFAULT_HOME_FEATURES;
-        const remaining = await aidAllianceResources(ctx, { x: hf.resourceAidX, y: hf.resourceAidY }, hf.resourceAidCounts);
+        const remaining = await aidAllianceResources(ctx, config, { x: hf.resourceAidX, y: hf.resourceAidY }, hf.resourceAidCounts);
         ctx.log(`剩余次数: ${summarizeRemaining(remaining)}`);
       }
     },

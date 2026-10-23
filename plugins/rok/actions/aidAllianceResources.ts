@@ -1,5 +1,5 @@
 import { PluginContext } from '../../../core/plugin';
-import { RokConfig, DEFAULT_ROK_CONFIG } from '../index';
+import type { RokConfig } from '../index';
 import { getTemplatesDir } from '../../../core/resourcePath';
 import { ensureInWorld } from '../utils/location';
 import { locateByCoord } from '../utils/locateCoord';
@@ -80,10 +80,10 @@ export async function hasIdleTeam(ctx: PluginContext): Promise<boolean> {
  */
 export async function aidAllianceResources(
   ctx: PluginContext,
+  config: RokConfig,
   target: { x: number; y: number },
   counts: ResourceCounts
 ): Promise<ResourceCounts> {
-  const config = ctx.getConfig<RokConfig>('rokConfig', DEFAULT_ROK_CONFIG);
   const remaining: ResourceCounts = { ...counts };
 
   if (nextResourceKey(remaining) === null) {
@@ -95,6 +95,10 @@ export async function aidAllianceResources(
 
   let located = false;
 
+  // 步骤2a：首次等待空闲队伍前确保城外视角（不重置视角）。
+  // 游戏重启后可能停在城内视图，AddTeamBtn 不可见会导致空闲检测无限轮询。
+  await ensureInWorld(ctx, config, { resetView: false });
+
   while (true) {
     const key = nextResourceKey(remaining);
     if (key === null) break;
@@ -105,9 +109,8 @@ export async function aidAllianceResources(
       await ctx.sleep(10);
     }
 
-    // 步骤2-3：仅首次切城外视角（不重置视角）+ 坐标定位
+    // 步骤3：仅首次坐标定位
     if (!located) {
-      await ensureInWorld(ctx, config, { resetView: false });
       await locateByCoord(ctx, target.x, target.y);
       located = true;
     }

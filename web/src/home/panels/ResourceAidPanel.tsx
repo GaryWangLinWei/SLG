@@ -12,7 +12,8 @@ export function ResourceAidPanel({ features, setFeatures, disabled }: PanelProps
   const numStyle = { background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' };
   const counts = features.resourceAidCounts ?? { food: 0, wood: 0, stone: 0, gold: 0 };
   const setCount = (key: 'food' | 'wood' | 'stone' | 'gold', value: number) =>
-    setFeatures({ ...features, resourceAidCounts: { ...counts, [key]: value } });
+    setFeatures({ ...features, resourceAidCounts: { ...counts, [key]: Math.max(0, Math.floor(value) || 0) } });
+  const clampCoord = (v: number) => Math.max(0, Math.floor(v) || 0);
 
   return (
     <div className="flex flex-col gap-3">
@@ -22,12 +23,12 @@ export function ResourceAidPanel({ features, setFeatures, disabled }: PanelProps
           <div className="flex items-center gap-1">
             <span className="text-xs" style={{ color: 'var(--text-muted)' }}>X</span>
             <input type="number" value={features.resourceAidX ?? 0}
-              onChange={(e) => setFeatures({ ...features, resourceAidX: Number(e.target.value) })}
+              onChange={(e) => setFeatures({ ...features, resourceAidX: clampCoord(Number(e.target.value)) })}
               disabled={dis} min={0}
               className={numCls} style={numStyle} />
             <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Y</span>
             <input type="number" value={features.resourceAidY ?? 0}
-              onChange={(e) => setFeatures({ ...features, resourceAidY: Number(e.target.value) })}
+              onChange={(e) => setFeatures({ ...features, resourceAidY: clampCoord(Number(e.target.value)) })}
               disabled={dis} min={0}
               className={numCls} style={numStyle} />
           </div>
