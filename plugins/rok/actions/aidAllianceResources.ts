@@ -32,18 +32,20 @@ export const SLIDER_X_START = 743;
 export const SLIDER_X_END = 1206;
 
 export const AID_TEXT_SEARCH_REGION = { x: 100, y: 500, width: 660, height: 220 }; // 目标城市弹窗的按钮带
+/** 匹配中心 → 左按钮（资源援助）中心的偏移：模板含两按钮，中心在两按钮之间，资源援助在其左侧 140px */
+export const AID_TAP_OFFSET = { dx: -140, dy: 0 };
 export const CLOSE_AID_BUTTON = { x: 1368, y: 103 }; // 关闭援助面板
 export const CITY_TAP = { x: 800, y: 450 };          // 屏幕中心，点开目标城市
 /** 世界界面右上角出征队列计数 "x/5" 的 OCR 区域（同 gatherGem 的队伍数检测） */
 export const QUEUE_COUNT_REGION = { x: 1507, y: 169, width: 55, height: 31 };
 
 const TEMPLATE_DIR = getTemplatesDir();
-// 模板只含"资源援助"四个字（不含按钮底），因为增援按钮与它同底同形——
-// 整按钮模板二者差异仅 ~7%，文字窄模板 ~18%，必须配 0.85 高阈值才能区分
-const AID_TEXT_TEMPLATE = path.join(TEMPLATE_DIR, 'btn_yuanzhu.png');
+// 模板用"资源援助+增援"双按钮整区（546×81）：两者同底同形，单按钮模板区分度不足
+// （整按钮互比差异仅 ~7%）；双按钮整区同时校验弹窗类型，点错目标时按钮组不同会直接失配
+const AID_PAIR_TEMPLATE = path.join(TEMPLATE_DIR, 'btn_yuanzhu_pair.png');
 const BTN_YUNSHU_TEMPLATE = path.join(TEMPLATE_DIR, 'btn_yunshu.png');
 const YUNSHU_THRESHOLD = 0.7;
-const AID_TEXT_THRESHOLD = 0.85;
+const AID_PAIR_THRESHOLD = 0.8;
 
 /** 按固定顺序返回第一个有剩余的资源，全部为 0 返回 null */
 export function nextResourceKey(counts: ResourceCounts): ResourceKey | null {
@@ -141,19 +143,19 @@ export async function aidAllianceResources(
     await ctx.tap(CITY_TAP.x, CITY_TAP.y);
     await ctx.sleep(1);
 
-    // 步骤5：在弹窗按钮带内找"资源援助"文字（高阈值防误点旁边的增援按钮）
-    let aid = await ctx.findImageWithLocation(AID_TEXT_TEMPLATE, AID_TEXT_THRESHOLD, undefined, undefined, undefined, AID_TEXT_SEARCH_REGION);
+    // 步骤5：在弹窗按钮带内找"资源援助+增援"双按钮区，点匹配中心左偏 140px 即资源援助
+    let aid = await ctx.findImageWithLocation(AID_PAIR_TEMPLATE, AID_PAIR_THRESHOLD, undefined, undefined, undefined, AID_TEXT_SEARCH_REGION);
     if (!aid.found) {
       await ctx.sleep(1.5); // 慢速模拟器渲染延迟
-      aid = await ctx.findImageWithLocation(AID_TEXT_TEMPLATE, AID_TEXT_THRESHOLD, undefined, undefined, undefined, AID_TEXT_SEARCH_REGION);
+      aid = await ctx.findImageWithLocation(AID_PAIR_TEMPLATE, AID_PAIR_THRESHOLD, undefined, undefined, undefined, AID_TEXT_SEARCH_REGION);
     }
     if (!aid.found) {
-      // 找不到就不盲点、不清次数——弹窗可能没弹出来，留给外层循环 30s 后整轮重试
-      ctx.log(`❌ 未找到资源援助按钮（目标城市弹窗可能未打开），结束本轮，剩余: ${summarizeRemaining(remaining)}`);
+      // 找不到就不盲点、不清次数——弹窗可能没弹出来或目标不是盟友，留给外层循环 30s 后整轮重试
+      ctx.log(`❌ 未找到资源援助按钮（目标城市弹窗可能未打开或目标非盟友），结束本轮，剩余: ${summarizeRemaining(remaining)}`);
       return remaining;
     }
-    ctx.log(`  找到资源援助按钮 (${aid.x}, ${aid.y})，confidence=${aid.confidence.toFixed(3)}`);
-    await ctx.tap(aid.x, aid.y);
+    ctx.log(`  找到资源援助按钮组 (${aid.x}, ${aid.y})，confidence=${aid.confidence.toFixed(3)}`);
+    await ctx.tap(aid.x + AID_TAP_OFFSET.dx, aid.y + AID_TAP_OFFSET.dy);
     await ctx.sleep(1);
 
     // 步骤6：拖滑动条到最大（普通分段 swipe 即可）
