@@ -91,6 +91,25 @@ describe('runQuizMaster', () => {
     expect(deps.doubao.askQuizAnswer).toHaveBeenCalled();
   });
 
+  it('仅题库模式:题库未命中不调豆包不点击', async () => {
+    const { ctx, taps } = makeCtx();
+    const deps = makeDeps();
+    const result = await runQuizMaster(ctx, deps, { bankOnly: true });
+    expect(result).toBe('no_answer');
+    expect(deps.doubao.askQuizAnswer).not.toHaveBeenCalled();
+    expect(taps).toHaveLength(0);
+  });
+
+  it('仅题库模式:题库命中仍正常作答', async () => {
+    const { ctx, taps } = makeCtx();
+    const deps = makeDeps({
+      bank: { refresh: jest.fn(), query: jest.fn().mockReturnValue('孙子兵法'), reportCorrect: jest.fn() } as any,
+    });
+    const result = await runQuizMaster(ctx, deps, { bankOnly: true });
+    expect(result).toBe('answered_correct');
+    expect(taps).toHaveLength(1);
+  });
+
   it('OCR 选项垃圾时:题库答案在豆包读图选项中定位,不信 AI 直选字母(2026-10-22 斥候营地案例)', async () => {
     // OCR 把 D=3个 读成 "s",题库答案"3个"在 OCR 里无法定位;
     // 豆包直选字母 C 是错的,但它读图选项原文里有"3个"→ 应按题库点 D

@@ -299,7 +299,7 @@ export function resetAiBreakerForTest(): void {
   aiLastFailureAt = 0;
 }
 
-export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Promise<QuizResult> {
+export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps, options?: { bankOnly?: boolean }): Promise<QuizResult> {
   ctx.log('=== 国士无双答题 ===');
   const deps = depsIn ?? defaultDeps(ctx);
 
@@ -347,6 +347,12 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps): Prom
   }
 
   if (!option) {
+    // 仅题库模式:题库未命中就不作答——不调 AI、不点击,等题目超时切下一题。
+    // 题库命中时不受此开关影响:AI 只当"眼睛"帮定位题库答案,答案仍出自题库。
+    if (options?.bankOnly && !bankAnswer) {
+      ctx.log('题库未命中,仅题库模式不作答');
+      return 'no_answer';
+    }
     // AI 熔断:连续失败达阈值且仍在冷却期内,仅用题库,不再发起 AI 请求
     const breakerOpen = aiFailures >= AI_FAILURE_SKIP_THRESHOLD && Date.now() - aiLastFailureAt < AI_FAILURE_PROBE_MS;
     if (breakerOpen) {

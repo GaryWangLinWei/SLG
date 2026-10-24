@@ -23,6 +23,10 @@ function summarize(logs: string[], ok: boolean): string {
   if (logs.some((l) => /豆包未返回答案/.test(l))) {
     return 'AI调试中';
   }
+  // 仅题库模式:题库未命中跳过作答(后端日志含"仅题库模式不作答")
+  if (logs.some((l) => /仅题库模式不作答/.test(l))) {
+    return '题库未命中，已跳过';
+  }
   const verdict = rev.find((l) => /答对了|答错了|无法判定|豆包未返回|OCR 未能读出|无法定位|未配置豆包/.test(l));
   if (!verdict) {
     if (!ok) return '任务执行失败';
@@ -42,9 +46,9 @@ function summarize(logs: string[], ok: boolean): string {
  * 豆包 key/模型不进前端:后端从本地文件 ~/.slg-automation/quiz.json 读取。
  * 结果写进首页日志面板(appendLogLines),小窗另取一行摘要显示。
  */
-export async function runQuizTaskOnce(accountId: string): Promise<QuizTaskResult> {
+export async function runQuizTaskOnce(accountId: string, opts?: { bankOnly?: boolean }): Promise<QuizTaskResult> {
   try {
-    const res = await api.tasks.create(accountId, 'com.rok.automation', 'quiz-master', {});
+    const res = await api.tasks.create(accountId, 'com.rok.automation', 'quiz-master', { bankOnly: opts?.bankOnly === true });
     const taskId = res.task.id;
     await api.tasks.run(taskId);
     const result = await api.tasks.get(taskId);

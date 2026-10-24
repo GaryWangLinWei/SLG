@@ -1195,8 +1195,8 @@ export const RiseOfKingdomsPlugin: Plugin = {
       id: 'quiz-master',
       name: '国士无双答题',
       description: '识别当前答题界面,题库/豆包作答一题',
-      run: async (ctx) => {
-        await runQuizMaster(ctx);
+      run: async (ctx, params: { bankOnly?: boolean } = {}) => {
+        await runQuizMaster(ctx, undefined, { bankOnly: params.bankOnly === true });
       },
     },
   ],
