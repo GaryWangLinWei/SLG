@@ -1488,6 +1488,7 @@ export function useHomeLoop() {
             // 抬抢占旗：让其它普通循环在 acquireLock 处让路，打野优先拿锁
             barbarianPreempt = true;
             let ran = false;
+            let teamStillOut = false; // 头像预检命中：队伍未回城，本轮跳过且不消耗轮次
             try {
               if (!await acquireLockForBarbarian()) {
                 // 没拿到锁，短等后重试（不进入长 CD）
@@ -1528,11 +1529,16 @@ export function useHomeLoop() {
                 const hasExpiredLog = logs.some((l: string) => l.includes('许可证已过期'));
                 const isSuccess = logs.some((l: string) => l.includes(': success'));
                 const isStamina = logs.some((l: string) => l.includes(': stamina_insufficient'));
+                const isTeamOut = logs.some((l: string) => l.includes(': team_still_out'));
                 if (hasExpiredLog) {
                   pushLog(`⛔ 许可证已到期，停止运行`);
                   loopStopped = true;
                   setExpiredMessage('激活码已到期，请重新激活');
                   refreshStatus();
+                } else if (isTeamOut) {
+                  teamStillOut = true;
+                  pushLog(`⚔️ 打野队伍仍在城外，本轮跳过（不消耗轮次），60 秒后重检`);
+                  markRoundDone('attack-barbarian', false);
                 } else {
                   pushLog(`${isSuccess ? '✅' : isStamina ? '🔋' : '⚠️'} 打野 Lv.${featuresRef.current.attackBarbarianLevelMin}~${featuresRef.current.attackBarbarianLevelMax} ×${featuresRef.current.attackBarbarianCount} 队伍${featuresRef.current.attackBarbarianTeam} ${isSuccess ? '完成' : isStamina ? '行动力不足' : '未完成'}`);
                   markRoundDone('attack-barbarian', isSuccess);
@@ -1542,6 +1548,15 @@ export function useHomeLoop() {
 
             // 跑完按配置间隔等待（带 ±15% 抖动）；切号或停止时立即唤醒
             if (ran) {
+              if (teamStillOut) {
+                // 队伍未回城：不 ranCount++，短等待后重检（队伍回来后正常跑并计轮）
+                const startWait = monotonicNow();
+                const waitSeq = cooldownResetSeq;
+                while (!isStopped() && cooldownResetSeq === waitSeq && (monotonicNow() - startWait) < 60000) {
+                  await sleep(1);
+                }
+                continue;
+              }
               ranCount++;
               const loopLimit = Math.max(0, Math.floor(Number(featuresRef.current.attackBarbarianLoopCount) || 0));
               if (loopLimit > 0 && ranCount >= loopLimit) {

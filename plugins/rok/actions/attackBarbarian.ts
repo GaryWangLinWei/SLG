@@ -8,7 +8,7 @@ import { getTeamButtons } from '../utils/teamButtons';
 import { handleMarchWithStamina, remedyStaminaInPopup, readStaminaFromAvatar, useStaminaPotionsViaGovernor } from '../utils/stamina';
 import { detectTeamStates } from '../utils/teamStateDetection';
 import { AVATAR_OFFSET, detectTopZhuzha, recallTopGarrison } from '../utils/recallTroops';
-import { captureAttackTeamAvatar, captureFirstMultiTeamAvatar, captureQueueStrip, locateAttackTeamInStrip, locateAvatarOnScreen } from '../utils/teamQueueAvatar';
+import { captureAttackTeamAvatar, captureFirstMultiTeamAvatar, captureQueueStrip, checkAvatarInStrip, attackAvatarPathFor, locateAttackTeamInStrip, locateAvatarOnScreen } from '../utils/teamQueueAvatar';
 import { ocrService } from '../../../core/ocr/OcrService';
 import { parseTeamCount } from './rallyFort';
 import * as path from 'path';
@@ -72,7 +72,8 @@ const XINGJUN_FAIL_DIR = path.join(process.cwd(), 'temp', 'debug', 'xingjun_fail
 
 export type AttackBarbarianResult =
   | 'success' | 'not_found' | 'no_march_button' | 'no_biandui'
-  | 'team_unavailable' | 'stamina_insufficient' | 'zhuzha_timeout';
+  | 'team_unavailable' | 'stamina_insufficient' | 'zhuzha_timeout'
+  | 'team_still_out';
 
 /** 等级范围 clamp 到 [1, BARB_MAX_LEVEL] 后的合法区间（升序） */
 export function clampLevelRange(minLevel: number, maxLevel: number): number[] {
@@ -701,6 +702,28 @@ export async function attackBarbarian(
   const allowedLevels = new Set(clampLevelRange(params.levelMin, params.levelMax));
   const rangeLabel = `${Math.min(...allowedLevels)}~${Math.max(...allowedLevels)}`;
   ctx.log(`=== 自动打野 Lv.${rangeLabel} 队伍${team} 共${count}次 野蛮人城寨=${fortressEnabled ? '已开启' : '未开启'} ===`);
+
+  // 第二轮起：头像预检——队列条上还有本队头像 = 队伍未回城，跳过本轮（前端不消耗轮次）。
+  // 首轮还没有头像档案，checkAvatarInStrip 对无档案自动放行，天然只在有档案后生效。
+  const accountIdForAvatar = params.accountId ?? '';
+  if (accountIdForAvatar) {
+    const avatarTpl = attackAvatarPathFor(accountIdForAvatar, team);
+    const hasArchive = await fsp.access(avatarTpl).then(() => true, () => false);
+    if (hasArchive) {
+      const stripPath = await captureQueueStrip(ctx).catch(() => null);
+      if (stripPath) {
+        try {
+          const st = await checkAvatarInStrip(ctx, stripPath, avatarTpl, `打野队伍${team}`, false);
+          if (st.busy) {
+            ctx.log(`⏭️ 打野队伍${team}仍在城外，跳过本轮`);
+            return { result: 'team_still_out' };
+          }
+        } finally {
+          await fsp.unlink(stripPath).catch(() => {});
+        }
+      }
+    }
+  }
 
   // 预备：OCR 队伍计数，满队跳过
   if (!await hasFreeTeam(ctx)) {
