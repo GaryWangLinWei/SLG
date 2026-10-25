@@ -136,7 +136,7 @@ export const launchGame: PluginAction = {
     await ctx.sleep(15);
 
     // 3. 轮询城内 landmark 最多 60s，每 2s 一次；加载中弹出滑块拼图验证则先自动求解
-    ctx.log(`[LAUNCH-GAME] 每 2s 轮询进城，最多 60s`);
+    ctx.log(`[LAUNCH-GAME] 每 2s 轮询进城，最多 60s（期间监测滑块验证弹窗，无弹窗不打日志）`);
     let pollDeadline = Date.now() + 60_000;
     while (Date.now() < pollDeadline) {
       await ctx.sleep(2);

@@ -34,7 +34,7 @@ export async function waitForCityAfterLogin(ctx: PluginContext): Promise<'succes
   ctx.log(`  等待 20s 加载...`);
   await ctx.sleep(20);
 
-  ctx.log(`  每 2s 轮询进城，最多 60s`);
+  ctx.log(`  每 2s 轮询进城，最多 60s（期间监测滑块验证弹窗，无弹窗不打日志）`);
   let pollDeadline = Date.now() + 60_000;
   while (Date.now() < pollDeadline) {
     await ctx.sleep(2);
