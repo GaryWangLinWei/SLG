@@ -32,6 +32,7 @@ import { readGemCount } from './actions/readGemCount';
 import { sendWorldChat, sendWorldChatFirstRun } from './actions/sendWorldChat';
 import { killGame } from './actions/killGame';
 import { launchGame } from './actions/launchGame';
+import { solveCaptcha } from './actions/solveCaptcha';
 import { checkGameRunning } from './actions/checkGameRunning';
 import { detectBarbarian } from './actions/detectBarbarian';
 import { checkAttack } from './actions/checkAttack';
@@ -1099,6 +1100,7 @@ export const RiseOfKingdomsPlugin: Plugin = {
     })),
     killGame,
     launchGame,
+    solveCaptcha,
     checkGameRunning,
     detectBarbarian,
     {

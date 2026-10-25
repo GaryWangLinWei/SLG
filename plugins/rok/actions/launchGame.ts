@@ -5,6 +5,7 @@ import { getTemplatesDir } from '../../../core/resourcePath';
 import { isDebugCaptureEnabled } from '../../../core/debugCapture';
 import { getRokPackage } from '../utils/rokPackage';
 import { getCurrentLocation } from '../utils/location';
+import { solveCaptchaIfPresent } from '../utils/captchaSolver';
 
 const ROK_ICON_TEMPLATES = [
   path.join(getTemplatesDir(), 'RokIcon.png'),
@@ -134,11 +135,17 @@ export const launchGame: PluginAction = {
     ctx.log(`[LAUNCH-GAME] 等待 15s 加载`);
     await ctx.sleep(15);
 
-    // 3. 轮询城内 landmark 最多 60s，每 2s 一次
+    // 3. 轮询城内 landmark 最多 60s，每 2s 一次；加载中弹出滑块拼图验证则先自动求解
     ctx.log(`[LAUNCH-GAME] 每 2s 轮询进城，最多 60s`);
-    const pollStart = Date.now();
-    while (Date.now() - pollStart < 60_000) {
+    let pollDeadline = Date.now() + 60_000;
+    while (Date.now() < pollDeadline) {
       await ctx.sleep(2);
+      if (await solveCaptchaIfPresent(ctx)) {
+        // 处理过验证（含尝试耗尽）：重置轮询窗口，给加载和可能的再次验证留时间
+        ctx.log(`[LAUNCH-GAME] 验证处理完毕，重置进城轮询窗口`);
+        pollDeadline = Date.now() + 60_000;
+        continue;
+      }
       const loc = await getCurrentLocation(ctx);
       if (loc === 'city') {
         ctx.log(`[LAUNCH-GAME] ✅ 已进入城内`);
