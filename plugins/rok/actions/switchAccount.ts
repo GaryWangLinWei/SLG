@@ -5,6 +5,7 @@ import { getTemplatesDir } from '../../../core/resourcePath';
 import { ocrService } from '../../../core/ocr/OcrService';
 import { getCurrentLocation, ensureNoPopupBlocking } from '../utils/location';
 import { getRokPackage } from '../utils/rokPackage';
+import { solveCaptchaIfPresent } from '../utils/captchaSolver';
 import { TAP_REGION } from './launchGame';
 
 const DROPDOWN_OCR_MAX_TRIES = 5;
@@ -34,9 +35,15 @@ export async function waitForCityAfterLogin(ctx: PluginContext): Promise<'succes
   await ctx.sleep(20);
 
   ctx.log(`  每 2s 轮询进城，最多 60s`);
-  const pollStart = Date.now();
-  while (Date.now() - pollStart < 60_000) {
+  let pollDeadline = Date.now() + 60_000;
+  while (Date.now() < pollDeadline) {
     await ctx.sleep(2);
+    // 登录加载中可能弹出滑块拼图验证：检测到就先自动求解，并重置轮询窗口
+    if (await solveCaptchaIfPresent(ctx)) {
+      ctx.log(`  验证处理完毕，重置进城轮询窗口`);
+      pollDeadline = Date.now() + 60_000;
+      continue;
+    }
     const loc = await getCurrentLocation(ctx);
     if (loc === 'city') {
       ctx.log(`  ✅ 已回到城内，切号成功`);
