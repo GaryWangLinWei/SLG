@@ -106,6 +106,8 @@ export interface AttackBarbarianParams {
   visionUncertainLevel?: 'attack' | 'skip';
   /** vision 模式打劫掠者：模板匹配绿色菱形活动标记，不识别等级（活动期才出现） */
   raidTarget?: boolean;
+  /** 有范围技能：勾选后驻扎检测做二次确认，防止行军蓝旗误判为驻扎；不勾选单次确认 */
+  aoESkill?: boolean;
   /** vision 模式依赖（测试注入用；生产用默认实现） */
   visionDeps?: { collect: typeof collectVisionTargets };
 }
@@ -444,7 +446,7 @@ async function saveZhuzhaTimeoutShot(ctx: PluginContext, lastDetail: string): Pr
   }
 }
 
-async function waitForTopZhuzha(ctx: PluginContext, raised: boolean = false, accountId: string = '', team: number = 1): Promise<boolean> {
+export async function waitForTopZhuzha(ctx: PluginContext, raised: boolean = false, accountId: string = '', team: number = 1, doubleConfirm: boolean = true): Promise<boolean> {
   const deadline = Date.now() + ZHUZHA_WAIT_TIMEOUT_SEC * 1000;
   let pending = false; // 已通过第一次检测，等待第二次确认
   let lastDetail = ''; // 最后一次检测的描述，超时保存截图时随日志输出
@@ -480,6 +482,10 @@ async function waitForTopZhuzha(ctx: PluginContext, raised: boolean = false, acc
     if (detected) {
       if (pending) {
         ctx.log(`  队伍已驻扎 ${detail}（二次确认通过）`);
+        return true;
+      }
+      if (!doubleConfirm) {
+        ctx.log(`  队伍已驻扎 ${detail}（单次确认）`);
         return true;
       }
       ctx.log(`  首次检测到驻扎 ${detail}，${ZHUZHA_CONFIRM_INTERVAL_SEC}s 后二次确认`);
@@ -827,7 +833,7 @@ export async function attackBarbarian(
 
     // 每次攻击后都等待驻扎；末次等待是为了确认部队驻扎后召回
     ctx.log(`  等待队伍驻扎...`);
-    const ok = await waitForTopZhuzha(ctx, false, accountId, team);
+    const ok = await waitForTopZhuzha(ctx, false, accountId, team, params.aoESkill === true);
     if (!ok) {
       ctx.log(`  ⚠️ 等待驻扎超时（${ZHUZHA_WAIT_TIMEOUT_SEC}s）`);
       await backToCity(ctx);
@@ -1031,7 +1037,7 @@ async function runVisionAttack(
       attacked = 1;
       teamOut = true;
       ctx.log(`  等待队伍驻扎...`);
-      if (!await waitForTopZhuzha(ctx, false, accountId, team)) {
+      if (!await waitForTopZhuzha(ctx, false, accountId, team, params.aoESkill === true)) {
         ctx.log(`  ⚠️ 等待驻扎超时`);
         await backToCity(ctx);
         return { result: 'zhuzha_timeout' };
@@ -1127,7 +1133,7 @@ async function runVisionAttack(
       if (!clicked) break; // 扫不到 → 回退 search 补足
       ctx.log(`  等待队伍驻扎...`);
       // 抬高视野后右侧队伍列下移；头像识别在整条队列条内搜索，不受下移影响
-      if (!await waitForTopZhuzha(ctx, true, accountId, team)) {
+      if (!await waitForTopZhuzha(ctx, true, accountId, team, params.aoESkill === true)) {
         ctx.log(`  ⚠️ 等待驻扎超时`);
         await backToCity(ctx);
         return { result: 'zhuzha_timeout' };

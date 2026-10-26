@@ -5,6 +5,7 @@ import {
   clampLevelRange,
   fallbackOrderWithinRange,
   pickRandomLevel,
+  waitForTopZhuzha,
 } from './attackBarbarian';
 
 // 预检会走 ocrService.readTeamCount；mock 掉避免真实 OCR。返回有空闲队伍的计数。
@@ -27,6 +28,40 @@ jest.mock('../utils/zhuzhaRing', () => ({
 jest.mock('../utils/teamStateDetection', () => ({
   detectTeamStates: jest.fn(async () => [{ x: 1580, y: 280, confidence: 0.9 }]),
 }));
+
+describe('waitForTopZhuzha 确认次数', () => {
+  // 蓝环检测已 mock 为始终命中（zhuzhaRing.scoreZhuzhaRing），detectTopZhuzha 只需 captureRegion 给出可读文件
+  function makeZhuzhaCtx() {
+    return {
+      log: jest.fn(),
+      sleep: jest.fn(async () => {}),
+      captureRegion: jest.fn(async () => {
+        const fp = 'D:/SLG/temp/fake_zhuzha_shot.png';
+        const buf = await sharp({ create: { width: 8, height: 8, channels: 3, background: { r: 100, g: 180, b: 80 } } }).png().toBuffer();
+        await fs.writeFile(fp, buf);
+        return fp;
+      }),
+    } as any;
+  }
+
+  it('单次确认（doubleConfirm=false）：首次检测到驻扎立即返回，不等二次确认', async () => {
+    const ctx = makeZhuzhaCtx();
+    const ok = await waitForTopZhuzha(ctx, false, '', 1, false);
+    expect(ok).toBe(true);
+    const logs = (ctx.log as jest.Mock).mock.calls.map(c => c.join(' '));
+    expect(logs.some(l => l.includes('单次确认'))).toBe(true);
+    expect(logs.some(l => l.includes('二次确认'))).toBe(false);
+    expect(ctx.sleep).not.toHaveBeenCalled(); // 不等 2s 二次确认间隔
+  });
+
+  it('二次确认（doubleConfirm=true）：首次检测到后需第二次确认才通过（现有行为）', async () => {
+    const ctx = makeZhuzhaCtx();
+    const ok = await waitForTopZhuzha(ctx, false, '', 1, true);
+    expect(ok).toBe(true);
+    const logs = (ctx.log as jest.Mock).mock.calls.map(c => c.join(' '));
+    expect(logs.some(l => l.includes('二次确认通过'))).toBe(true);
+  });
+});
 
 describe('clampLevelRange', () => {
   const cases: Array<[number, number, number[]]> = [
