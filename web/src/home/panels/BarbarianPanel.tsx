@@ -175,6 +175,24 @@ export function BarbarianPanel({ features, setFeatures, disabled }: PanelProps) 
           <span className="text-xs whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>行动力不足时使用体力药水</span>
         </div>
 
+        {/* 有范围技能 */}
+        <div className="flex items-center gap-2">
+          <label className={`relative inline-flex items-center ${disabled ? 'opacity-50 pointer-events-none' : 'cursor-pointer'}`}>
+            <input type="checkbox" checked={features.attackBarbarianAoESkill}
+              disabled={disabled}
+              onChange={(e) => setFeatures({ ...features, attackBarbarianAoESkill: e.target.checked })}
+              className="sr-only peer" />
+            <span className={`w-4 h-4 rounded border-2 flex items-center justify-center transition-colors ${features.attackBarbarianAoESkill ? 'bg-amber-500 border-amber-500' : 'bg-white border-[var(--border-strong)]'}`}>
+              {features.attackBarbarianAoESkill && (
+                <svg className="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+                </svg>
+              )}
+            </span>
+          </label>
+          <span className="text-xs whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>有范围技能</span>
+        </div>
+
         {/* 已开启野蛮人城寨 */}
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2">

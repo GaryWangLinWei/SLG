@@ -60,12 +60,12 @@ export interface HomeFeatures {
   attackBarbarianFortressEnabled: boolean;
   /** 打野方式：search = 传统滑动搜索，vision = YOLO 视觉检测 */
   attackBarbarianMode: 'search' | 'vision';
-  /** vision 模式单批最多检测轮数 */
-  attackBarbarianVisionMaxSweeps: number;
   /** vision 模式下等级不确定时的处理：attack = 照打，skip = 跳过 */
   attackBarbarianVisionUncertainLevel: 'attack' | 'skip';
   /** vision 模式打劫掠者：识别绿色菱形活动标记而非野蛮人斧头，不识别等级（活动期才出现劫掠者） */
   attackBarbarianRaidTarget: boolean;
+  /** 有范围技能：勾选后驻扎检测做二次确认（更稳），不勾选单次确认（更快） */
+  attackBarbarianAoESkill: boolean;
   shareGemEnabled: boolean;
   shareGemStopCondition: 'spiral' | 'count5' | 'count10' | 'count15' | 'count100';
   /** 丝绸之路：轮询活动标记，开启跟牛车，未开启驻守出发点 */
@@ -204,9 +204,9 @@ export const DEFAULT_HOME_FEATURES: HomeFeatures = {
   attackBarbarianLoopCount: 0,
   attackBarbarianFortressEnabled: true,
   attackBarbarianMode: 'search',
-  attackBarbarianVisionMaxSweeps: 36,
   attackBarbarianVisionUncertainLevel: 'skip',
   attackBarbarianRaidTarget: false,
+  attackBarbarianAoESkill: false,
   shareGemEnabled: false,
   shareGemStopCondition: 'spiral',
   silkRoadEnabled: false,

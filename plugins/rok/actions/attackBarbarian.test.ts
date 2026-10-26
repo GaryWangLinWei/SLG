@@ -112,7 +112,7 @@ describe('attackBarbarian vision 模式', () => {
   function makeVisionCtx(over: Record<string, any> = {}) {
     return {
       log: jest.fn(),
-      getConfig: (k: string, d?: any) => (k === 'rokConfig' ? { attackBarbarianVisionMaxSweeps: 0 } : d),
+      getConfig: (k: string, d?: any) => d,
       getScreenshot: jest.fn().mockResolvedValue(Buffer.from('shot')),
       detectImage: jest.fn().mockResolvedValue([]),
       // 预检/驻扎检测 captureRegion 写真实小图（detectTopZhuzha 的 sharp 需要可读文件）
@@ -127,6 +127,8 @@ describe('attackBarbarian vision 模式', () => {
       tapRect: jest.fn(async () => {}),
       sleep: jest.fn(async () => {}),
       swipe: jest.fn(async () => {}),
+      // 循环螺旋滑动（sweepMap 用拟人甩动）
+      swipeHuman: jest.fn(async () => {}),
       // vision 模式抬高视野：zoomOutToWorld 需要（长按 + 释放 + tequan 校验）
       swipeAndHold: jest.fn(async () => {}),
       releaseHold: jest.fn(async () => {}),
@@ -141,11 +143,10 @@ describe('attackBarbarian vision 模式', () => {
     const r = await attackBarbarian(ctx, { resourceCollect: { worldSwitchButton: { x: 82, y: 814 } } } as any, {
       levelMin: 24, levelMax: 24, count: 1, team: 1, teamPage: 'attack', usePotion: false,
       fortressEnabled: false, mode: 'vision',
-      visionMaxSweeps: 0,
       visionDeps: { collect },
     } as any);
     expect(r.result).toBe('not_found');
-    expect(collect).toHaveBeenCalledTimes(1); // maxSweeps=0 只扫一轮
+    expect(collect).toHaveBeenCalledTimes(10); // 连续 10 屏无候选后停止扫描
   });
 
   it('检测异常时回退 search：不抛异常', async () => {
@@ -165,28 +166,33 @@ describe('attackBarbarian vision 模式', () => {
     const r = await attackBarbarian(ctx, { resourceCollect: { worldSwitchButton: { x: 82, y: 814 } } } as any, {
       levelMin: 24, levelMax: 24, count: 1, team: 1, teamPage: 'attack', usePotion: false,
       fortressEnabled: false, mode: 'vision',
-      visionMaxSweeps: 0,
       visionDeps: { collect },
     } as any);
     expect(r.result).toBe('not_found');
-    expect(collect).toHaveBeenCalledTimes(1);
+    expect(collect).toHaveBeenCalledTimes(10); // 连续 10 屏无候选后停止扫描
     // 收尾 visionRecallByCastle：点击屏幕中心城堡 (800,450)；不再开搜索面板（无攻击按钮模板点击）
     expect(ctx.tap).toHaveBeenCalledWith(800, 450);
     expect(ctx.findImageWithLocation).not.toHaveBeenCalledWith(expect.stringContaining('btn_attack'), expect.anything(), expect.anything());
   });
 
-  it('vision 直接攻击后切换按钮不可见 → 判定体力不足弹窗并收尾', async () => {
+  it('直接攻击后切换按钮不可见 → 判定体力不足弹窗并收尾', async () => {
     const target = { x: 700, y: 400, w: 40, h: 40, conf: 0.9, level: 24 };
-    let calls = 0;
-    const collect = jest.fn(async () => (calls++ === 0 ? [] : [target]));
+    const collect = jest.fn().mockResolvedValue([target]);
+    let switchCityCalls = 0;
     const ctx = makeVisionCtx({
-      // 所有模板都不命中 → 首攻失败（无攻击按钮）+ 直接攻击后切换按钮不可见（体力弹窗）
-      findImageWithLocation: jest.fn(async () => ({ found: false, confidence: 0 })),
+      // 首攻链路模板命中（攻击按钮/编队按钮，行军后切换按钮首次可见 → marched）；
+      // 之后的切换按钮探测均不可见 → 直接攻击阶段判定为体力不足弹窗
+      findImageWithLocation: jest.fn(async (tpl: string) => {
+        if (tpl.includes('btn_attack')) return { found: true, x: 780, y: 520, confidence: 0.9 };
+        if (tpl.includes('btn_biandui')) return { found: true, x: 790, y: 700, confidence: 0.9 };
+        if (tpl.includes('switch_in_city')) return { found: ++switchCityCalls === 1, x: 82, y: 814, confidence: 0.95 };
+        return { found: false, confidence: 0 };
+      }),
+      checkButtonStateChange: jest.fn(async () => ({ changed: true, diffPercentage: 0.4 })),
     });
     const r = await attackBarbarian(ctx, { resourceCollect: { worldSwitchButton: { x: 82, y: 814 } } } as any, {
       levelMin: 24, levelMax: 24, count: 2, team: 1, teamPage: 'attack', usePotion: false,
       fortressEnabled: false, mode: 'vision',
-      visionMaxSweeps: 0,
       visionDeps: { collect },
     } as any);
     expect(r.result).toBe('stamina_insufficient');

@@ -67,6 +67,9 @@ const ZHUZHA_WAIT_TIMEOUT_SEC = 600;
 const ZHUZHA_POLL_INTERVAL_SEC = 4;
 const ZHUZHA_CONFIRM_INTERVAL_SEC = 2;
 
+// vision 循环螺旋：连续这么多屏无可攻击目标即停止扫描（不设总屏数上限）
+const SWEEP_EMPTY_STOP = 10;
+
 // 识别不到行军按钮时的全屏截图保存目录（仅调试截图开关开启时写入）
 const XINGJUN_FAIL_DIR = path.join(process.cwd(), 'temp', 'debug', 'xingjun_fail');
 
@@ -100,8 +103,6 @@ export interface AttackBarbarianParams {
   fortressEnabled: boolean;
   /** 打野方式：search=搜索面板（默认），vision=YOLO 全屏扫描 */
   mode?: 'search' | 'vision';
-  /** vision 模式最大平移次数（额外扫的屏数），默认 36 */
-  visionMaxSweeps?: number;
   /** vision 模式读不出等级的目标处理：attack=照打（默认），skip=跳过 */
   visionUncertainLevel?: 'attack' | 'skip';
   /** vision 模式打劫掠者：模板匹配绿色菱形活动标记，不识别等级（活动期才出现） */
@@ -859,8 +860,7 @@ export async function attackBarbarian(
 /**
  * vision 扫描的锚点式整屏滑动（与宝石采集 gatherGem 的螺旋同款思路）：
  * 每步以屏幕中心为锚，从「中心+方向×半屏」滑到「中心−方向×半屏」，一次滑过整屏，
- * 视野即沿该方向移动约一屏；同方向连滑多次会持续向外累积（右1→下1→左2→上2→右3→…）。
- * 滑动端点略出屏幕由系统截断，不影响视野移动量。
+ * 视野即沿该方向移动约一屏。滑动端点略出屏幕由系统截断，不影响视野移动量。
  */
 const SWEEP_DIRECTIONS: Array<{ dx: number; dy: number; name: string }> = [
   { dx: 1, dy: 0, name: '右' },
@@ -869,30 +869,30 @@ const SWEEP_DIRECTIONS: Array<{ dx: number; dy: number; name: string }> = [
   { dx: 0, dy: -1, name: '上' },
 ];
 
-/** 第 sweep 屏（sweep≥1，第 0 屏是当前视野不滑动）对应的螺旋方向与该方向的第几次滑动 */
-function sweepToDir(sweep: number): { dir: { dx: number; dy: number; name: string }; nth: number } {
-  // 步长序列：1,1,2,2,3,3,4,4…（每完成 上/右 两次方向后步长+1）
-  let leg = 1, dirIndex = 0, remaining = leg;
-  for (let s = 1; s <= sweep; s++) {
-    if (remaining === 0) {
-      dirIndex++;
-      if (dirIndex % 2 === 0) leg++;
-      remaining = leg;
-    }
-    if (s === sweep) {
-      const dir = SWEEP_DIRECTIONS[dirIndex % 4];
-      return { dir, nth: leg - remaining + 1 };
-    }
-    remaining--;
-  }
-  const dir = SWEEP_DIRECTIONS[dirIndex % 4];
-  return { dir, nth: 1 };
-}
+/**
+ * 循环螺旋的方向序列（共 48 滑，顺时针）：
+ * 前 24 滑外旋（右1→下1→左2→上2→右3→下3→左4→上4→右4），恰好扫过以初始位置为中心的
+ * 5×5 屏幕格，第 24 滑停在右上角；后 24 滑内旋（下4→左4→上4→右3→下3→左2→上2→右1→下1）
+ * 沿环收回，回到初始位置。之后从头循环，不再向外扩张。
+ */
+const SWEEP_CYCLE: Array<{ dx: number; dy: number; name: string }> = (() => {
+  const [right, down, left, up] = SWEEP_DIRECTIONS;
+  const runs: Array<[{ dx: number; dy: number; name: string }, number]> = [
+    // 外旋 24 滑：中心 → 5×5 右上角
+    [right, 1], [down, 1], [left, 2], [up, 2], [right, 3], [down, 3], [left, 4], [up, 4], [right, 4],
+    // 内旋 24 滑：右上角 → 回到中心
+    [down, 4], [left, 4], [up, 4], [right, 3], [down, 3], [left, 2], [up, 2], [right, 1], [down, 1],
+  ];
+  const out: Array<{ dx: number; dy: number; name: string }> = [];
+  for (const [dir, n] of runs) for (let i = 0; i < n; i++) out.push(dir);
+  return out;
+})();
 
-/** vision 第 sweep 屏的平移：中心锚点式整屏滑动（0.85~1.15 随机系数防步长固化）。
+/** vision 第 cursor 滑的平移：方向取循环螺旋第 (cursor % 48) 步；中心锚点式整屏滑动（0.85~1.15 随机系数防步长固化）。
  *  步长与宝石采集螺旋一致：横向 1600×spiralSwipeRatioH/2、纵向 900×spiralSwipeRatio/2。 */
-async function sweepMap(ctx: PluginContext, sweep: number, halfW: number, halfH: number): Promise<void> {
-  const { dir, nth } = sweepToDir(sweep);
+async function sweepMap(ctx: PluginContext, cursor: number, halfW: number, halfH: number): Promise<void> {
+  const step = cursor % SWEEP_CYCLE.length;
+  const dir = SWEEP_CYCLE[step];
   const scale = 0.85 + Math.random() * 0.3;
   const sw = Math.round(halfW * scale); // 单程 = 半屏步长 × 随机系数
   const sh = Math.round(halfH * scale);
@@ -900,7 +900,7 @@ async function sweepMap(ctx: PluginContext, sweep: number, halfW: number, halfH:
   const fromY = dir.dy !== 0 ? 450 + dir.dy * sh : 450;
   const toX = dir.dx !== 0 ? 800 - dir.dx * sw : 800 + 50;
   const toY = dir.dy !== 0 ? 450 - dir.dy * sh : 450;
-  ctx.log(`  [vision] 扫描滑动 ${dir.name}(${nth}) (${fromX},${fromY})→(${toX},${toY})`);
+  ctx.log(`  [vision] 扫描滑动 ${dir.name}（循环第${step + 1}/${SWEEP_CYCLE.length}滑） (${fromX},${fromY})→(${toX},${toY})`);
   // 与宝石采集一致：拟人甩动（fling），有惯性滑行
   await ctx.swipeHuman(fromX, fromY, toX, toY, 500, { mode: 'fling' });
   await ctx.sleep(1.5);
@@ -940,7 +940,6 @@ async function runVisionAttack(
   count: number,
 ): Promise<{ result: AttackBarbarianResult }> {
   const { team, teamPage, usePotion } = params;
-  const maxSweeps = Math.max(0, Math.round(params.visionMaxSweeps ?? 36));
   const uncertain = params.visionUncertainLevel === 'skip' ? 'skip' as const : 'attack' as const;
   // 螺旋滑动步长与宝石采集一致（读同一组配置，缺省 0.7/0.8）
   const gg = config.gemGather;
@@ -958,7 +957,7 @@ async function runVisionAttack(
     y: Math.round((WORLD_SWITCH_BUTTON_RECT.y1 + WORLD_SWITCH_BUTTON_RECT.y2) / 2),
   };
 
-  ctx.log(`=== 自动打野(vision) 共${count}次 maxSweeps=${maxSweeps} uncertain=${uncertain} ===`);
+  ctx.log(`=== 自动打野(vision) 共${count}次 循环螺旋(${SWEEP_CYCLE.length}滑/圈) 连续${SWEEP_EMPTY_STOP}屏无目标即停 uncertain=${uncertain} ===`);
   // 多选模式（team=0）每轮开始前体力预检：仅当用户勾选「自动使用体力药水」时检测，
   // 读头像弧形体力条，接近见底则执政官界面兜底判断后用 3 瓶药水
   if (team === 0 && usePotion) {
@@ -974,15 +973,16 @@ async function runVisionAttack(
 
   let attacked = 0;
   let teamOut = false; // 部队是否已派出（驻扎中/行军中）
-  // 螺旋滑动游标：跨攻击累计，方向序列接着上次继续（右→下→左→上…），
-  // 不因新一轮攻击从头重滑（每次攻击扫光当前屏后，下一屏应沿螺旋往下走）
+  // 螺旋滑动游标：跨攻击累计，方向按循环螺旋取模（外旋24滑到 5×5 右上角，再内旋24滑
+  // 回到原点，如此往复）；连续 SWEEP_EMPTY_STOP 屏无可攻击目标即停止整个 vision 扫描
   let sweepCursor = 0;
+  let emptyStreak = 0;
 
   try {
     // ---- 第一次攻击：常规视野 → 点最近斧头 → 画面放大 → 屏幕中心选中 → 攻击按钮 → 编队流程 ----
     let firstDone = false;
-    for (let sweep = 0; sweep <= maxSweeps && !firstDone; sweep++) {
-      if (sweep > 0) { sweepCursor++; await sweepMap(ctx, sweepCursor, sweepHalfW, sweepHalfH); } // 无候选 → 滑动去下一屏
+    for (let sweep = 0; !firstDone; sweep++) {
+      if (sweep > 0) { sweepCursor++; await sweepMap(ctx, sweepCursor, sweepHalfW, sweepHalfH); } // 无候选 → 循环螺旋滑到下一屏
       const targets: VisionTarget[] = await collect(ctx, reader, allowedLevels, uncertain);
       ctx.log(`  [vision] 首攻第${sweep + 1}屏 候选 ${targets.length} 个`);
       for (const t of targets) {
@@ -1032,6 +1032,12 @@ async function runVisionAttack(
         firstDone = true;
         break;
       }
+      // 首攻未能在本屏发起（无候选，或有候选但攻击按钮识别失败）→ 计入连续空屏
+      emptyStreak++;
+      if (emptyStreak >= SWEEP_EMPTY_STOP) {
+        ctx.log(`  [vision] 连续${SWEEP_EMPTY_STOP}屏无可攻击目标，停止扫描`);
+        break;
+      }
     }
     if (firstDone) {
       attacked = 1;
@@ -1043,11 +1049,13 @@ async function runVisionAttack(
         return { result: 'zhuzha_timeout' };
       }
     } else {
-      ctx.log(`  [vision] 首攻未能完成，剩余次数继续用直接攻击尝试`);
+      // 首攻未能完成（连续空屏或始终找不到攻击按钮）：队伍从未出门，
+      // 直接攻击流程点斧头并不会出征、只会误等驻扎超时，跳过剩余次数直接收尾
+      ctx.log(`  [vision] 首攻未能完成，跳过剩余次数直接收尾`);
     }
 
     // ---- 第二次及以后：点斧头直接发起攻击（驻扎队伍自动出兵，无行军按钮）----
-    for (let i = 1; i < count; i++) {
+    for (let i = 1; firstDone && i < count; i++) {
       if (i === 1) {
         // 第一次攻击后画面处于拉近状态：先抬高视野（仅第 2 次需要，之后视野保持在高处）
         ctx.log(`  [vision] 第 2 次攻击前抬高视野`);
@@ -1087,8 +1095,9 @@ async function runVisionAttack(
       let clicked = false;
       let staminaShort = false;
       let staminaRetried = false;
+      let sweepStopped = false; // 连续空屏达上限，放弃剩余次数
       sweepLoop:
-      for (let sweep = 0; sweep <= maxSweeps && !clicked; sweep++) {
+      for (let sweep = 0; !clicked && !sweepStopped; sweep++) {
         if (sweep > 0) { sweepCursor++; await sweepMap(ctx, sweepCursor, sweepHalfW, sweepHalfH); }
         const targets: VisionTarget[] = await collect(ctx, reader, allowedLevels, uncertain);
         ctx.log(`  [vision] 第${i + 1}次攻击 第${sweep + 1}屏 候选 ${targets.length} 个`);
@@ -1122,6 +1131,16 @@ async function runVisionAttack(
           }
           break;
         }
+        // 本屏无候选 → 计入连续空屏（有候选但体力弹窗流程的屏不算空屏）
+        if (targets.length === 0) {
+          emptyStreak++;
+          if (emptyStreak >= SWEEP_EMPTY_STOP) {
+            ctx.log(`  [vision] 连续${SWEEP_EMPTY_STOP}屏无可攻击目标，停止扫描`);
+            sweepStopped = true;
+          }
+        } else {
+          emptyStreak = 0;
+        }
       }
       if (staminaShort) {
         // 两个放弃分支的弹窗都保持打开，此处统一关闭一次
@@ -1130,7 +1149,7 @@ async function runVisionAttack(
         await finishVisionStaminaInsufficient(ctx);
         return { result: 'stamina_insufficient' };
       }
-      if (!clicked) break; // 扫不到 → 回退 search 补足
+      if (sweepStopped) break; // 连续空屏达上限 → 放弃剩余次数，直接收尾
       ctx.log(`  等待队伍驻扎...`);
       // 抬高视野后右侧队伍列下移；头像识别在整条队列条内搜索，不受下移影响
       if (!await waitForTopZhuzha(ctx, true, accountId, team, params.aoESkill === true)) {

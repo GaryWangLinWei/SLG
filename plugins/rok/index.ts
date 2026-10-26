@@ -863,7 +863,7 @@ export const RiseOfKingdomsPlugin: Plugin = {
       id: 'attack-barbarian',
       name: '自动打野',
       description: '搜索并攻击野蛮人，循环复用驻扎队伍连续攻击',
-      run: async (ctx, params: { accountId?: string; levelMin?: number; levelMax?: number; count?: number; team?: number; teamPage?: TeamPage; usePotion?: boolean; fortressEnabled?: boolean; mode?: 'search' | 'vision'; visionMaxSweeps?: number; visionUncertainLevel?: 'attack' | 'skip' } = {}) => {
+      run: async (ctx, params: { accountId?: string; levelMin?: number; levelMax?: number; count?: number; team?: number; teamPage?: TeamPage; usePotion?: boolean; fortressEnabled?: boolean; mode?: 'search' | 'vision'; visionUncertainLevel?: 'attack' | 'skip' } = {}) => {
         if (await ensureNoPopupBlocking(ctx, 'attack-barbarian')) return;
         const config = ctx.getConfig('rokConfig', DEFAULT_ROK_CONFIG);
         const homeFeatures = config.homeFeatures ?? DEFAULT_HOME_FEATURES;
@@ -878,11 +878,9 @@ export const RiseOfKingdomsPlugin: Plugin = {
           usePotion: params.usePotion === true,
           fortressEnabled: params.fortressEnabled === true,
           mode: params.mode ?? (homeFeatures.attackBarbarianMode === 'vision' ? 'vision' : 'search'),
-          // visionMaxSweeps 无 UI，不读 homeFeatures（存量配置方案里是 4/16 的历史默认值化石），
-          // 统一由 runVisionAttack 的代码默认（36）兜底
-          visionMaxSweeps: params.visionMaxSweeps,
           visionUncertainLevel: params.visionUncertainLevel ?? homeFeatures.attackBarbarianVisionUncertainLevel,
           raidTarget: homeFeatures.attackBarbarianRaidTarget === true,
+          aoESkill: homeFeatures.attackBarbarianAoESkill === true,
           accountId: params.accountId ?? '',
         });
         ctx.log(`自动打野: ${outcome.result}`);
