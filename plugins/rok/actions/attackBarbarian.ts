@@ -70,6 +70,9 @@ const ZHUZHA_CONFIRM_INTERVAL_SEC = 2;
 // 识别不到行军按钮时的全屏截图保存目录（仅调试截图开关开启时写入）
 const XINGJUN_FAIL_DIR = path.join(process.cwd(), 'temp', 'debug', 'xingjun_fail');
 
+// 等待驻扎超时时的全屏截图保存目录（仅调试截图开关开启时写入）
+const ZHUZHA_TIMEOUT_DIR = path.join(process.cwd(), 'temp', 'debug', 'zhuzha_timeout');
+
 export type AttackBarbarianResult =
   | 'success' | 'not_found' | 'no_march_button' | 'no_biandui'
   | 'team_unavailable' | 'stamina_insufficient' | 'zhuzha_timeout'
@@ -422,9 +425,29 @@ async function findStationedAttackTeam(
   }
 }
 
+/** 等待驻扎超时时保存全屏截图，便于离线排查（仅调试截图开关开启时写入）。
+ *  必须在回城等收尾操作之前调用，否则现场（队列条/地图状态）已被破坏。 */
+async function saveZhuzhaTimeoutShot(ctx: PluginContext, lastDetail: string): Promise<void> {
+  if (!isDebugCaptureEnabled()) return;
+  try {
+    const shot = await ctx.captureRegion(0, 0, 1600, 900);
+    try {
+      await fsp.mkdir(ZHUZHA_TIMEOUT_DIR, { recursive: true });
+      const dumpPath = path.join(ZHUZHA_TIMEOUT_DIR, `zhuzha_timeout_${Date.now()}.png`);
+      await fsp.copyFile(shot, dumpPath);
+      ctx.log(`  [debug] 等待驻扎超时截图已保存: ${dumpPath}（最后一次检测: ${lastDetail || '无'}）`);
+    } finally {
+      await fsp.unlink(shot).catch(() => {});
+    }
+  } catch (e) {
+    ctx.log(`  [debug] 保存截图失败: ${(e as Error).message}`);
+  }
+}
+
 async function waitForTopZhuzha(ctx: PluginContext, raised: boolean = false, accountId: string = '', team: number = 1): Promise<boolean> {
   const deadline = Date.now() + ZHUZHA_WAIT_TIMEOUT_SEC * 1000;
   let pending = false; // 已通过第一次检测，等待第二次确认
+  let lastDetail = ''; // 最后一次检测的描述，超时保存截图时随日志输出
   while (Date.now() < deadline) {
     // 检测主体：有打野头像档案时用混合判定（头像定位 + onnx 帐篷确认）；
     // 无档案时回退蓝环像素比对
@@ -453,6 +476,7 @@ async function waitForTopZhuzha(ctx: PluginContext, raised: boolean = false, acc
         detail = `蓝环比=${(slot.ratio * 100).toFixed(0)}%`;
       }
     }
+    lastDetail = detail;
     if (detected) {
       if (pending) {
         ctx.log(`  队伍已驻扎 ${detail}（二次确认通过）`);
@@ -470,6 +494,8 @@ async function waitForTopZhuzha(ctx: PluginContext, raised: boolean = false, acc
       await ctx.sleep(1);
     }
   }
+  ctx.log(`  ⚠️ 等待驻扎超时（${ZHUZHA_WAIT_TIMEOUT_SEC}s 内未确认驻扎），保存现场截图`);
+  await saveZhuzhaTimeoutShot(ctx, lastDetail);
   return false;
 }
 
