@@ -45,6 +45,66 @@ const NEW_ICON_CONF_MAX = 0.7;
 export type TeamQueueState = 'march_or_rally' | 'returning' | 'unknown';
 
 /**
+ * 条带内直接穷举比对头像模板（替代 vision.findImage 通用匹配器）。
+ *
+ * 为什么不用通用匹配器：它的粗扫步长是模板宽度的 1/4（56px 模板 → 14px 一格），
+ * 而逐像素差判据非常苛刻（详细内容错位 2~3px 就会大面积超差），真实位置即使
+ * 逐像素完美，也可能距最近的粗扫格点数像素而进不了候选表——实测真机档案与自己
+ * 所在条带逐像素完全一致（平均差 0.0/255），通用匹配器却返回 scale=1.0 全图 0.0、
+ * 0.9 仅 0.549。这里做确定性穷举：2px 步长扫全条带 + 最优点 ±3 精化（1px 步长），
+ * 差异判据与置信度定义和通用匹配器一致。
+ */
+async function matchTemplateInStrip(
+  stripPath: string,
+  tplPath: string,
+  threshold: number = BUSY_THRESHOLD,
+): Promise<{ found: boolean; rect: { x: number; y: number; width: number; height: number }; confidence: number }> {
+  const strip = await sharp(stripPath).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const tpl = await sharp(tplPath).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const sW = strip.info.width, sH = strip.info.height;
+  const tW = tpl.info.width, tH = tpl.info.height, tC = tpl.info.channels;
+  if (tW > sW || tH > sH) {
+    return { found: false, rect: { x: 0, y: 0, width: 0, height: 0 }, confidence: 0 };
+  }
+  // 模板 alpha 掩码（留档时徽章区置透明，不参与比对）
+  const opaque: boolean[] = [];
+  for (let i = 0; i < tW * tH; i++) opaque.push(tpl.data[i * tC + 3] >= 128);
+
+  const score = (ox: number, oy: number): number => {
+    let diff = 0, sampled = 0;
+    for (let ty = 0; ty < tH; ty += 2) {
+      for (let tx = 0; tx < tW; tx += 2) {
+        const ti = ty * tW + tx;
+        if (!opaque[ti]) continue;
+        sampled++;
+        const si = ((oy + ty) * sW + (ox + tx)) * 3;
+        const pi = ti * tC;
+        for (let c = 0; c < 3; c++) {
+          if (Math.abs(strip.data[si + c] - tpl.data[pi + c]) > 48) { diff++; break; }
+        }
+      }
+    }
+    return sampled === 0 ? 0 : 1 - diff / sampled;
+  };
+
+  let best = { x: 0, y: 0, conf: 0 };
+  for (let oy = 0; oy <= sH - tH; oy += 2) {
+    for (let ox = 0; ox <= sW - tW; ox += 2) {
+      const c = score(ox, oy);
+      if (c > best.conf) best = { x: ox, y: oy, conf: c };
+    }
+  }
+  for (let oy = best.y - 3; oy <= best.y + 3; oy++) {
+    for (let ox = best.x - 3; ox <= best.x + 3; ox++) {
+      if (ox < 0 || oy < 0 || ox > sW - tW || oy > sH - tH) continue;
+      const c = score(ox, oy);
+      if (c > best.conf) best = { x: ox, y: oy, conf: c };
+    }
+  }
+  return { found: best.conf >= threshold, rect: { x: best.x, y: best.y, width: tW, height: tH }, confidence: best.conf };
+}
+
+/**
  * 徽章区域，相对"脸部模板匹配 rect"的偏移与尺寸（比例形式，兼容图标放大态）。
  * rect 是图标脸部 56×56 的匹配位置；脸在图标内偏移 (8,7)、图标 72×70、
  * 徽章中心在图标内约 (55,53) → 相对 rect 左上 = (29,28)，区域 36×36 全包徽章。
@@ -159,7 +219,7 @@ export async function checkAvatarInStrip(
   } catch {
     return { busy: false, state: 'unknown', hasArchive: false }; // 无存档，放行
   }
-  const r = await vision.findImage(stripPath, tplPath, BUSY_THRESHOLD, [0.9, 1.0, 1.1]);
+  const r = await matchTemplateInStrip(stripPath, tplPath, BUSY_THRESHOLD);
   if (!r.found) {
     ctx.log(`  [预检] ${label} 头像匹配 conf=${r.confidence.toFixed(3)} → 队伍空闲`);
     return { busy: false, state: 'unknown', hasArchive: true, confidence: r.confidence };
@@ -282,7 +342,7 @@ export async function locateAttackTeamInStrip(
   } catch {
     return { found: false };
   }
-  const r = await vision.findImage(stripPath, tpl, BUSY_THRESHOLD, [0.9, 1.0, 1.1]);
+  const r = await matchTemplateInStrip(stripPath, tpl, BUSY_THRESHOLD);
   if (!r.found) {
     ctx.log(`  [定位] 打野队伍${team} 头像未匹配 conf=${r.confidence.toFixed(3)}`);
     return { found: false, confidence: r.confidence };
