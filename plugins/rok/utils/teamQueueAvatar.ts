@@ -3,7 +3,6 @@ import * as fsp from 'fs/promises';
 import * as os from 'os';
 import sharp from 'sharp';
 import { PluginContext } from '../../../core/plugin';
-import { Vision } from '../../../core/vision/Vision';
 
 /**
  * 队伍头像指纹：队伍派出后，其统领头像出现在顶部行军队列条；
@@ -44,31 +43,20 @@ const NEW_ICON_CONF_MAX = 0.7;
 /** 队伍行军状态：由队列图标右下角徽章颜色区分 */
 export type TeamQueueState = 'march_or_rally' | 'returning' | 'unknown';
 
-/**
- * 条带内直接穷举比对头像模板（替代 vision.findImage 通用匹配器）。
- *
- * 为什么不用通用匹配器：它的粗扫步长是模板宽度的 1/4（56px 模板 → 14px 一格），
- * 而逐像素差判据非常苛刻（详细内容错位 2~3px 就会大面积超差），真实位置即使
- * 逐像素完美，也可能距最近的粗扫格点数像素而进不了候选表——实测真机档案与自己
- * 所在条带逐像素完全一致（平均差 0.0/255），通用匹配器却返回 scale=1.0 全图 0.0、
- * 0.9 仅 0.549。这里做确定性穷举：2px 步长扫全条带 + 最优点 ±3 精化（1px 步长），
- * 差异判据与置信度定义和通用匹配器一致。
- */
-async function matchTemplateInStrip(
-  stripPath: string,
-  tplPath: string,
-  threshold: number = BUSY_THRESHOLD,
-): Promise<{ found: boolean; rect: { x: number; y: number; width: number; height: number }; confidence: number }> {
-  const strip = await sharp(stripPath).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-  const tpl = await sharp(tplPath).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  const sW = strip.info.width, sH = strip.info.height;
-  const tW = tpl.info.width, tH = tpl.info.height, tC = tpl.info.channels;
+/** 穷举比对核心（缓冲区级）：2px 步长扫全图 + 最优点 ±3 精化（1px 步长）。
+ *  模板 4 通道时按 alpha≥128 构建掩码（留档脸图的徽章区不参与比对），3 通道全参与。 */
+function exhaustiveMatch(
+  s: { data: Buffer; width: number; height: number },
+  t: { data: Buffer; width: number; height: number; channels: number },
+  threshold: number,
+): { found: boolean; rect: { x: number; y: number; width: number; height: number }; confidence: number } {
+  const sW = s.width, sH = s.height;
+  const tW = t.width, tH = t.height, tC = t.channels;
   if (tW > sW || tH > sH) {
     return { found: false, rect: { x: 0, y: 0, width: 0, height: 0 }, confidence: 0 };
   }
-  // 模板 alpha 掩码（留档时徽章区置透明，不参与比对）
   const opaque: boolean[] = [];
-  for (let i = 0; i < tW * tH; i++) opaque.push(tpl.data[i * tC + 3] >= 128);
+  for (let i = 0; i < tW * tH; i++) opaque.push(tC >= 4 ? t.data[i * tC + 3] >= 128 : true);
 
   const score = (ox: number, oy: number): number => {
     let diff = 0, sampled = 0;
@@ -80,7 +68,7 @@ async function matchTemplateInStrip(
         const si = ((oy + ty) * sW + (ox + tx)) * 3;
         const pi = ti * tC;
         for (let c = 0; c < 3; c++) {
-          if (Math.abs(strip.data[si + c] - tpl.data[pi + c]) > 48) { diff++; break; }
+          if (Math.abs(s.data[si + c] - t.data[pi + c]) > 48) { diff++; break; }
         }
       }
     }
@@ -105,6 +93,29 @@ async function matchTemplateInStrip(
 }
 
 /**
+ * 条带内直接穷举比对头像模板（替代 vision.findImage 通用匹配器）。
+ *
+ * 为什么不用通用匹配器：它的粗扫步长是模板宽度的 1/4（56px 模板 → 14px 一格），
+ * 而逐像素差判据非常苛刻（详细内容错位 2~3px 就会大面积超差），真实位置即使
+ * 逐像素完美，也可能距最近的粗扫格点数像素而进不了候选表——实测真机档案与自己
+ * 所在条带逐像素完全一致（平均差 0.0/255），通用匹配器却返回 scale=1.0 全图 0.0、
+ * 0.9 仅 0.549。这里做确定性穷举，差异判据与置信度定义和通用匹配器一致。
+ */
+async function matchTemplateInStrip(
+  stripPath: string,
+  tplPath: string,
+  threshold: number = BUSY_THRESHOLD,
+): Promise<{ found: boolean; rect: { x: number; y: number; width: number; height: number }; confidence: number }> {
+  const strip = await sharp(stripPath).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const tpl = await sharp(tplPath).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  return exhaustiveMatch(
+    { data: strip.data, width: strip.info.width, height: strip.info.height },
+    { data: tpl.data, width: tpl.info.width, height: tpl.info.height, channels: tpl.info.channels },
+    threshold,
+  );
+}
+
+/**
  * 徽章区域，相对"脸部模板匹配 rect"的偏移与尺寸（比例形式，兼容图标放大态）。
  * rect 是图标脸部 56×56 的匹配位置；脸在图标内偏移 (8,7)、图标 72×70、
  * 徽章中心在图标内约 (55,53) → 相对 rect 左上 = (29,28)，区域 36×36 全包徽章。
@@ -118,8 +129,6 @@ const BADGE_REL = { x: 0.52, y: 0.5, size: 0.64 };
 const BADGE_SHARE_THRESHOLD = 0.4;
 /** 彩色像素占区域总面积低于此值 → 没采到徽章信息 */
 const BADGE_COLORED_MIN = 0.05;
-
-const vision = new Vision();
 
 export function avatarPathFor(accountId: string | number, team: number): string {
   return path.join(os.homedir(), '.slg-automation', 'avatars', `${accountId}_team${team}.png`);
@@ -266,24 +275,32 @@ const HERO_CONFLICT_DISTANCE = 48;
 /** 置信度差超过此值才认为高者是图标真正的主人；接近则无法区分归属 */
 const HERO_CONFLICT_CONF_GAP = 0.1;
 
+/** 各槽位图标与 before 条带的穷举比对置信度（纯内存，不再落盘临时裁片） */
+async function slotConfidencesInBefore(afterPath: string, beforePath: string): Promise<number[]> {
+  const before = await sharp(beforePath).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const out: number[] = [];
+  for (let i = 0; i < ICON_SLOTS.length; i++) {
+    const s = ICON_SLOTS[i];
+    const cand = await sharp(afterPath)
+      .extract({ left: s.left, top: s.top, width: s.width, height: s.height })
+      .removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const r = exhaustiveMatch(
+      { data: before.data, width: before.info.width, height: before.info.height },
+      { data: cand.data, width: cand.info.width, height: cand.info.height, channels: cand.info.channels },
+      0,
+    );
+    out.push(r.confidence);
+  }
+  return out;
+}
+
 /**
  * 找出所有"新增"图标槽位（与 before 条带匹配 conf 低于阈值）。
  * 多选出征时会有多个新图标；返回按槽位序号（从上到下）排序。
  */
 export async function detectNewIconSlots(afterPath: string, beforePath: string): Promise<number[]> {
-  const out: number[] = [];
-  for (let i = 0; i < ICON_SLOTS.length; i++) {
-    const s = ICON_SLOTS[i];
-    const cand = path.join(path.dirname(afterPath), `slot_${i}_${Date.now()}.png`);
-    await sharp(afterPath).extract({ left: s.left, top: s.top, width: s.width, height: s.height }).toFile(cand);
-    try {
-      const r = await vision.findImage(beforePath, cand, 0, [1.0]);
-      if (r.confidence < NEW_ICON_CONF_MAX) out.push(i);
-    } finally {
-      await fsp.unlink(cand).catch(() => {});
-    }
-  }
-  return out;
+  const confs = await slotConfidencesInBefore(afterPath, beforePath);
+  return confs.map((c, i) => (c < NEW_ICON_CONF_MAX ? i : -1)).filter(i => i >= 0);
 }
 
 /**
@@ -403,22 +420,12 @@ export async function checkTeamBusyInStrip(
  * 无新增（或找不到低置信槽位）返回 null。
  */
 export async function detectNewIconSlot(afterPath: string, beforePath: string): Promise<number | null> {
+  const confs = await slotConfidencesInBefore(afterPath, beforePath);
   let bestSlot = -1;
   let bestConf = 1;
-  for (let i = 0; i < ICON_SLOTS.length; i++) {
-    const s = ICON_SLOTS[i];
-    const cand = path.join(path.dirname(afterPath), `slot_${i}_${Date.now()}.png`);
-    await sharp(afterPath).extract({ left: s.left, top: s.top, width: s.width, height: s.height }).toFile(cand);
-    try {
-      const r = await vision.findImage(beforePath, cand, 0, [1.0]);
-      if (r.confidence < bestConf) {
-        bestConf = r.confidence;
-        bestSlot = i;
-      }
-    } finally {
-      await fsp.unlink(cand).catch(() => {});
-    }
-  }
+  confs.forEach((c, i) => {
+    if (c < bestConf) { bestConf = c; bestSlot = i; }
+  });
   return bestSlot >= 0 && bestConf < NEW_ICON_CONF_MAX ? bestSlot : null;
 }
 
