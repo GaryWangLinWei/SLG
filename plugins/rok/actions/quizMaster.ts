@@ -421,6 +421,14 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps, optio
     ctx.log(`豆包答案:${ai.answerKey}`);
   }
 
+  // 仅题库模式:答案必须出自题库定位(OCR 选项或豆包读图选项原文),豆包直答字母不作兜底。
+  // 2026-10-29 "12小时攻击强化"案例:OCR 把 % 读成 "06",题库答案"5%"两边都定位不到,
+  // 旧逻辑点了豆包直答的错误字母;定位不到就不点击,等题目超时切下一题。
+  if (options?.bankOnly && bankAnswer && answer !== bankAnswer) {
+    ctx.log('题库答案无法定位到选项,仅题库模式不作答');
+    return 'no_answer';
+  }
+
   if (!option) {
     ctx.log(`答案「${answer}」无法定位到选项,不点击`);
     await saveDebug(screenshot, 'match_fail');

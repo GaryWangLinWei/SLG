@@ -141,6 +141,36 @@ describe('runQuizMaster', () => {
     expect(logs.some((l) => l.includes('题库答案在豆包读图选项中定位'))).toBe(true);
   });
 
+  it('仅题库模式:OCR 和豆包读图都定位不到题库答案时不点击,AI 直答字母不作兜底(2026-10-29 12小时攻击强化案例)', async () => {
+    // OCR 把 % 读成 "06"(10%/5%/25% → 1006/506/2506),题库答案"5%"无法定位;
+    // 豆包直选 A 且其读图选项原文里也没有"5%" → 仅题库模式下应不作答而非点 A
+    mockedReadQuizScreen.mockResolvedValue({
+      question: '道具“12小时攻击强化”可以提升所有部队多少攻击力?',
+      options: [
+        { key: 'A', text: '1006' },
+        { key: 'B', text: '606' },
+        { key: 'C', text: '506' },
+        { key: 'D', text: '2506' },
+      ],
+    });
+    // 豆包直选 A 且其读图选项原文里也没有"5%"(注意不能给 25%/15% 这类含"5%"子串的文本) → 仅题库模式下应不作答而非点 A
+    const deps = makeDeps({
+      bank: { refresh: jest.fn(), query: jest.fn().mockReturnValue('5%'), reportCorrect: jest.fn() } as any,
+      doubao: {
+        askQuizAnswer: jest.fn().mockResolvedValue({
+          question: '道具“12小时攻击强化”可以提升所有部队多少攻击力？',
+          answerKey: 'A',
+          optionTexts: { A: '10%', B: '6%', C: '50%', D: '20%' },
+        }),
+      } as any,
+    });
+    const { ctx, taps } = makeCtx();
+    const result = await runQuizMaster(ctx, deps, { bankOnly: true });
+    expect(result).toBe('no_answer');
+    expect(taps).toHaveLength(0);
+    expect(deps.doubao.askQuizAnswer).toHaveBeenCalledTimes(1);
+  });
+
   it('无 token:不刷新题库也不上报,仍正常作答', async () => {
     const { ctx } = makeCtx();
     const deps = makeDeps();
