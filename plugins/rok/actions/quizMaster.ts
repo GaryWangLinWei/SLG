@@ -146,6 +146,13 @@ export function matchOptionText(
   // 混淆归一化:先做乱码别名替换(整串,静态表+动态学习表),再过混淆字符表,让
   // "佝偻病 vs 伯偿病"、"Sb vs St"、"吊洁 vs 一只鸟"这类稳定形近混淆先等价掉
   const ans = applyGarbledAliases(canonicalizeOcr(answer), dynamicAliases);
+  // 第一优先:完全等值(归一化后)。等值命中直接定位,不进入包含级比对——
+  // 2026-10-29 埃及之战案例:答案"非敌方建筑"与选项 B 完全相等,但 ans 又包含
+  // 选项 D"敌方建筑"的字样,两个"包含命中"触发歧义防线返回 null → 升级豆包 → 点错。
+  // 多个等值仍是歧义(OCR 重复读出同一文本,如"肺/肺"案例)。
+  const eqHits = options.filter((o) => o.text && applyGarbledAliases(canonicalizeOcr(o.text), dynamicAliases) === ans);
+  if (eqHits.length === 1) return { key: eqHits[0].key, text: eqHits[0].text };
+  if (eqHits.length > 1) return null;
   let best: { option: { key: 'A' | 'B' | 'C' | 'D'; text: string }; score: number; ok: boolean } | null = null;
   let exactHits = 0; // 包含级命中数:>1 说明多个选项都匹配同一答案(OCR 重复读出,如"肺/肺"),歧义
   for (const o of options) {

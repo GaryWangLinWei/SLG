@@ -418,6 +418,19 @@ describe('recordAliasCandidate 自动学习', () => {
     expect(fs.existsSync(aliasFile)).toBe(false); // 入口即拒
   });
 
+  it('完全等值优先于包含歧义:非敌方建筑 vs 敌方建筑(2026-10-29 埃及之战案例)', () => {
+    // 答案"非敌方建筑"与选项 B 完全相等,但 ans 又包含选项 D"敌方建筑"的字样,
+    // 旧逻辑两个"包含命中"触发歧义防线返回 null → 升级豆包 → 豆包答错(3 次全是 wrong)
+    const m = matchOptionText('非敌方建筑', opts(['我方安全区', '非敌方建筑', '敌方安全区', '敌方建筑']));
+    expect(m?.key).toBe('B');
+  });
+
+  it('完全等值优先:短数字答案不被 25%/15% 等包含它的选项劫持', () => {
+    expect(matchOptionText('5%', opts(['25%', '5%', '50%', '15%']))?.key).toBe('B');
+    // 无等值时维持原有行为:多个包含命中仍是歧义
+    expect(matchOptionText('5%', opts(['25%', '15%', '50%', '20%']))).toBeNull();
+  });
+
   it('OCR 重复读出同一答案文本(肺/肺):歧义返回 null 升级 AI,不盲点第一个', () => {
     // 2026-10-07 真实案例:呼吸系统题,正确答案"肺"被两个槽位同时读出,盲点 C 答错
     expect(matchOptionText('肺', opts(['心', '肝', '肺', '肺']))).toBeNull();
