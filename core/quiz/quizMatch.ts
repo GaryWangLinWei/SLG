@@ -1,4 +1,6 @@
-const PUNCT = /[\s,，。.?？!！:：;、"“”'‘’()（）【】\[\]|-]/g;
+// ‖/｜/∣/│:OCR 常把装饰竖线/分隔符读进题干(2026-11-02 居里案例:"‖唯一一位…"),
+// 不归一化会造出与干净条目不一致的重复题库条目
+const PUNCT = /[\s,，。.?？!！:：;、"“”'‘’()（）【】\[\]|-‖｜∣│]/g;
 
 export function normalizeQuestion(s: string): string {
   return s.replace(PUNCT, '');
@@ -75,21 +77,64 @@ export interface BankEntry {
   answer: string;
 }
 
+/** 最佳答案与次优(不同答案)的分数差小于该值时视为歧义,拒绝作答 */
+const AMBIGUITY_MARGIN = 0.05;
+
+interface Ranked {
+  answer: string;
+  score: number;
+  second: { answer: string; score: number } | null;
+}
+
+function rank(entries: BankEntry[], scoreOf: (e: BankEntry) => number): Ranked | null {
+  let bestAnswer: string | null = null;
+  let bestScore = -1;
+  let secondAnswer: string | null = null;
+  let secondScore = -1;
+  for (const entry of entries) {
+    const score = scoreOf(entry);
+    if (score > bestScore) {
+      // 旧最优若答案不同,降级为次优
+      if (bestAnswer !== null && bestAnswer !== entry.answer) {
+        secondAnswer = bestAnswer;
+        secondScore = bestScore;
+      }
+      bestAnswer = entry.answer;
+      bestScore = score;
+    } else if (entry.answer !== bestAnswer && score > secondScore) {
+      secondAnswer = entry.answer;
+      secondScore = score;
+    }
+  }
+  if (bestAnswer === null) return null;
+  return {
+    answer: bestAnswer,
+    score: bestScore,
+    second: secondAnswer === null ? null : { answer: secondAnswer, score: secondScore },
+  };
+}
+
+/**
+ * 判定歧义:最佳与次优(答案不同)分数过于接近时不作答。
+ * 2026-11-02 居里案例:OCR 前缀造出的重复条目与干净条目同分但答案不同,
+ * 旧逻辑按遍历顺序取第一条(错误答案);同分的不同答案只能说明数据冲突,应拒绝。
+ */
+function ambiguous(r: Ranked | null): boolean {
+  return !!r?.second && r.score - r.second.score < AMBIGUITY_MARGIN;
+}
+
 export function matchQuestion(
   question: string,
   bank: BankEntry[],
   threshold = 0.9
 ): string | null {
-  let best: { answer: string; score: number } | null = null;
-  let bestDice: { answer: string; score: number } | null = null;
-  for (const entry of bank) {
-    // 双通道:Jaro 兜底单字错误,Dice 大字符组抓 Jaro 0.9 以下的重度噪声;
-    // 不同题 Dice 恒为 0,不会引入串题。
-    const dice = bigramSimilarity(question, entry.question);
-    if (!bestDice || dice > bestDice.score) bestDice = { answer: entry.answer, score: dice };
-    const score = similarity(question, entry.question);
-    if (!best || score > best.score) best = { answer: entry.answer, score };
+  // 双通道:Jaro 兜底单字错误,Dice 大字符组抓 Jaro 0.9 以下的重度噪声;
+  // 不同题 Dice 恒为 0,不会引入串题。
+  const diceRank = rank(bank, (e) => bigramSimilarity(question, e.question));
+  const jaroRank = rank(bank, (e) => similarity(question, e.question));
+  if (diceRank && diceRank.score >= 0.6) {
+    return ambiguous(diceRank) ? null : diceRank.answer;
   }
-  if (bestDice && bestDice.score >= 0.6) return bestDice.answer;
-  return best && best.score >= threshold ? best.answer : null;
+  if (!jaroRank || jaroRank.score < threshold) return null;
+  return ambiguous(jaroRank) ? null : jaroRank.answer;
 }

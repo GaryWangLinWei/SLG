@@ -183,6 +183,13 @@ export function matchOptionText(
   return best && best.ok ? best.option : null;
 }
 
+/** 否定词极性:OCR 题干与 AI 校准题干的否定词存在性不一致时,校准结果不可信 */
+const NEGATION_MARKERS = /[不没非]/;
+
+export function differsInNegation(a: string, b: string): boolean {
+  return NEGATION_MARKERS.test(a) !== NEGATION_MARKERS.test(b);
+}
+
 const DEFAULT_DOUBAO_MODEL = 'doubao-seed-1-6-vision-250815';
 
 function resolveModel(ctx: PluginContext): string {
@@ -394,12 +401,18 @@ export async function runQuizMaster(ctx: PluginContext, depsIn?: QuizDeps, optio
     // 豆包读的题干更准,用于入库/匹配
     const aiNormalized = normalizeQuestion(ai.question);
     if (aiNormalized && aiNormalized !== normalized) {
-      ctx.log(`豆包校准题干:${ai.question}`);
-      normalized = aiNormalized;
-      const bankRetry = deps.bank.query(aiNormalized);
-      if (bankRetry) {
-        bankAnswer = bankRetry;
-        ctx.log(`豆包题干命中题库:${bankRetry}`);
+      // 否定词极性守卫:校准丢"不/没/非"会把肯定题串到反义题上(2026-11-01 萨拉丁案例:
+      // "擅长率领弓兵"被校准成"不擅长率领弓兵",命中否定题拿错答案)
+      if (differsInNegation(normalized, aiNormalized)) {
+        ctx.log(`豆包校准题干否定词不一致,不采纳校准:${ai.question}`);
+      } else {
+        ctx.log(`豆包校准题干:${ai.question}`);
+        normalized = aiNormalized;
+        const bankRetry = deps.bank.query(aiNormalized);
+        if (bankRetry) {
+          bankAnswer = bankRetry;
+          ctx.log(`豆包题干命中题库:${bankRetry}`);
+        }
       }
     }
     // 题库答案(历史验证)优先于 AI 直答的字母:先在 OCR 选项里定位;

@@ -42,10 +42,13 @@ export class QuestionBank {
 
   query(question: string): string | null {
     // disputed(已被答错实锤)的条目不可信,跳过走 AI 兜底
-    return matchQuestion(
-      question,
-      this.entries.filter((e) => e.status !== 'disputed')
-    );
+    const usable = this.entries.filter((e) => e.status !== 'disputed');
+    // 信任级:confirmed 优先于 provisional(AI 上报未验证)。provisional 只在没有
+    // 任何 confirmed 命中时才使用——2026-11-02 居里案例:AI 猜错的 provisional
+    // 重复条目与干净 confirmed 条目文本一致时,旧逻辑按遍历顺序胜出 → 反复答错。
+    const confirmedHit = matchQuestion(question, usable.filter((e) => e.status !== 'provisional'));
+    if (confirmedHit) return confirmedHit;
+    return matchQuestion(question, usable.filter((e) => e.status === 'provisional'));
   }
 
   async reportCorrect(token: string, question: string, answer: string, source: 'ai' | 'revealed' = 'ai'): Promise<void> {

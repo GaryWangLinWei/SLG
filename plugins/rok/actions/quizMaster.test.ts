@@ -268,6 +268,43 @@ describe('runQuizMaster', () => {
     expect(taps[0].x).toBeGreaterThan(800); // D 槽在右半
   });
 
+  it('豆包校准丢了否定词时不采纳校准,不串到反义题(2026-11-01 萨拉丁案例)', async () => {
+    // OCR 题干是肯定句,豆包校准把它变成否定句,恰好命中否定题条目(萨拉丁)
+    mockedReadQuizScreen.mockResolvedValue({
+      question: '游戏中以下哪个统帅擅长率领弓兵单位?',
+      options: [
+        { key: 'A', text: '腓特烈一世' },
+        { key: 'B', text: '善德女王' },
+        { key: 'C', text: '李成桂' },
+        { key: 'D', text: '萨拉丁' },
+      ],
+    });
+    const deps = makeDeps({
+      bank: {
+        refresh: jest.fn(),
+        query: jest
+          .fn()
+          .mockReturnValueOnce(null) // OCR 题干未命中
+          .mockReturnValueOnce('萨拉丁'), // 丢失否定词的校准题干命中否定题(不应采纳)
+        reportCorrect: jest.fn(),
+      } as any,
+      doubao: {
+        askQuizAnswer: jest.fn().mockResolvedValue({
+          question: '游戏中以下哪个统帅不擅长率领弓兵单位？',
+          answerKey: 'C',
+        }),
+      } as any,
+    });
+    const { ctx, taps } = makeCtx();
+    const result = await runQuizMaster(ctx, deps);
+    const logs = (ctx.log as jest.Mock).mock.calls.map((c) => c.join(' '));
+    expect(logs.some((l) => l.includes('否定词不一致'))).toBe(true);
+    // 不采纳否定题答案:按豆包直答 C 点击,而不是按"萨拉丁"(D)
+    expect(taps).toHaveLength(1);
+    expect(taps[0].x).toBeLessThan(800); // C 槽在左半
+    expect(result).toBe('answered_correct');
+  });
+
   it('豆包校准题干后命中题库:题库答案可定位时按题库槽位点击', async () => {
     const { ctx, taps } = makeCtx();
     // OCR 读到的题干不在库,豆包校准后的题干在库

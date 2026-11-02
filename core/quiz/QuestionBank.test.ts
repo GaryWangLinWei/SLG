@@ -64,6 +64,42 @@ describe('QuestionBank', () => {
     expect(bank.query('题目甲')).toBe('答案乙'); // 304 后题库不被清空
   });
 
+  it('信任级:confirmed 优先于 provisional,即使 provisional 文本完全一致(2026-11-02 居里案例)', async () => {
+    fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json: async () => ({
+        success: true,
+        questions: [
+          { question: '唯一一位在两个科学领域获得诺贝尔奖的女性是', answer: '玛丽·居里', status: 'confirmed' },
+          // AI 上报的错误答案,带着 OCR 前缀噪声,归一化后与上条一致
+          { question: '‖唯一一位在两个科学领域获得诺贝尔奖的女性是', answer: '皮埃尔.居里', status: 'provisional' },
+        ],
+      }),
+    } as any);
+
+    const bank = new QuestionBank('https://auth.example');
+    await bank.refresh('tok');
+    expect(bank.query('‖唯一一位在两个科学领域获得诺贝尔奖的女性是')).toBe('玛丽·居里');
+  });
+
+  it('无 confirmed 命中时回退到 provisional', async () => {
+    fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json: async () => ({
+        success: true,
+        questions: [{ question: '题目甲', answer: '答案乙', status: 'provisional' }],
+      }),
+    } as any);
+
+    const bank = new QuestionBank('https://auth.example');
+    await bank.refresh('tok');
+    expect(bank.query('题目甲')).toBe('答案乙');
+  });
+
   it('reportCorrect POST question/answer/source,失败静默', async () => {
     fetchSpy = jest
       .spyOn(global, 'fetch')
