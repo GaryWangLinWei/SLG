@@ -222,7 +222,9 @@ quizRouter.post('/questions', async (ctx) => {
 
 quizRouter.get('/aliases', async (ctx) => {
   if (!checkAuth(ctx)) return;
-  const rows = getDb().prepare('SELECT garbled, truth FROM quiz_aliases').all();
+  // 只下发累计出现 ≥2 次的别名(与客户端本地学习门槛一致):单次上报可能是误学习
+  // (2026-11-01 毒别名"李成桂→萨拉丁"仅出现 1 次却被全平台无条件采纳)。
+  const rows = getDb().prepare('SELECT garbled, truth FROM quiz_aliases WHERE count >= 2').all();
   const etag = `"${createHash('md5').update(JSON.stringify(rows)).digest('hex')}"`;
   ctx.set('ETag', etag);
   if (ctx.headers['if-none-match'] === etag) {
