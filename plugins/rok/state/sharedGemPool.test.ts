@@ -42,6 +42,21 @@ describe('sharedGemPool', () => {
     expect(sharedGemPool.size('A')).toBe(0);
   });
 
+  test('restore 撤销消耗：坐标回池且可再次 pop / addUnique', () => {
+    sharedGemPool.addUnique('A', { x: 100, y: 200 });
+    const c = sharedGemPool.pop('A');
+    expect(sharedGemPool.size('A')).toBe(0);
+    sharedGemPool.restore('A', c!);
+    expect(sharedGemPool.size('A')).toBe(1);
+    expect(sharedGemPool.has('A', { x: 100, y: 200 })).toBe(true);
+    // 回池后能正常 pop 出来
+    expect(sharedGemPool.pop('A')).toMatchObject({ x: 100, y: 200 });
+    // 再 restore 后重新分享同坐标也不会重复入池
+    sharedGemPool.restore('A', { x: 100, y: 200 });
+    sharedGemPool.addUnique('A', { x: 100, y: 200 });
+    expect(sharedGemPool.size('A')).toBe(1);
+  });
+
   test('clearAll / clear', () => {
     sharedGemPool.addUnique('A', { x: 1, y: 2 });
     sharedGemPool.addUnique('B', { x: 3, y: 4 });

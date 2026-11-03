@@ -2,7 +2,7 @@ import * as path from 'path';
 import * as fsp from 'fs/promises';
 import * as os from 'os';
 import sharp from 'sharp';
-import { detectNewIconSlot, checkTeamBusyInStrip, checkTeamStatusInStrip, checkGatherTeamStatusInStrip, captureGatherTeamAvatar, gatherAvatarPathFor, avatarPathFor, resolveSharedHeroConflicts, locateAttackTeamInStrip, captureAttackTeamAvatar, attackAvatarPathFor, locateAvatarOnScreen, ICON_SLOTS, QUEUE_STRIP_REGION, FACE_OFFSET, FACE_SIZE } from './teamQueueAvatar';
+import { checkTeamBusyInStrip, checkTeamStatusInStrip, checkGatherTeamStatusInStrip, captureGatherTeamAvatar, gatherAvatarPathFor, avatarPathFor, resolveSharedHeroConflicts, locateAttackTeamInStrip, captureAttackTeamAvatar, attackAvatarPathFor, locateAvatarOnScreen, ICON_SLOTS, QUEUE_STRIP_REGION, FACE_OFFSET, FACE_SIZE } from './teamQueueAvatar';
 
 const W = QUEUE_STRIP_REGION.width;
 const H = QUEUE_STRIP_REGION.height;
@@ -43,24 +43,32 @@ afterAll(async () => {
   await fsp.rm(tmpDir, { recursive: true, force: true });
 });
 
-describe('detectNewIconSlot', () => {
-  test('新出现的图标槽位被识别为新增', async () => {
-    // before: 槽位 0/1/2 已有队伍；after: 槽位 0/1/2/3 —— 新图标在槽位 3
-    const before = await genStrip('before_a.png', [0, 1, 2]);
-    const after = await genStrip('after_a.png', [0, 1, 2, 3]);
-    expect(await detectNewIconSlot(after, before)).toBe(3);
+describe('captureAvatarTo（新图标固定在最上方槽位）', () => {
+  const gctx = (after: string) => ({
+    log: () => {},
+    sleep: async () => {},
+    captureRegion: async () => after,
+  }) as any;
+
+  test('after 槽位1是新图标（before 没有）→ 留档成功', async () => {
+    // before: 只有槽位2 的旧队伍；after: 槽位1 出现新图标（新队伍固定在最上方）
+    const before = await genStrip('capn_before.png', [2]);
+    const after = await genStrip('capn_after.png', [0, 2]);
+    const dest = gatherAvatarPathFor('acc_cap_new', 1);
+    try {
+      expect(await captureGatherTeamAvatar(gctx(after), 'acc_cap_new', 1, before)).toBe(true);
+      await fsp.access(dest); // 文件存在
+    } finally { await fsp.unlink(dest).catch(() => {}); }
   }, T);
 
-  test('画面无变化时返回 null', async () => {
-    const before = await genStrip('before_c.png', [0, 1, 2]);
-    const after = await genStrip('after_c.png', [0, 1, 2]);
-    expect(await detectNewIconSlot(after, before)).toBeNull();
-  }, T);
-
-  test('before 为空（无图标）时，after 有图标 → 返回该槽位', async () => {
-    const before = await genStrip('before_d.png', []);
-    const after = await genStrip('after_d.png', [0]);
-    expect(await detectNewIconSlot(after, before)).toBe(0);
+  test('槽位1画面与派出前相同（无新图标）→ 返回 false 不落盘', async () => {
+    const before = await genStrip('capx_before.png', [0, 2]);
+    const after = await genStrip('capx_after.png', [0, 2]);
+    const dest = avatarPathFor('acc_cap_none', 1);
+    try {
+      expect(await captureGatherTeamAvatar(gctx(after), 'acc_cap_none', 1, before)).toBe(false);
+      await expect(fsp.access(dest)).rejects.toThrow();
+    } finally { await fsp.unlink(dest).catch(() => {}); }
   }, T);
 });
 
@@ -300,11 +308,11 @@ describe('gather 队伍头像（独立建档）', () => {
     } finally { await removeGatherAvatar(id, 3); }
   }, T);
 
-  test('captureGatherTeamAvatar 经 diff 留档到 gather 路径', async () => {
+  test('captureGatherTeamAvatar 留档到 gather 路径（槽位1新图标）', async () => {
     const id = 'acc_g_cap';
-    // before: 槽位0 已有图标；after: 槽位0/1 —— 新图标在槽位1
-    const before = await genStrip('gcap_before.png', [0]);
-    const after = await genStrip('gcap_after.png', [0, 1]);
+    // after 槽位1 是新派出的队伍图标；before 里没有它
+    const before = await genStrip('gcap_before.png', [2]);
+    const after = await genStrip('gcap_after.png', [0, 2]);
     const gctx = {
       log: () => {},
       sleep: async () => {},
@@ -410,10 +418,10 @@ describe('attack 打野头像（独立建档 + 驻扎判定）', () => {
     } finally { await removeAttackAvatar(id, 1); }
   }, T);
 
-  test('captureAttackTeamAvatar diff 留档到 attack 路径', async () => {
+  test('captureAttackTeamAvatar 留档到 attack 路径（槽位1新图标）', async () => {
     const id = 'acc_a_cap';
-    const before = await genStrip('acap_before.png', [0]);
-    const after = await genStrip('acap_after.png', [0, 1]);
+    const before = await genStrip('acap_before.png', [2]);
+    const after = await genStrip('acap_after.png', [0, 2]);
     const gctx = {
       log: () => {},
       sleep: async () => {},

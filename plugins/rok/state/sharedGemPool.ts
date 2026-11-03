@@ -80,6 +80,15 @@ class SharedGemPool {
     return list.some(x => x.x === c.x && x.y === c.y);
   }
 
+  /** 撤销消耗：把 pop/removeAt 取出的坐标放回池中（矿没问题、只是没队伍可派时用） */
+  restore(accountId: string, c: SharedGemCoord): void {
+    this.consumed.get(accountId)?.delete(this.key(c));
+    const list = this.byAccount.get(accountId) ?? [];
+    if (list.some(x => x.x === c.x && x.y === c.y)) return;
+    list.push({ ...c, recordedAt: c.recordedAt ?? Date.now() });
+    this.byAccount.set(accountId, list);
+  }
+
   clearAll(): void {
     this.byAccount.clear();
     this.consumed.clear();

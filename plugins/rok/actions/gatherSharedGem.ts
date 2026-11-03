@@ -12,11 +12,9 @@ import {
   verifyGemAtCenter,
 } from './gatherGem';
 import {
-  detectStatusRegionTeamStates,
   detectTeamStates,
 } from '../utils/teamStateDetection';
 import {
-  GATHER_AVATAR_ENABLED,
   captureGatherTeamAvatar,
   captureQueueStrip,
   checkGatherTeamStatusInStrip,
@@ -31,8 +29,9 @@ import sharp from 'sharp';
 
 // 与 gatherGemFocus 同源
 const ZHUZHA_BUTTON = { x: 800, y: 593 };
-const AVATAR_OFFSET = { dx: -25, dy: -25 };
 const COORD_OCR_REGION = { x: 400, y: 11, w: 137, h: 32 };
+/** 放大面板（出征界面）驻扎徽章 → 头像中心的偏移 */
+const AVATAR_OFFSET = { dx: -25, dy: -25 };
 const WORLD_SWITCH_BUTTON = { x: 82, y: 814 };
 const MARCH_BTN_TEMPLATE = path.join(getTemplatesDir(), 'btn_xingjun.png');
 const MARCH_SEARCH_REGION = { x: 1068, y: 20, width: 362, height: 860 };
@@ -151,7 +150,8 @@ async function gatherOne(
   collectedCoords: string[],
   teamPage: TeamPage,
   mode: 'dispatch' | 'march',
-  avatar?: { accountId: string; avatarBusy: Set<number>; preknownIdle: Set<number> }
+  avatar?: { accountId: string; avatarBusy: Set<number>; preknownIdle: Set<number> },
+  zhuzhaRank?: number
 ): Promise<{ dispatched: boolean; allTeamsBusy: boolean; nextTeamIdx: number; hasPaging: boolean | null; skipped: boolean; needRestart: boolean }> {
   const caijiBtnTemplate = path.join(getTemplatesDir(), config.gemGather.caijiBtnTemplate);
 
@@ -261,37 +261,22 @@ async function gatherOne(
     await ctx.sleep(2);
     return { dispatched: false, allTeamsBusy: false, nextTeamIdx, hasPaging, skipped: false, needRestart: true };
   }
-  // 头像优先：在本方队伍的图标里找「徽章位置有 zhuzha 帐篷」的那个（任意槽位），
-  // 避免 onnx 最上方把别的队伍（如采集队）当成接续对象；无档案/未命中回退 onnx 最上方
-  let tapPos: { x: number; y: number } | null = null;
-  if (avatar?.accountId) {
-    try {
-      const strip = await captureQueueStrip(ctx);
-      try {
-        for (const team of teams) {
-          const st = await checkGatherTeamStatusInStrip(ctx, strip, avatar.accountId, team);
-          if (!st.busy || !st.matchRect) continue;
-          const pos = locateAvatarOnScreen(st.matchRect);
-          const near = zStates.find(z => Math.abs((pos.x + 23) - z.x) <= 70 && Math.abs((pos.y + 32) - z.y) <= 70);
-          if (near) {
-            tapPos = pos;
-            ctx.log(`  [驻扎] 头像定位队伍${team} (${pos.x},${pos.y})`);
-            break;
-          }
-        }
-      } finally {
-        await fs.unlink(strip).catch(() => {});
-      }
-    } catch (e) {
-      ctx.log(`  [驻扎] 头像定位异常，回退 onnx: ${(e as Error).message}`);
+  // 按钉住时记录的驻扎序号选队：窄条与放大队列顺序一致，头像档案在放大图标上匹配不上，
+  // 不在这里使用。越界（onnx 漏检，后续补样本解决）取最后一个；未传序号回退最上方（旧行为）
+  const sortedZ = [...zStates].sort((a, b) => a.y - b.y);
+  let tapZ = sortedZ[0];
+  if (zhuzhaRank !== undefined) {
+    if (zhuzhaRank <= sortedZ.length) {
+      tapZ = sortedZ[zhuzhaRank - 1];
+      ctx.log(`  [驻扎] 放大队列共 ${sortedZ.length} 个驻扎，取第 ${zhuzhaRank} 个`);
+    } else {
+      tapZ = sortedZ[sortedZ.length - 1];
+      ctx.log(`  ⚠️ 驻扎序号 ${zhuzhaRank} 超出检出数 ${sortedZ.length}，取最后一个`);
     }
+  } else {
+    ctx.log(`  [驻扎] 无驻扎序号，回退最上方驻扎队伍`);
   }
-  if (!tapPos) {
-    const topZ = [...zStates].sort((a, b) => a.y - b.y)[0];
-    tapPos = { x: topZ.x + AVATAR_OFFSET.dx, y: topZ.y + AVATAR_OFFSET.dy };
-    ctx.log(`  点击最上驻扎队伍头像 (${tapPos.x}, ${tapPos.y})`);
-  }
-  await ctx.tap(tapPos.x, tapPos.y);
+  await ctx.tap(tapZ.x + AVATAR_OFFSET.dx, tapZ.y + AVATAR_OFFSET.dy);
   await ctx.sleep(1.5);
 
   const march = await ctx.findImageWithLocation(
@@ -348,39 +333,12 @@ export async function gatherSharedGem(
   let gathered = 0;
   let quotaFull = false;
 
-  // 头像预检：采集档案（{accountId}_gather_team{N}.png）判各队在不在外。
-  // 在外的队伍派兵会失败/点空，dispatch 时直接跳过；确认空闲的优先尝试。
-  // GATHER_AVATAR_ENABLED=false（2026-10-22 暂时关闭）时整块跳过，恢复原流程。
-  const avatarBusy = new Set<number>();
-  const preknownIdle = new Set<number>();
-  if (GATHER_AVATAR_ENABLED && accountId) {
-    const strip0 = await captureQueueStrip(ctx).catch(() => null);
-    if (strip0) {
-      try {
-        const uniqueTeams = [...new Set(teams)];
-        const statuses: Array<{ team: number; busy: boolean; confidence?: number; matchRect?: { x: number; y: number } }> = [];
-        for (const team of uniqueTeams) {
-          const st = await checkGatherTeamStatusInStrip(ctx, strip0, accountId, team);
-          statuses.push({ team, busy: st.busy, confidence: st.confidence, matchRect: st.matchRect });
-          if (st.hasArchive && st.busy) avatarBusy.add(team);
-          if (st.hasArchive && !st.busy) preknownIdle.add(team);
-        }
-        if (statuses.some(s => s.matchRect)) {
-          const demoted = resolveSharedHeroConflicts(statuses.filter(s => s.busy));
-          for (const t of demoted) { avatarBusy.delete(t); preknownIdle.add(t); }
-        }
-        if (avatarBusy.size > 0) ctx.log(`[预检] 队伍 ${[...avatarBusy].join(',')} 仍在城外，派兵时跳过`);
-        if (preknownIdle.size > 0) ctx.log(`[预检] 队伍 ${[...preknownIdle].join(',')} 确认空闲`);
-        if (teams.length > 0 && teams.every(t => avatarBusy.has(t))) {
-          ctx.log('[预检] 所有配置队伍都在城外，本轮结束');
-          return { result: 'no_team', gathered: 0 };
-        }
-      } finally {
-        await fs.unlink(strip0).catch(() => {});
-      }
-    }
-  }
-  const avatarOpts = GATHER_AVATAR_ENABLED && accountId ? { accountId, avatarBusy, preknownIdle } : undefined;
+  // 头像预检已移除（2026-10-28）：原开场队列条预检不再做，
+  // avatarOpts 仅保留 accountId 供 dispatch 留档与 march 头像定位使用；
+  // 两个集合保持为空 = dispatch 选队不做头像跳过/排序（原逻辑）
+  const avatarOpts = accountId
+    ? { accountId, avatarBusy: new Set<number>(), preknownIdle: new Set<number>() }
+    : undefined;
 
   while (true) {
     // === step 1: 循环处理返回/驻扎队伍 ===
@@ -390,15 +348,47 @@ export async function gatherSharedGem(
         break;
       }
 
-      const states = await detectStatusRegionTeamStates(ctx, ['back', 'zhuzha']);
-      if (states.length === 0) {
-        ctx.log('[step 1] 无返回/驻扎队伍');
+      // 头像识别专用：用采集档案逐队定位队列条头像，徽章位置 ±70px 内有 onnx
+      // back/zhuzha 检出才算候选（tap 坐标直接用头像中心）。
+      // 不回退 onnx 最上方——那会点到非采集队的驻扎图标（如打野队）；无候选直接跳出 step 1
+      let top: { x: number; y: number; state: string } | null = null;
+      let zhuzhaRank: number | undefined;
+      const strip1 = await captureQueueStrip(ctx).catch(() => null);
+      if (strip1) {
+        try {
+          const onnx = await detectTeamStates(ctx, ['back', 'zhuzha']);
+          const cands: Array<{ x: number; y: number; state: string }> = [];
+          for (const team of teams) {
+            const st = await checkGatherTeamStatusInStrip(ctx, strip1, accountId, team);
+            if (!st.busy || !st.matchRect) continue;
+            const pos = locateAvatarOnScreen(st.matchRect);
+            const badge = { x: pos.x + 23, y: pos.y + 32 };
+            const near = onnx.find(s => Math.abs(s.x - badge.x) <= 70 && Math.abs(s.y - badge.y) <= 70);
+            if (near) cands.push({ x: pos.x, y: pos.y, state: near.state });
+          }
+          if (cands.length > 0) {
+            top = cands.sort((a, b) => a.y - b.y)[0];
+            // 驻扎序号：与 march 端同口径（LARGE_REGION 内 zhuzha 检出，按 y 排序）。
+            // 窄条与放大队列顺序一致；钉住的是 back 时按位置插入（点驻扎按钮后原地变驻扎）
+            const stripZ = onnx.filter(s => s.state === 'zhuzha'
+              && s.x >= LARGE_REGION.x && s.x <= LARGE_REGION.x + LARGE_REGION.w
+              && s.y >= LARGE_REGION.y && s.y <= LARGE_REGION.y + LARGE_REGION.h)
+              .sort((a, b) => a.y - b.y);
+            const badge = { x: top.x + 23, y: top.y + 32 };
+            const idx = stripZ.findIndex(z => Math.abs(z.x - badge.x) <= 70 && Math.abs(z.y - badge.y) <= 70);
+            zhuzhaRank = idx >= 0 ? idx + 1 : stripZ.filter(z => z.y < badge.y).length + 1;
+            ctx.log(`[step 1] 头像识别候选 ${cands.length} 个，最上方 ${top.state} 队伍头像 (${top.x}, ${top.y})，钉住队伍为第 ${zhuzhaRank} 个驻扎（共 ${stripZ.length} 个 zhuzha）`);
+          }
+        } finally {
+          await fs.unlink(strip1).catch(() => {});
+        }
+      }
+      if (!top) {
+        ctx.log('[step 1] 无已留档采集队返程/驻扎，跳出 step 1');
         break;
       }
-      // 最上方
-      const top = [...states].sort((a, b) => a.y - b.y)[0];
-      const tx = top.x + AVATAR_OFFSET.dx;
-      const ty = top.y + AVATAR_OFFSET.dy;
+      const tx = top.x;
+      const ty = top.y;
       const isBack = top.state === 'back';
       ctx.log(`[step 1] 最上方${isBack ? '返回' : '驻扎'}队伍头像 (${tx}, ${ty})`);
       await ctx.tap(tx, ty);
@@ -431,7 +421,7 @@ export async function gatherSharedGem(
       ctx.log(`[step 1] 最近矿 (${target.x},${target.y})`);
 
       const r = await gatherOne(
-        ctx, config, target, anchor, poolAccountId, teams, nextTeamIdx, hasPaging, collectedCoords, teamPage, 'march', avatarOpts
+        ctx, config, target, anchor, poolAccountId, teams, nextTeamIdx, hasPaging, collectedCoords, teamPage, 'march', avatarOpts, zhuzhaRank
       );
       nextTeamIdx = r.nextTeamIdx;
       hasPaging = r.hasPaging;
@@ -451,22 +441,63 @@ export async function gatherSharedGem(
       }
     }
 
-    // === step 2: 配额检测 ===
-    const states = await detectStatusRegionTeamStates(ctx, ['caiji', 'totarget', 'zhuzha']);
-    const caijiCount = states.filter(s => s.state === 'caiji').length;
-    const totargetCount = states.filter(s => s.state === 'totarget').length;
-    const zhuzhaCount = states.filter(s => s.state === 'zhuzha').length;
-    ctx.log(`[step 2] caiji=${caijiCount} totarget=${totargetCount} zhuzha=${zhuzhaCount}`);
-    if (caijiCount + totargetCount >= teams.length) {
-      ctx.log(`[step 2] 配额已满（${caijiCount + totargetCount}/${teams.length}），退出`);
-      quotaFull = true;
-      break;
+    // === step 2: OCR 队伍计数（原 onnx 配额检测已移除：onnx 无法区分采集队归属，
+    // 具体哪几队在外由 step 3 的头像快照判断；这里只做「还有没有空闲队伍」的全局门卫） ===
+    const teamRegionPath = await ctx.captureRegion(1507, 169, 55, 31);
+    try {
+      const teamText = await ocrService.readTeamCount(teamRegionPath);
+      ctx.log(`[step 2] OCR 队伍计数: "${teamText}"`);
+      const tm = teamText.match(/(\d+)\s*\/\s*(\d+)/);
+      if (tm) {
+        const used = parseInt(tm[1], 10);
+        const total = parseInt(tm[2], 10);
+        if (used === total) {
+          ctx.log(`[step 2] ⏭️ 队伍已全部派出 (${used}/${total})，退出`);
+          quotaFull = true;
+          break;
+        }
+        ctx.log(`[step 2] 剩余空闲队伍: ${total - used} (${used}/${total})`);
+      } else {
+        ctx.log(`[step 2] ⚠️ 未识别到队伍计数，继续`);
+      }
+    } finally {
+      await fs.unlink(teamRegionPath).catch(() => {});
     }
 
     // === step 3: 无驻扎路径 ===
     if (sharedGemPool.size(poolAccountId) === 0) {
       ctx.log('[step 3] 池空，退出');
       break;
+    }
+
+    // dispatch 前快照：截一次队列条刷新各队忙闲，dispatch 跳过在外队伍、空闲队优先（2026-10-29 接回）
+    if (avatarOpts) {
+      const strip3 = await captureQueueStrip(ctx).catch(() => null);
+      if (strip3) {
+        try {
+          avatarOpts.avatarBusy.clear();
+          avatarOpts.preknownIdle.clear();
+          const statuses: Array<{ team: number; busy: boolean; confidence?: number; matchRect?: { x: number; y: number } }> = [];
+          for (const team of [...new Set(teams)]) {
+            const st = await checkGatherTeamStatusInStrip(ctx, strip3, accountId, team);
+            statuses.push({ team, busy: st.busy, confidence: st.confidence, matchRect: st.matchRect });
+            if (st.hasArchive && st.busy) avatarOpts.avatarBusy.add(team);
+            if (st.hasArchive && !st.busy) avatarOpts.preknownIdle.add(team);
+          }
+          if (statuses.some(s => s.matchRect)) {
+            const demoted = resolveSharedHeroConflicts(statuses.filter(s => s.busy));
+            for (const t of demoted) { avatarOpts.avatarBusy.delete(t); avatarOpts.preknownIdle.add(t); }
+          }
+          if (avatarOpts.avatarBusy.size > 0) ctx.log(`[step 3 快照] 队伍 ${[...avatarOpts.avatarBusy].join(',')} 在外，派兵时跳过`);
+          if (avatarOpts.preknownIdle.size > 0) ctx.log(`[step 3 快照] 队伍 ${[...avatarOpts.preknownIdle].join(',')} 确认空闲`);
+          if (teams.length > 0 && teams.every(t => avatarOpts.avatarBusy.has(t))) {
+            ctx.log('[step 3 快照] 所有配置队伍都在外，本轮结束');
+            return { result: 'no_team', gathered };
+          }
+        } finally {
+          await fs.unlink(strip3).catch(() => {});
+        }
+      }
     }
 
     let target: SharedGemCoord | null;
@@ -489,7 +520,10 @@ export async function gatherSharedGem(
       gathered++;
       ctx.log(`  ✅ 派兵成功，累计 ${gathered}`);
     } else if (!r.skipped) {
-      ctx.log(`  ⚠️ 派兵失败`);
+      // dispatch 已逐队尝试且全部不可用（弹窗已关闭）——矿本身没问题，放回池子供下轮再试
+      sharedGemPool.restore(poolAccountId, target);
+      ctx.log(`  ⚠️ 派兵失败，所有队伍不可用，矿点 (${target.x},${target.y}) 已放回池中，结束本轮采集`);
+      return { result: 'no_team', gathered };
     }
     if (r.allTeamsBusy) {
       ctx.log(`[step 3] 队伍全忙，退出`);

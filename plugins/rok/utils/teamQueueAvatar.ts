@@ -415,23 +415,10 @@ export async function checkTeamBusyInStrip(
 }
 
 /**
- * 从"派出前/派出后"两张队列条中找出新出现的图标槽位：
- * 对每个槽位裁出图标，与派出前整条匹配——新图标在旧画面里找不到，置信度最低。
- * 无新增（或找不到低置信槽位）返回 null。
- */
-export async function detectNewIconSlot(afterPath: string, beforePath: string): Promise<number | null> {
-  const confs = await slotConfidencesInBefore(afterPath, beforePath);
-  let bestSlot = -1;
-  let bestConf = 1;
-  confs.forEach((c, i) => {
-    if (c < bestConf) { bestConf = c; bestSlot = i; }
-  });
-  return bestSlot >= 0 && bestConf < NEW_ICON_CONF_MAX ? bestSlot : null;
-}
-
-/**
- * 派出成功后留档队伍头像：对比派出前后的队列条找新图标，
- * 截其脸部区域存到指定路径。城寨与采集各自的公开封装都走这里。
+ * 派出成功后留档队伍头像。新派出的队伍图标固定出现在队列条最上方槽位，
+ * 直接裁槽位 1 的脸部区域；与派出前条带匹配做行军验证——还能匹配上
+ * 说明没有新图标（行军未生效），返回 false 不落盘。
+ * 城寨与采集各自的公开封装都走这里。
  */
 async function captureAvatarTo(
   ctx: PluginContext,
@@ -441,18 +428,14 @@ async function captureAvatarTo(
 ): Promise<boolean> {
   await ctx.sleep(2); // 等队列图标出现
   const afterPath = await captureQueueStrip(ctx);
+  const tmpFacePath = path.join(path.dirname(destPath), `_tmp_face_${path.basename(destPath)}`);
   try {
-    const slot = await detectNewIconSlot(afterPath, beforeStripPath);
     // 调试留底：覆盖式保存建档瞬间的队列条截图（每标签只留最新），用于排查错档
     try {
       const dbg = path.join(path.dirname(destPath), `_debug_after_${path.basename(destPath)}`);
       await fsp.copyFile(afterPath, dbg);
     } catch { /* 忽略 */ }
-    if (slot === null) {
-      ctx.log(`  [留档] 未检测到新队列图标，跳过头像留档`);
-      return false;
-    }
-    const s = ICON_SLOTS[slot];
+    const s = ICON_SLOTS[0];
     await fsp.mkdir(path.dirname(destPath), { recursive: true });
     // 脸部裁剪 + 右下角徽章区 alpha=0：徽章随状态变化（行军绿脚印/驻扎蓝帐篷/返程橙箭头…），
     // 留进模板会让状态切换后的匹配置信度崩掉（实测 0.995→0.0）；Vision 匹配跳过透明像素
@@ -467,11 +450,20 @@ async function captureAvatarTo(
     }
     await sharp(face.data, { raw: { width: face.info.width, height: face.info.height, channels: face.info.channels } })
       .png()
-      .toFile(destPath);
-    ctx.log(`  [留档] ${label} 头像已保存 (槽位${slot + 1})`);
+      .toFile(tmpFacePath);
+    // 行军验证：这张脸若在派出前的条带里就能匹配到，说明顶部不是新图标
+    const inBefore = await matchTemplateInStrip(beforeStripPath, tmpFacePath, NEW_ICON_CONF_MAX);
+    if (inBefore.found) {
+      ctx.log(`  [留档] 未检测到新队列图标（槽位1与派出前匹配 conf=${inBefore.confidence.toFixed(3)}），跳过头像留档`);
+      return false;
+    }
+    await fsp.rm(destPath, { force: true }); // Windows 上 rename 目标存在会报错
+    await fsp.rename(tmpFacePath, destPath);
+    ctx.log(`  [留档] ${label} 头像已保存 (槽位1)`);
     return true;
   } finally {
     await fsp.unlink(afterPath).catch(() => {});
+    await fsp.unlink(tmpFacePath).catch(() => {});
   }
 }
 
