@@ -168,6 +168,7 @@ async function viewCommander(ctx: PluginContext): Promise<void> {
     await ctx.tap(COMMANDER_APPEARANCE_BTN.x, COMMANDER_APPEARANCE_BTN.y);
     await dwell(ctx);
     await ctx.tap(COMMANDER_APPEARANCE_CLOSE.x, COMMANDER_APPEARANCE_CLOSE.y);
+    await ctx.sleep(0.5);                       // 等外观面板关闭动画结束，避免连续点击踩到转场
   }
 
   await ctx.tap(COMMANDER_CLOSE.x, COMMANDER_CLOSE.y);  // 关闭统帅界面
