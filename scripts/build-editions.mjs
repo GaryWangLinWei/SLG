@@ -55,7 +55,11 @@ export async function buildEditions(version, names) {
     run('npx', ['tsc'], step.env);
     fs.cpSync(path.join(rootDir, 'assets', 'vcredist'), path.join(rootDir, 'node_modules', 'onnxruntime-node', 'bin', 'napi-v6', 'win32', 'x64'), { recursive: true });
     for (const [source, target] of [['assets', 'dist/assets'], ['plugins/rok/templates', 'dist/plugins/rok/templates'], ['plugins/rok/models', 'dist/plugins/rok/models']]) {
-      fs.cpSync(path.join(rootDir, source), path.join(rootDir, target), { recursive: true });
+      // 与 extraResources 的 models 过滤保持一致：备份文件不随包分发
+      fs.cpSync(path.join(rootDir, source), path.join(rootDir, target), {
+        recursive: true,
+        filter: src => !src.endsWith('.bak'),
+      });
     }
     fs.writeFileSync(path.join(rootDir, 'dist', 'app-edition.json'), `${JSON.stringify(step.metadata, null, 2)}\n`);
     const builderCli = path.join(rootDir, 'node_modules', 'electron-builder', 'cli.js');
