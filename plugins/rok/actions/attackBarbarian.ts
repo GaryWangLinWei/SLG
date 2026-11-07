@@ -6,7 +6,7 @@ import { ensureInWorld, getCurrentLocation } from '../utils/location';
 import { ensureTeamPage, TeamPage } from '../utils/teamPage';
 import { getTeamButtons } from '../utils/teamButtons';
 import { handleMarchWithStamina, remedyStaminaInPopup, readStaminaFromAvatar, useStaminaPotionsViaGovernor } from '../utils/stamina';
-import { detectTeamStates } from '../utils/teamStateDetection';
+import { detectTeamStates, detectTeamStatesZhuzhaAlias } from '../utils/teamStateDetection';
 import { AVATAR_OFFSET, detectTopZhuzha, recallTopGarrison } from '../utils/recallTroops';
 import { captureAttackTeamAvatar, captureFirstMultiTeamAvatar, captureQueueStrip, checkAvatarInStrip, attackAvatarPathFor, locateAttackTeamInStrip, locateAvatarOnScreen } from '../utils/teamQueueAvatar';
 import { ocrService } from '../../../core/ocr/OcrService';
@@ -314,12 +314,12 @@ type SelectMarchResult = 'marched' | 'team_unavailable' | 'stamina_insufficient'
 /**
  * 勾选地图右侧队列底部的「多选」勾选框（vision 模式 team=0 时让所有队伍一起出征）。
  * 定位：state.onnx 检测队列内最后一个队伍状态图标 + 固定偏移 (-83,+48)；
- * 已知残余风险：若最后一个队伍的状态角标不属于 back/caiji/march/zhuzha 四类，
+ * 已知残余风险：若最后一个队伍的状态角标不属于 back/caiji/totarget/zhuzha/jijie 五类，
  * 锚点会指到倒数第二个队伍（差约 95px），靠 checkButtonStateChange 勾选验证兜底。
  * checkButtonStateChange 自带点击动作，返回是否确认勾选状态变化。
  */
 async function clickMapMultiSelectCheckbox(ctx: PluginContext): Promise<boolean> {
-  const dets = await ctx.detectStateWithScreenshot(0.5, [0, 1, 2, 3]);
+  const dets = await ctx.detectStateWithScreenshot(0.5, [0, 1, 2, 3, 4]);
   const inCol = dets.filter(d => d.x > 1440).sort((a, b) => a.y - b.y);
   const last = inCol[inCol.length - 1];
   if (!last) {
@@ -408,7 +408,7 @@ async function findStationedAttackTeam(
   if (!accountId) return null;
   const strip = await captureQueueStrip(ctx);
   try {
-    const zhuzha = await detectTeamStates(ctx, ['zhuzha']);
+    const zhuzha = await detectTeamStatesZhuzhaAlias(ctx, ['zhuzha']);
     for (const team of teams) {
       const loc = await locateAttackTeamInStrip(ctx, strip, accountId, team);
       if (!loc.found || !loc.rect) continue;
@@ -512,7 +512,7 @@ export async function waitForTopZhuzha(ctx: PluginContext, raised: boolean = fal
  *  与头像右下角蓝环 y≈258 不是同一个点，不能套用蓝环的 202–320 范围）。
  *  未命中时用低阈值(0.1)再检一次，把所有驻扎类候选坐标+置信度打到日志，便于诊断模型漏检。 */
 async function detectTopZhuzhaOnnx(ctx: PluginContext): Promise<{ x: number; y: number; confidence: number } | null> {
-  const states = await detectTeamStates(ctx, ['zhuzha']);
+  const states = await detectTeamStatesZhuzhaAlias(ctx, ['zhuzha']);
   const top = states[0];
   if (top) return { x: top.x, y: top.y, confidence: top.confidence };
 

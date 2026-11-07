@@ -12,7 +12,7 @@ import {
   verifyGemAtCenter,
 } from './gatherGem';
 import {
-  detectTeamStates,
+  detectTeamStatesZhuzhaAlias,
 } from '../utils/teamStateDetection';
 import {
   captureGatherTeamAvatar,
@@ -249,7 +249,7 @@ async function gatherOne(
   }
 
   // mode === 'march': 驻扎接续行军（全屏检测后按 LARGE_REGION 过滤，避免拉伸漏检）
-  const allZ = await detectTeamStates(ctx, ['zhuzha']);
+  const allZ = await detectTeamStatesZhuzhaAlias(ctx, ['zhuzha']);
   const zStates = allZ.filter(d =>
     d.x >= LARGE_REGION.x && d.x <= LARGE_REGION.x + LARGE_REGION.w &&
     d.y >= LARGE_REGION.y && d.y <= LARGE_REGION.y + LARGE_REGION.h
@@ -356,7 +356,7 @@ export async function gatherSharedGem(
       const strip1 = await captureQueueStrip(ctx).catch(() => null);
       if (strip1) {
         try {
-          const onnx = await detectTeamStates(ctx, ['back', 'zhuzha']);
+          const onnx = await detectTeamStatesZhuzhaAlias(ctx, ['back', 'zhuzha']);
           const cands: Array<{ x: number; y: number; state: string }> = [];
           for (const team of teams) {
             const st = await checkGatherTeamStatusInStrip(ctx, strip1, accountId, team);

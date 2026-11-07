@@ -24,6 +24,18 @@ describe('teamStateDetection', () => {
     ]);
   });
 
+  it('集结类别 classIndex=4 映射为 jijie', async () => {
+    const ctx: any = {
+      log: jest.fn(),
+      detectStateWithScreenshot: jest.fn(async () => [det(1500, 300, 0.9, 4)]),
+    };
+    const result = await detectTeamStates(ctx, ['jijie']);
+    expect(ctx.detectStateWithScreenshot).toHaveBeenCalledWith(0.35, [4]);
+    expect(result).toEqual([
+      { state: 'jijie', x: 1500, y: 300, confidence: 0.9 },
+    ]);
+  });
+
   it('默认参数请求全部四个类别', async () => {
     const ctx: any = {
       log: jest.fn(),

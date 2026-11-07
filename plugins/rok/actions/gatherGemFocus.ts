@@ -38,6 +38,7 @@ const MARCH_BTN_TEMPLATE = path.join(TEMPLATE_DIR, 'btn_xingjun.png');
 import {
   detectStatusRegionTeamStates,
   detectTeamStates,
+  detectTeamStatesZhuzhaAlias,
 } from '../utils/teamStateDetection';
 
 // step 4 大 UI 中驻扎队伍的检测区域 + 点击 X（图标在区域中线）
@@ -167,7 +168,7 @@ export async function gatherGemFocus(
       d.x >= LARGE_REGION.x && d.x <= LARGE_REGION.x + LARGE_REGION.w &&
       d.y >= LARGE_REGION.y && d.y <= LARGE_REGION.y + LARGE_REGION.h;
     // 优先找驻扎队伍
-    let stateIn4 = (await detectTeamStates(ctx, ['zhuzha'])).filter(inLarge);
+    let stateIn4 = (await detectTeamStatesZhuzhaAlias(ctx, ['zhuzha'])).filter(inLarge);
     let foundState = 'zhuzha';
 
     // 没找到驻扎，找返回队伍

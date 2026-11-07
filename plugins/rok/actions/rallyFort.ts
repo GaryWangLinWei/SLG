@@ -155,14 +155,17 @@ async function classifyTeamStateByOnnx(
   try {
     const avatar = locateAvatarOnScreen(st.matchRect);
     const badge = { x: avatar.x + 23, y: avatar.y + 32 }; // 徽章在头像右下
-    const states = await detectTeamStates(ctx, ['back', 'totarget', 'caiji', 'zhuzha']);
+    // jijie（集结）为 state.onnx v3 新增类（index 4）：集结与行军同属占用，
+    // 预检处理一致，但日志可区分，便于排查为什么一轮被跳过
+    const states = await detectTeamStates(ctx, ['back', 'totarget', 'caiji', 'zhuzha', 'jijie']);
     const near = states.filter(s => Math.abs(s.x - badge.x) <= 70 && Math.abs(s.y - badge.y) <= 70);
     if (near.some(s => s.state === 'back')) {
       ctx.log(`  [预检] 队伍${team} onnx 徽章=back → 返程`);
       return { busy: true, state: 'returning' };
     }
     if (near.length > 0) {
-      ctx.log(`  [预检] 队伍${team} onnx 徽章=${near[0].state} → 非返程`);
+      const desc = near[0].state === 'jijie' ? '集结中' : '非返程';
+      ctx.log(`  [预检] 队伍${team} onnx 徽章=${near[0].state} → ${desc}`);
       return { busy: true, state: 'march_or_rally' };
     }
     ctx.log(`  [预检] 队伍${team} onnx 无徽章状态候选，回退颜色判定 (${st.state})`);

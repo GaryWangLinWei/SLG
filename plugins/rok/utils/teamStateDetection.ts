@@ -1,12 +1,12 @@
 import { PluginContext } from '../../../core/plugin';
 
-export type TeamState = 'back' | 'caiji' | 'totarget' | 'zhuzha';
+export type TeamState = 'back' | 'caiji' | 'totarget' | 'zhuzha' | 'jijie';
 
 const STATE_CLASS_INDEX: Record<TeamState, number> = {
-  back: 0, caiji: 1, totarget: 2, zhuzha: 3,
+  back: 0, caiji: 1, totarget: 2, zhuzha: 3, jijie: 4,
 };
 const CLASS_INDEX_STATE: Record<number, TeamState> = {
-  0: 'back', 1: 'caiji', 2: 'totarget', 3: 'zhuzha',
+  0: 'back', 1: 'caiji', 2: 'totarget', 3: 'zhuzha', 4: 'jijie',
 };
 const STATE_DETECT_THRESHOLD = 0.35;
 const STATE_CONF_THRESHOLD = 0.4;
@@ -53,6 +53,34 @@ export async function detectTeamStates(
   ctx.log(`[状态检测] state.onnx 全屏检测 states=[${states.join(',')}]`);
   const detections = await ctx.detectStateWithScreenshot(STATE_DETECT_THRESHOLD, classIndices);
   return mapDetections(ctx, detections, states);
+}
+
+/**
+ * 临时方案（2026-11-07）：模型在部分画面（亮背景 / 放大队列）把驻扎（蓝房子徽章）
+ * 误判为集结（class 4）。集结状态目前只有自动攻打城寨（rallyFort）使用，
+ * 其余调用点在结果里把 jijie 视同 zhuzha。
+ * 请求时额外带上集结类，检出后映射为 zhuzha 并按位置去重（同徽章可能两类同时输出）。
+ * 模型补样本重训后移除此函数，恢复各调用点的直接检测。
+ */
+export async function detectTeamStatesZhuzhaAlias(
+  ctx: PluginContext,
+  states: TeamState[],
+): Promise<DetectedState[]> {
+  const aliasJijie = states.includes('zhuzha') && !states.includes('jijie');
+  const request: TeamState[] = aliasJijie ? [...states, 'jijie'] : states;
+  const dets = await detectTeamStates(ctx, request);
+  if (!aliasJijie) return dets;
+  const mapped = dets.map(d => (d.state === 'jijie' ? { ...d, state: 'zhuzha' as TeamState } : d));
+  const out: DetectedState[] = [];
+  for (const d of mapped) {
+    const dup = out.find(o => Math.abs(o.x - d.x) <= 10 && Math.abs(o.y - d.y) <= 10);
+    if (dup) {
+      if (d.confidence > dup.confidence) { dup.state = d.state; dup.confidence = d.confidence; }
+    } else {
+      out.push(d);
+    }
+  }
+  return out.sort((a, b) => a.y - b.y);
 }
 
 export async function detectStatusRegionTeamStates(

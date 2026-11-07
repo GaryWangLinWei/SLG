@@ -7,7 +7,7 @@ import { getTemplatesDir } from '../../../core/resourcePath';
 import { scoreZhuzhaRing, ZHUZHA_RING_RECT, ZHUZHA_RING_RECT_RAISED, ZhuzhaSlot } from './zhuzhaRing';
 import { ensureInCity } from './location';
 import { captureQueueStrip, locateAttackTeamInStrip, locateAvatarOnScreen } from './teamQueueAvatar';
-import { detectTeamStates, DetectedState } from './teamStateDetection';
+import { detectTeamStates, detectTeamStatesZhuzhaAlias, DetectedState } from './teamStateDetection';
 
 const TEMPLATE_DIR = getTemplatesDir();
 
@@ -58,7 +58,7 @@ export async function recallTopGarrison(ctx: PluginContext, raised: boolean = fa
     try {
       const strip = await captureQueueStrip(ctx);
       try {
-        const zhuzha = await detectTeamStates(ctx, ['zhuzha']);
+        const zhuzha = await detectTeamStatesZhuzhaAlias(ctx, ['zhuzha']);
         const stationed: Array<{ team: number; avatarPos: { x: number; y: number } }> = [];
         for (let team = 1; team <= 7; team++) {
           const loc = await locateAttackTeamInStrip(ctx, strip, accountId, team);
@@ -138,7 +138,7 @@ export async function recallAllTeams(
   config: RokConfig,
   deps?: RecallDeps,
 ): Promise<RecallAllTroopsResult> {
-  const detect = deps?.detect ?? detectTeamStates;
+  const detect = deps?.detect ?? detectTeamStatesZhuzhaAlias;
   const ensureInCityFn = deps?.ensureInCityFn ?? ensureInCity;
   const locateRecallButtonFn = deps?.locateRecallButton ?? locateRecallButton;
 
