@@ -32,22 +32,20 @@ export const RESOURCE_SLIDER_Y: Record<ResourceKey, number> = {
 export const SLIDER_X_START = 743;
 export const SLIDER_X_END = 1206;
 
-export const AID_TEXT_SEARCH_REGION = { x: 100, y: 500, width: 660, height: 220 }; // 目标城市弹窗的按钮带
 export const CLOSE_AID_BUTTON = { x: 1368, y: 103 }; // 关闭援助面板
 export const CITY_TAP = { x: 800, y: 450 };          // 屏幕中心，点开目标城市
 /** 世界界面右上角出征队列计数 "x/5" 的 OCR 区域（同 gatherGem 的队伍数检测） */
 export const QUEUE_COUNT_REGION = { x: 1507, y: 169, width: 55, height: 31 };
 
 const TEMPLATE_DIR = getTemplatesDir();
-// 模板只含"资源"两个字（76×34）。两个约束：
-// 1. 区分度——增援按钮与资源援助同底同形，整按钮互比差异仅 ~7%，"资源"窄模板 ~14%；
-// 2. 匹配器步长——findImage 粗扫步长=模板宽/4、精扫半径 ±8，模板宽必须 ≤64-80px
-//    才能在搜索带内全覆盖漂移位置（双按钮整区 546px 宽时步长 136 > 滑动余地，永远够不着真位置，
-//    实测置信度卡在 0.733）。阈值 0.9：真实位置 ~0.98，增援按钮 ~0.86 被拒。
+// 模板只含"资源"两个字（76×34），用于区分同底同形的"增援"按钮
+// （整按钮互比差异仅 ~7%，"资源"窄模板 ~14%）。阈值 0.8：真实位置 ~0.98、增援按钮 ~0.86，
+// 两者都可能过阈，findImage 返回全屏置信度最高的匹配，正常画面下会选中真实按钮。
+// 全屏检测：粗扫步长=模板宽/4 ≈19px，能覆盖按钮随窗口漂移的位置。
 const AID_TEXT_TEMPLATE = path.join(TEMPLATE_DIR, 'btn_ziyuan.png');
 const BTN_YUNSHU_TEMPLATE = path.join(TEMPLATE_DIR, 'btn_yunshu.png');
 const YUNSHU_THRESHOLD = 0.7;
-const AID_TEXT_THRESHOLD = 0.9;
+const AID_TEXT_THRESHOLD = 0.8;
 
 // 匹配失败时的调试截图目录（仅 dev / SLG_DEBUG_CAPTURE=1 写盘，约定同 readCurrentCoord）
 const YUANZHU_DEBUG_DIR = path.join(process.cwd(), 'temp', 'debug', 'yuanzhu');
@@ -164,11 +162,11 @@ export async function aidAllianceResources(
     await ctx.tap(CITY_TAP.x, CITY_TAP.y);
     await ctx.sleep(1);
 
-    // 步骤5：在弹窗按钮带内找"资源"文字（位于资源援助按钮内），直接点匹配中心
-    let aid = await ctx.findImageWithLocation(AID_TEXT_TEMPLATE, AID_TEXT_THRESHOLD, undefined, undefined, undefined, AID_TEXT_SEARCH_REGION);
+    // 步骤5：全屏找"资源"文字（位于资源援助按钮内），直接点匹配中心
+    let aid = await ctx.findImageWithLocation(AID_TEXT_TEMPLATE, AID_TEXT_THRESHOLD);
     if (!aid.found) {
       await ctx.sleep(1.5); // 慢速模拟器渲染延迟
-      aid = await ctx.findImageWithLocation(AID_TEXT_TEMPLATE, AID_TEXT_THRESHOLD, undefined, undefined, undefined, AID_TEXT_SEARCH_REGION);
+      aid = await ctx.findImageWithLocation(AID_TEXT_TEMPLATE, AID_TEXT_THRESHOLD);
     }
     if (!aid.found) {
       // 找不到就不盲点、不清次数——弹窗可能没弹出来或目标不是盟友，留给外层循环 30s 后整轮重试

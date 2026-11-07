@@ -21,26 +21,30 @@ const BTN_BIANDUI_TEMPLATE = path.join(TEMPLATE_DIR, 'jijie', 'btn_biandui.png')
 
 const CLOSE_POPUP_BUTTON = { x: 1395, y: 56 };
 
-const SORT_SETTINGS_BUTTON = { x: 386, y: 137 };
-const SORT_BY_DISTANCE_BUTTON = { x: 378, y: 230 };
+const SORT_SETTINGS_BUTTON = { x: 1343, y: 130 };
+const SORT_BY_DISTANCE_BUTTON = { x: 745, y: 333 };
 
 const RALLY_STATE_REGION = { x: 1198, y: 659, width: 1588 - 1198, height: 771 - 659 };
 
+// 2026-11-05 游戏更新后按新 UI 校准：
+// 行 1/2 按钮中心 y=318/550 → 行距 232，行 3 = 782；
+// 距离标签顶部 ≈ 按钮中心 - 140，目标图标区域 y0 ≈ 按钮中心 - 150
+// （实测目标模板匹配 conf：行1 0.875、行2 0.867，阈值 0.8）
 const RALLY_COLUMNS = [
   {
-    distance: { x: 216, y: 207, width: 320 - 216, height: 240 - 207 },
-    joinBtn: { x: 1086, y: 322, width: 1138 - 1086, height: 374 - 322 },
-    target: { x: 1219, y: 198, width: 1373 - 1219, height: 348 - 198 },
+    distance: { x: 216, y: 178, width: 320 - 216, height: 33 },
+    joinBtn: { x: 1084, y: 292, width: 52, height: 52 },
+    target: { x: 1219, y: 168, width: 1373 - 1219, height: 154 },
   },
   {
-    distance: { x: 216, y: 441, width: 320 - 216, height: 468 - 441 },
-    joinBtn: { x: 1086, y: 552, width: 1138 - 1086, height: 605 - 552 },
-    target: { x: 1219, y: 429, width: 1373 - 1219, height: 579 - 429 },
+    distance: { x: 216, y: 410, width: 320 - 216, height: 33 },
+    joinBtn: { x: 1084, y: 524, width: 52, height: 52 },
+    target: { x: 1219, y: 400, width: 1373 - 1219, height: 154 },
   },
   {
-    distance: { x: 216, y: 669, width: 320 - 216, height: 698 - 669 },
-    joinBtn: { x: 1086, y: 781, width: 1138 - 1086, height: 834 - 781 },
-    target: { x: 1219, y: 660, width: 1373 - 1219, height: 807 - 660 },
+    distance: { x: 216, y: 642, width: 320 - 216, height: 33 },
+    joinBtn: { x: 1084, y: 756, width: 52, height: 52 },
+    target: { x: 1219, y: 632, width: 1373 - 1219, height: 154 },
   },
 ];
 
@@ -123,6 +127,10 @@ export async function joinRally(
     await ctx.tap(SORT_SETTINGS_BUTTON.x, SORT_SETTINGS_BUTTON.y);
     await ctx.sleep(1);
     await ctx.tap(SORT_BY_DISTANCE_BUTTON.x, SORT_BY_DISTANCE_BUTTON.y);
+    await ctx.sleep(0.5);
+    // 再次点击排序设置按钮关闭设置面板，否则会遮挡集结列表
+    ctx.log('  关闭排序设置面板');
+    await ctx.tap(SORT_SETTINGS_BUTTON.x, SORT_SETTINGS_BUTTON.y);
     await ctx.sleep(0.5);
   } else {
     ctx.log('  [3/6] 非首次运行：跳过排序设置');

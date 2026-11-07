@@ -1590,13 +1590,10 @@ export function useHomeLoop() {
       // 加入集结独立循环 — 每 5min
       (async () => {
         let first = true;
-        let firstRun = true;
-        let lastSwitchSeq = cooldownResetSeq; // 切号检测：seq 变了 = 切过号，firstRun 重置
+        // 每个方案（账号）首次执行 join-rally 时设置一次游戏内「按距离」排序；
+        // 以 [3/6] 实际发出的设置日志为准记入集合，任务没走到该步则下次重试
+        const sortAppliedProfiles = new Set<string>();
         while (!isStopped()) {
-          if (cooldownResetSeq !== lastSwitchSeq) {
-            lastSwitchSeq = cooldownResetSeq;
-            firstRun = true;
-          }
           if (first) { first = false; await sleep(15); continue; }
           if (offlineActive) { await sleep(30); continue; }
           if (featuresRef.current.joinRallyEnabled && !isFeatureLocked('joinRally') && !featuresRef.current.autoWorldChat) {
@@ -1604,6 +1601,8 @@ export function useHomeLoop() {
             if (!await acquireLock()) continue;
             if (offlineActive) { releaseLock(); await sleep(30); continue; }
             await ensureGameRunning();
+            const profileKey = activeConfigNameRef.current || '';
+            const firstRun = !sortAppliedProfiles.has(profileKey);
             let cd = 300; // 默认 CD 5 分钟
             try {
               const createResult = await createTask(currentAccountId, 'com.rok.automation', 'join-rally', {
@@ -1655,7 +1654,10 @@ export function useHomeLoop() {
                   pushLog(`${isSuccess ? '✅' : isNoIdle ? '⏸️' : isDistanceExceed ? '📍' : '⚠️'} 加入${targetLabel}集结 队伍${featuresRef.current.joinRallyTeam} ${isSuccess ? '成功' : isNoIdle ? '无空闲队伍' : isDistanceExceed ? '超出距离' : '无可用集结'}，CD ${cdLabel}`);
                   markRoundDone('join-rally', isSuccess);
                 }
-                firstRun = false; // 首次执行完后标记为非首次
+                // 该方案已实际执行过排序设置 → 记入集合，后续轮次与切回本方案时不再设置
+                if (logs.some((l: string) => l.includes('设置按距离排序'))) {
+                  sortAppliedProfiles.add(profileKey);
+                }
               }
             } catch {} finally { releaseLock(); }
             if (isStopped()) break;
