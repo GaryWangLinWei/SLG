@@ -30,6 +30,21 @@ import { createLoopCancellationPredicate, guardedCreateTask, isCurrentLoopGenera
 import { persistRunningSession, readRunningSession, RunningSession } from '../utils/runningIntent';
 import { deriveRunningControlView, OperationState } from '../utils/runningControlView';
 import { buildSwitchSteps, nextSwitchTargetIdx, validateSwitchProfiles, type ProfileSwitchMeta } from '../utils/accountSwitchPlan';
+import {
+  FORT_FALLBACK_MS,
+  createFortVisitState,
+  detectFortVisitMode,
+  expireJoinWait,
+  hasFortTeamConflict,
+  noteFortVisitAction,
+  shouldDeferFallback,
+  shouldSwitchAfterAction,
+  shouldWaitForJoin,
+  syncFortVisitState,
+  type FortVisitMode,
+  type FortVisitSource,
+  type FortVisitState,
+} from '../utils/fortVisit';
 
 // Module-level loop state — survives component unmount/remount during SPA navigation
 let browserRunningSession: RunningSession = { running: false, accountId: null };
@@ -137,6 +152,10 @@ let pendingAccountSwitch = false;    // 切号触发 flag：per-round 每轮末�
 let switchTargetIdx = 0;             // 下一个要切到的 profile 索引（0 或 1）
 let switchTimerId: ReturnType<typeof setTimeout> | null = null;
 let fortModeFallbackTimerId: ReturnType<typeof setTimeout> | null = null;  // 寨子模式兜底：切号后 20 分钟内无成功也触发切号
+// 寨子双角色（两号都能开/进）本轮访问状态：profile、join/rally 是否已尝试等
+let fortVisitState: FortVisitState = createFortVisitState('', 'off', 0);
+// rally 失败后的下次重试时间点（Date.now 计时）；兜底定时器在此时间内不强制切号
+let fortVisitNextRetryAt = 0;
 
 // 日志聚合：loopLogs 是唯一真源；组件挂载时注册 setter，卸载时置 null。
 // 这样即使 Home 被卸载（切页/后台），日志也不会因 setter 失效而丢失。
@@ -478,6 +497,19 @@ export function useHomeLoop() {
   featuresRef.current = features;
   const activeConfigNameRef = useRef(activeConfigName);
   activeConfigNameRef.current = activeConfigName;
+
+  // 寨子双角色：根据当前 profile 的勾选与 PRO 锁定实时判定本轮模式
+  const resolveFortVisitMode = (): FortVisitMode => detectFortVisitMode(featuresRef.current, {
+    autoSwitchAccountLocked: isFeatureLocked('autoSwitchAccount'),
+    joinRallyLocked: isFeatureLocked('joinRally'),
+  });
+
+  const warnFortTeamConflict = () => {
+    if (resolveFortVisitMode() !== 'dual') return;
+    const f = featuresRef.current;
+    if (!hasFortTeamConflict(f)) return;
+    pushLog(`[寨子双角色] 攻打城寨与加入集结都使用队伍${f.rallyFortTeam}，两动作会互相 team_busy；请改写其中一个队伍，或给加入集结勾选「使用系统编队」`);
+  };
 
   const featuresToPersist = (f: typeof DEFAULT_FEATURES): typeof DEFAULT_HOME_FEATURES => {
     const { completedBuildings, completedTechs, ...rest } = f;
@@ -887,6 +919,9 @@ export function useHomeLoop() {
     saveLoopState(currentAccountId);
 
     pendingAccountSwitch = false;
+    fortVisitState = createFortVisitState(activeConfigNameRef.current, resolveFortVisitMode(), monotonicNow());
+    fortVisitNextRetryAt = 0;
+    warnFortTeamConflict();
     if (featuresRef.current.autoSwitchAccount && !isFeatureLocked('autoSwitchAccount')) {
       const cur: string[] = (featuresRef.current.switchProfileIds || []).slice(0, MAX_SWITCH_SLOTS);
       while (cur.length < MAX_SWITCH_SLOTS) cur.push('');
@@ -1033,6 +1068,24 @@ export function useHomeLoop() {
           pushLog(`⏳ 轮次进度 ${expected.size - missing.length}/${expected.size}，等待 [${missing.join(',')}]`);
         }
       } else if (feat.switchMode === 'fort-mode') {
+        // 双角色（两号都勾了开+进）：一轮内先进后开；join 完成不切号，开成功才切；
+        // 开失败留在本号按 CD 重试（体力不足等 75 分钟），由兜底定时器防止真正卡死。
+        const visitMode = resolveFortVisitMode();
+        if (visitMode === 'dual' && (source === 'join-rally' || source === 'rally-fort')) {
+          const now = monotonicNow();
+          fortVisitState = syncFortVisitState(fortVisitState, activeConfigNameRef.current, visitMode, now);
+          fortVisitState = noteFortVisitAction(fortVisitState, source as FortVisitSource, isSuccess, now);
+          // 任何动作都重置兜底计时（兜底只在长时间无动作时触发）
+          scheduleFortModeFallback();
+          if (shouldSwitchAfterAction(fortVisitState, visitMode, source as FortVisitSource, isSuccess)) {
+            pushLog(`🔁 寨子双角色：开集结成功，触发切号`);
+            pendingAccountSwitch = true;
+            roundActionsDone.clear();
+          } else if (source === 'join-rally') {
+            pushLog(`↪️ 寨子双角色：加入集结${isSuccess ? '成功' : '未成功'}，等待本号开集结`);
+          }
+          return;
+        }
         // 寨子模式语义：rally-fort 成功、join-rally 成功或失败，即立刻切号，不等其他慢周期任务凑齐一轮
         // （produce-material 间隔 2~4h，若混在同一 expected 集合里等它，会永远卡住）
         if (source === 'rally-fort' && isSuccess) {
@@ -1081,15 +1134,22 @@ export function useHomeLoop() {
       }
     };
 
-    const scheduleFortModeFallback = () => {
+    const scheduleFortModeFallback = (delayMs: number = FORT_FALLBACK_MS) => {
       if (fortModeFallbackTimerId) clearTimeout(fortModeFallbackTimerId);
       const feat = featuresRef.current;
       if (!feat.autoSwitchAccount || isFeatureLocked('autoSwitchAccount') || feat.switchMode !== 'fort-mode') return;
       fortModeFallbackTimerId = setTimeout(() => {
-        pushLog(`⏰ 寨子模式兜底：20 分钟无成功，强制切号`);
+        // 双角色下开失败会按 CD 重试（体力不足 75 分钟）：重试期内不强制切号，
+        // 只有长时间没有任何动作（真正卡死）才兜底切号
+        const now = Date.now();
+        if (shouldDeferFallback(resolveFortVisitMode(), fortVisitNextRetryAt, now)) {
+          scheduleFortModeFallback(Math.max(60_000, fortVisitNextRetryAt - now + 60_000));
+          return;
+        }
+        pushLog(`⏰ 寨子模式兜底：长时间无动作，强制切号`);
         pendingAccountSwitch = true;
         scheduleFortModeFallback();  // 重排下一次
-      }, 20 * 60 * 1000);
+      }, delayMs);
     };
 
     if (fortModeFallbackTimerId) { clearTimeout(fortModeFallbackTimerId); fortModeFallbackTimerId = null; }
@@ -1170,7 +1230,7 @@ export function useHomeLoop() {
               if (offlineActive) { releaseLock(); await sleep(30); continue; }
               await ensureGameRunning();
               try {
-                const createResult = await createTask(currentAccountId, 'com.rok.automation', 'gather-resources', { accountId: currentAccountId, gatherTasks, teamPage: featuresRef.current.resourceGatherTeamPage });
+                const createResult = await createTask(currentAccountId, 'com.rok.automation', 'gather-resources', { accountId: currentAccountId, avatarProfile: activeConfigNameRef.current, gatherTasks, teamPage: featuresRef.current.resourceGatherTeamPage });
                 if (createResult.success) {
                   runningTaskIdsRef.current = [...runningTaskIdsRef.current, createResult.task.id];
                   setRunningTaskIds([...runningTaskIdsRef.current]);
@@ -1391,6 +1451,10 @@ export function useHomeLoop() {
                 }
                 resetAllCooldowns();
                 roundActionsDone.clear();  // 新账号从零开始累计
+                // 双角色新一轮：重置本轮访问状态（join 未尝试、rally 未尝试）
+                fortVisitState = createFortVisitState(nextProfile, resolveFortVisitMode(), monotonicNow());
+                fortVisitNextRetryAt = 0;
+                warnFortTeamConflict();
                 scheduleSwitchTimer();  // 按新账号的时长重排定时器
                 scheduleFortModeFallback();  // 重置寨子模式兜底计时
                 // 环向推进：下次目标 = 新 active 在 validIds 中的下一格
@@ -1414,13 +1478,28 @@ export function useHomeLoop() {
           if (first) { first = false; await sleep(10); continue; }
           if (offlineActive) { await sleep(30); continue; }
           if (featuresRef.current.autoRallyFort && featuresRef.current.rallyFortLevel > 0 && !featuresRef.current.autoWorldChat) {
+            // 双角色：先进后开。join 还没跑完时让出锁并每秒轮询，避免 rally 抢先或进入 60s CD；
+            // 超过 FORT_VISIT_WAIT_MS 仍无 join 则直接开自己的集结（best-effort）。
+            if (resolveFortVisitMode() === 'dual') {
+              const now = monotonicNow();
+              fortVisitState = syncFortVisitState(fortVisitState, activeConfigNameRef.current, 'dual', now);
+              if (shouldWaitForJoin(fortVisitState, now)) {
+                await sleep(1);
+                continue;
+              }
+              if (!fortVisitState.joinAttempted && !fortVisitState.joinWaitExpired) {
+                fortVisitState = expireJoinWait(fortVisitState);
+                pushLog(`[寨子双角色] 等待加入集结超时，直接开自己的集结`);
+              }
+            }
             if (isStopped()) break;
             if (!await acquireLock()) continue;
             if (offlineActive) { releaseLock(); await sleep(30); continue; }
             await ensureGameRunning();
             let cd = 600; // 默认 CD，实际根据结果确定
+            let rallySucceeded = false;
             try {
-              const createResult = await createTask(currentAccountId, 'com.rok.automation', 'rally-fort', { accountId: currentAccountId, level: featuresRef.current.rallyFortLevel, team: featuresRef.current.rallyFortTeam, downgrade: featuresRef.current.rallyFortDowngrade, teamPage: featuresRef.current.rallyFortTeamPage, usePotion: featuresRef.current.rallyFortUsePotion, fallbackTeam: featuresRef.current.rallyFortFallbackTeam, fallbackTeamNum: featuresRef.current.rallyFortFallbackTeamNum, fallbackTroopType: featuresRef.current.rallyFortFallbackTroopType, troopType: featuresRef.current.rallyFortTroopType, marauder: featuresRef.current.rallyFortMarauder, autoTreatment: featuresRef.current.rallyFortAutoTreatment });
+              const createResult = await createTask(currentAccountId, 'com.rok.automation', 'rally-fort', { accountId: currentAccountId, avatarProfile: activeConfigNameRef.current, level: featuresRef.current.rallyFortLevel, team: featuresRef.current.rallyFortTeam, downgrade: featuresRef.current.rallyFortDowngrade, teamPage: featuresRef.current.rallyFortTeamPage, usePotion: featuresRef.current.rallyFortUsePotion, fallbackTeam: featuresRef.current.rallyFortFallbackTeam, fallbackTeamNum: featuresRef.current.rallyFortFallbackTeamNum, fallbackTroopType: featuresRef.current.rallyFortFallbackTroopType, troopType: featuresRef.current.rallyFortTroopType, marauder: featuresRef.current.rallyFortMarauder, autoTreatment: featuresRef.current.rallyFortAutoTreatment });
               if (createResult.success) {
                 runningTaskIdsRef.current = [...runningTaskIdsRef.current, createResult.task.id];
                 setRunningTaskIds([...runningTaskIdsRef.current]);
@@ -1448,6 +1527,7 @@ export function useHomeLoop() {
                   refreshStatus();
                 } else {
                   const cdLabel = isStamina ? '75分钟' : '1分钟';
+                  rallySucceeded = isSuccess;
                   pushLog(`${isSuccess ? '✅' : isStamina ? '🔋' : isTeamBusy ? '⏳' : '⚠️'} 城寨 Lv.${featuresRef.current.rallyFortLevel} 队伍${featuresRef.current.rallyFortTeam} ${isSuccess ? '集结成功' : isStamina ? '行动力不足' : isTeamBusy ? '队伍仍在外，跳过' : '未找到城寨'}，CD ${cdLabel}`);
                   markRoundDone('rally-fort', isSuccess);
                 }
@@ -1455,6 +1535,10 @@ export function useHomeLoop() {
             } catch {} finally { releaseLock(); }
             if (isStopped()) break;
             const cdJitter = cd * (0.85 + Math.random() * 0.3);
+            // 双角色：开失败留在本号重试，记录下次重试时间点，兜底定时器在此前不强制切号
+            if (resolveFortVisitMode() === 'dual') {
+              fortVisitNextRetryAt = rallySucceeded ? 0 : Date.now() + cdJitter * 1000;
+            }
             pushLog(`🏰 城寨完成，${cdJitter.toFixed(0)} 秒后下一轮`);
             const startWait = monotonicNow();
             const waitSeq = cooldownResetSeq;
@@ -1509,7 +1593,7 @@ export function useHomeLoop() {
                   if (cResult.success) await api.tasks.run(cResult.task.id);
                 } catch {}
               }
-              const createResult = await createTask(currentAccountId, 'com.rok.automation', 'attack-barbarian', { accountId: currentAccountId, levelMin: featuresRef.current.attackBarbarianLevelMin, levelMax: featuresRef.current.attackBarbarianLevelMax, count: featuresRef.current.attackBarbarianCount, team: featuresRef.current.attackBarbarianTeam, teamPage: featuresRef.current.attackBarbarianTeamPage, usePotion: featuresRef.current.attackBarbarianUsePotion, fortressEnabled: featuresRef.current.attackBarbarianFortressEnabled, mode: featuresRef.current.attackBarbarianMode, visionUncertainLevel: featuresRef.current.attackBarbarianVisionUncertainLevel });
+              const createResult = await createTask(currentAccountId, 'com.rok.automation', 'attack-barbarian', { accountId: currentAccountId, avatarProfile: activeConfigNameRef.current, levelMin: featuresRef.current.attackBarbarianLevelMin, levelMax: featuresRef.current.attackBarbarianLevelMax, count: featuresRef.current.attackBarbarianCount, team: featuresRef.current.attackBarbarianTeam, teamPage: featuresRef.current.attackBarbarianTeamPage, usePotion: featuresRef.current.attackBarbarianUsePotion, fortressEnabled: featuresRef.current.attackBarbarianFortressEnabled, mode: featuresRef.current.attackBarbarianMode, visionUncertainLevel: featuresRef.current.attackBarbarianVisionUncertainLevel });
               if (createResult.success) {
                 ran = true;
                 runningTaskIdsRef.current = [...runningTaskIdsRef.current, createResult.task.id];
@@ -1596,6 +1680,16 @@ export function useHomeLoop() {
           if (first) { first = false; await sleep(15); continue; }
           if (offlineActive) { await sleep(30); continue; }
           if (featuresRef.current.joinRallyEnabled && !isFeatureLocked('joinRally') && !featuresRef.current.autoWorldChat) {
+            // 双角色：本轮只加入一次。join 完成后即使 rally 还在重试（可能等 75 分钟），
+            // 也不再重复加入；切号会重建 visit 状态并打断此等待。
+            if (resolveFortVisitMode() === 'dual') {
+              const now = monotonicNow();
+              fortVisitState = syncFortVisitState(fortVisitState, activeConfigNameRef.current, 'dual', now);
+              if (fortVisitState.joinAttempted) {
+                await sleep(1);
+                continue;
+              }
+            }
             if (isStopped()) break;
             if (!await acquireLock()) continue;
             if (offlineActive) { releaseLock(); await sleep(30); continue; }
@@ -1660,6 +1754,9 @@ export function useHomeLoop() {
               }
             } catch {} finally { releaseLock(); }
             if (isStopped()) break;
+            // 双角色本轮只 join 一次：系统编队成功后原本 0 CD 会立即再抢锁，
+            // 既可能重复加入，也会和随后要开集结的 rally 循环抢锁；给 60s 让路（切号会打断）
+            if (cd <= 0 && resolveFortVisitMode() === 'dual') cd = 60;
             if (cd <= 0) {
               // 系统编队成功后不 CD，立即下一轮
               continue;
@@ -2552,7 +2649,7 @@ export function useHomeLoop() {
               if (memCoords.length > 0) pushLog(`💎 携带跨轮记忆坐标 ${memCoords.length} 个`);
               const comboGemActive = isComboGemActive(fNow, isFeatureLocked('autoSwitchAccount'));
               const gemParams = useShared
-                ? { teams: fNow.gemGatherTeams, teamPage: fNow.gemGatherTeamPage, homeX: fNow.gemGatherHomeX, homeY: fNow.gemGatherHomeY, accountId: currentAccountId,
+                ? { teams: fNow.gemGatherTeams, teamPage: fNow.gemGatherTeamPage, homeX: fNow.gemGatherHomeX, homeY: fNow.gemGatherHomeY, accountId: currentAccountId, avatarProfile: activeConfigNameRef.current,
                     poolAccountId: comboGemActive ? COMBO_GEM_POOL_ACCOUNT_ID : currentAccountId }
                 : { teams: fNow.gemGatherTeams, teamPage: fNow.gemGatherTeamPage, searchWeights: fNow.gemSearchWeights, maxDistance: fNow.gemGatherMaxDistance, extraSwipePauseSec: fNow.gemGatherExtraSwipePauseSec ?? 0, collectedCoords: memCoords, humanSwipe: fNow.gemGatherHumanSwipe ?? true };
               const createResult = await createTask(currentAccountId, 'com.rok.automation', actionId, gemParams);

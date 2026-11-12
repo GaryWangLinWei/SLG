@@ -4,6 +4,7 @@ import type { PanelFeatures } from '../types';
 import { deriveProfileKinds, validateSwitchProfiles } from '../../utils/accountSwitchPlan';
 import type { ProfileSwitchMeta } from '../../utils/accountSwitchPlan';
 import { openExternalUrl } from '../../utils/openExternalUrl';
+import { hasFortTeamConflict } from '../../utils/fortVisit';
 
 /**
  * 账号调度条：不是 18 个功能卡之一，而是运行控制栏与功能网格之间的独立一层。
@@ -310,6 +311,19 @@ export function AccountScheduleBar({
               </p>
             );
           })()}
+          {/* 寨子双角色：开/进同队伍会互相 team_busy，提前给出提示 */}
+          {!locked
+            && features.autoSwitchAccount
+            && features.switchMode === 'fort-mode'
+            && features.autoRallyFort
+            && features.rallyFortLevel > 0
+            && features.joinRallyEnabled
+            && hasFortTeamConflict(features) && (
+            <p className="mt-1 text-xs flex items-center gap-1" style={{ color: 'var(--danger)' }}>
+              <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />
+              <span>寨子双角色：攻打城寨与加入集结使用同一队伍，会互相 team_busy；请改写其中一个队伍，或给加入集结勾选「使用系统编队」</span>
+            </p>
+          )}
         </div>
       )}
     </div>
