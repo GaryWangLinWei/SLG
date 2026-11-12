@@ -8,6 +8,7 @@ module.exports = {
     '<rootDir>/server',
     '<rootDir>/web/src/utils',
     '<rootDir>/server-auth',
+    '<rootDir>/scripts',
   ],
   testMatch: ['**/*.test.ts'],
   transform: {
