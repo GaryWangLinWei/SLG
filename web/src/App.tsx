@@ -8,6 +8,7 @@ import ActivationPage from './pages/Activation';
 import RemoteAccessPage from './pages/RemoteAccess';
 import MobilePage from './pages/Mobile';
 import { QuizModePage } from './pages/QuizModePage';
+import { API_BASE } from './utils/apiBase';
 import { AccountProvider } from './contexts/AccountContext';
 import { LicenseProvider, useLicense } from './contexts/LicenseContext';
 import { editionCapabilities } from './edition';
@@ -179,7 +180,7 @@ function NavBar() {
   };
 
   useEffect(() => {
-    fetch(isElectron ? 'http://localhost:3000/api/health' : '/api/health')
+    fetch(`${API_BASE}/health`)
       .then(r => r.json())
       .then(d => { if (d.version) setAppVersion(d.version); })
       .catch(() => {});
@@ -480,10 +481,11 @@ function UpdateUI() {
 function AppContent() {
   // 生产环境的手机浏览器访问根路径时直接跳到远程访问登录页，
   // 避免误进 LicenseGate 的激活码页面。
-  // 判定条件：非 Electron 且非 localhost/内网 IP（保留开发调试用的浏览器访问）
+  // 判定条件：非 Electron 且非 localhost（内网手机模式已退役，手机一律走云端远程模式；
+  // localhost 保留给开发调试用的浏览器访问）
   const isElectron = typeof window !== 'undefined' && 'electronAPI' in window;
   const host = typeof window !== 'undefined' ? window.location.hostname : '';
-  const isLocalDev = host === 'localhost' || host === '127.0.0.1' || host.startsWith('192.168.') || host.startsWith('10.');
+  const isLocalDev = host === 'localhost' || host === '127.0.0.1';
   const shouldRedirectToRemote = !isElectron && !isLocalDev;
   return (
     <Routes>

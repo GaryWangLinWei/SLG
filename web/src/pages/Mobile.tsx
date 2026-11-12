@@ -1,68 +1,32 @@
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useRemoteSocket, LogEntry } from '../hooks/useRemoteSocket';
+import { useNavigate } from 'react-router-dom';
+import { useRemoteSocket } from '../hooks/useRemoteSocket';
 import ControlPanel from './ControlPanel';
 
 const SESSION_KEY = 'remote-session-token';
-// Electron 打包后走 file://，相对 /api 路径失败；内网模式必须显式指向本地后端
-const IS_ELECTRON = typeof window !== 'undefined' && 'electronAPI' in window;
-const LOCAL_API_BASE = IS_ELECTRON ? 'http://localhost:3000' : '';
 type Tab = 'logs' | 'control' | 'status';
 
-interface LocalLogEntry {
-  id: number;
-  time: string;
-  message: string;
-  timestamp: number;
-}
-
 export default function MobilePage() {
-  const [params] = useSearchParams();
+  // 内网手机模式已退役（动态端口后无法告知手机实际地址，见
+  // docs/superpowers/plans/2026-11-12-dynamic-backend-port.md）：本页只有云端远程模式。
   const navigate = useNavigate();
-  const isRemoteMode = params.get('remote') === '1';
-  const sessionToken = isRemoteMode ? localStorage.getItem(SESSION_KEY) : null;
+  const sessionToken = localStorage.getItem(SESSION_KEY);
 
-  // 远程模式状态
   const remote = useRemoteSocket(sessionToken);
-
-  // 内网模式状态（保持原有逻辑）
-  const [localLogs, setLocalLogs] = useState<LocalLogEntry[]>([]);
-  const [localConnected, setLocalConnected] = useState(false);
 
   // UI 状态
   const [tab, setTab] = useState<Tab>('logs');
   const [autoScroll, setAutoScroll] = useState(true);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  // 远程模式跳转保护
+  // 无会话 token 一律回远程访问登录页
   useEffect(() => {
-    if (isRemoteMode && !sessionToken) navigate('/remote-access');
-  }, [isRemoteMode, sessionToken, navigate]);
+    if (!sessionToken) navigate('/remote-access');
+  }, [sessionToken, navigate]);
 
-  // 内网模式：SSE 日志
-  useEffect(() => {
-    if (isRemoteMode) return;
-    fetch(`${LOCAL_API_BASE}/api/logs/history?limit=200`).then(r => r.json()).then(d => setLocalLogs(d.logs || [])).catch(() => {});
-    const es = new EventSource(`${LOCAL_API_BASE}/api/logs/stream`);
-    es.onmessage = (e) => {
-      try {
-        const data = JSON.parse(e.data);
-        if (data.type === 'connected') { setLocalConnected(true); return; }
-        if (data.type === 'clear') { setLocalLogs([]); return; }
-        if (data.id && data.message) {
-          setLocalLogs(prev => [...prev, data].slice(-500));
-        }
-      } catch {}
-    };
-    es.onerror = () => setLocalConnected(false);
-    return () => es.close();
-  }, [isRemoteMode]);
-
-  // 当前激活的日志和状态（过滤掉底层调试日志：[TAP] / [TAP-RECT] / [TAP-IMAGE]）
-  const rawLogs: Array<LogEntry | LocalLogEntry> = isRemoteMode ? remote.state.logs : localLogs;
-  const logs = rawLogs.filter(l => !/\[TAP(-RECT|-IMAGE)?\]/.test(l.message));
-  const connected = isRemoteMode ? remote.state.connected : localConnected;
-  const deviceOnline = isRemoteMode ? remote.state.deviceOnline : localConnected;
+  const logs = remote.state.logs.filter(l => !/\[TAP(-RECT|-IMAGE)?\]/.test(l.message));
+  const connected = remote.state.connected;
+  const deviceOnline = remote.state.deviceOnline;
 
   // 自动滚动
   useEffect(() => {
@@ -72,10 +36,8 @@ export default function MobilePage() {
   }, [logs, autoScroll]);
 
   function handleLogout() {
-    if (isRemoteMode) {
-      localStorage.removeItem(SESSION_KEY);
-      navigate('/remote-access');
-    }
+    localStorage.removeItem(SESSION_KEY);
+    navigate('/remote-access');
   }
 
   return (
@@ -87,17 +49,13 @@ export default function MobilePage() {
             <span className="text-lg">📱</span>
             <h1 className="text-lg font-bold">SLG 助手</h1>
             <span className={`w-2 h-2 rounded-full ${connected ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`} />
-            {isRemoteMode && (
-              <span className="text-xs text-emerald-400 ml-2">
-                {deviceOnline ? '🟢 电脑在线' : '🔴 电脑离线'}
-              </span>
-            )}
+            <span className="text-xs text-emerald-400 ml-2">
+              {deviceOnline ? '🟢 电脑在线' : '🔴 电脑离线'}
+            </span>
           </div>
-          {isRemoteMode && (
-            <button onClick={handleLogout} className="px-3 py-1 bg-slate-700 hover:bg-slate-600 rounded text-xs">
-              退出
-            </button>
-          )}
+          <button onClick={handleLogout} className="px-3 py-1 bg-slate-700 hover:bg-slate-600 rounded text-xs">
+            退出
+          </button>
         </div>
       </div>
 
@@ -151,19 +109,13 @@ export default function MobilePage() {
         </>
       )}
 
-      {tab === 'control' && isRemoteMode && (
+      {tab === 'control' && (
         <ControlPanel
           deviceOnline={remote.state.deviceOnline}
           loopRunning={remote.state.runningTasks.includes('home-loop:running')}
           starting={remote.state.starting}
           onSendCommand={remote.sendCommand}
         />
-      )}
-
-      {tab === 'control' && !isRemoteMode && (
-        <div className="p-6 text-center text-slate-400 text-sm">
-          内网模式不支持远程控制，请在电脑上直接操作
-        </div>
       )}
 
       {tab === 'status' && (
@@ -176,7 +128,7 @@ export default function MobilePage() {
           </div>
           <div className="bg-slate-800 border border-slate-700 rounded-xl p-4">
             <div className="text-sm text-slate-400">运行中任务</div>
-            {isRemoteMode && remote.state.runningTasks.length > 0 ? (
+            {remote.state.runningTasks.length > 0 ? (
               <ul className="mt-2 space-y-1">
                 {remote.state.runningTasks.map(t => (
                   <li key={t} className="text-sm">🟢 {t}</li>
@@ -189,7 +141,7 @@ export default function MobilePage() {
           <div className="bg-slate-800 border border-slate-700 rounded-xl p-4">
             <div className="text-sm text-slate-400">连接信息</div>
             <div className="text-xs text-slate-500 mt-2 space-y-1">
-              <div>模式：{isRemoteMode ? '外网（云端）' : '内网（局域网）'}</div>
+              <div>模式：外网（云端）</div>
               <div>WebSocket：{connected ? '已连接' : '已断开'}</div>
               <div>日志总数：{logs.length}</div>
             </div>
