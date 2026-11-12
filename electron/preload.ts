@@ -2,7 +2,12 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 type RunningSession = { running: boolean; accountId: string | null };
 
+// 同步取后端地址（主进程在启动后端后已就绪）。渲染层 apiBase.ts 等模块在顶层同步求值，
+// 不能用异步 invoke；sendSync 仅在 preload 初始化时阻塞一次。
+const apiBase = ipcRenderer.sendSync('slg-api-base') as string;
+
 contextBridge.exposeInMainWorld('electronAPI', {
+  apiBase,
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
   getAdbPath: () => ipcRenderer.invoke('get-adb-path'),
   getRunningIntent: () => ipcRenderer.invoke('get-running-intent'),
@@ -26,6 +31,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 declare global {
   interface Window {
     electronAPI: {
+      apiBase: string;
       getAppVersion: () => Promise<string>;
       getAdbPath: () => Promise<string>;
       getRunningIntent: () => Promise<boolean>;

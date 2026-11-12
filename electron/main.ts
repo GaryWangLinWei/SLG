@@ -148,8 +148,17 @@ function verifyNativeBinaries(): void {
   }
 }
 
+// 渲染进程（含答题小窗）使用的后端地址，preload 通过 ipc 'slg-api-base' 同步获取。
+// dev 走独立进程的 3000；打包版由内嵌后端 listen(0) 由 OS 分配，避开客户机 3000 被第三方程序占用。
+let apiBase = 'http://127.0.0.1:3000';
+
+// preload 顶层 sendSync 一次性取走；任何窗口（主窗/答题小窗）创建前必须已注册
+ipcMain.on('slg-api-base', (event) => {
+  event.returnValue = apiBase;
+});
+
 // Start Koa backend server
-async function startServer() {
+async function startServer(): Promise<string> {
   try {
     // Set ADB path before any backend code uses it
     const adbPath = isDev
@@ -169,13 +178,19 @@ async function startServer() {
 
     // In production, start the backend server from compiled JS
     if (!isDev) {
-      await import('../server/index');
+      // listen(0) 让 OS 分配空闲端口（见 docs/superpowers/plans/2026-11-12-dynamic-backend-port.md）
+      process.env.SLG_API_PORT = '0';
+      const mod = await import('../server/index');
+      const port = await mod.serverListenPromise;
+      apiBase = `http://127.0.0.1:${port}`;
     }
     // In dev, backend runs separately via "npm run server"
-    console.log('Backend server ready');
+    console.log(`[Electron] Backend ready, apiBase=${apiBase}`);
+    return apiBase;
   } catch (e: any) {
     console.error('Failed to start backend:', e);
     dialog.showErrorBox('后端启动失败', String(e?.stack || e?.message || e));
+    return apiBase;
   }
 }
 
@@ -501,7 +516,7 @@ if (!gotTheLock) {
           // 改由 server 进程通过 HTTP 触发自己的 RemoteClient 启动。
           if (isDev) {
             try {
-              await fetch('http://localhost:3000/api/remote/start-client', {
+              await fetch(`${apiBase}/api/remote/start-client`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ wsUrl: WS_URL, deviceId: status.deviceFingerprint }),

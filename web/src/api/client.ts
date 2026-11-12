@@ -1,5 +1,4 @@
-const isElectron = typeof window !== 'undefined' && 'electronAPI' in window;
-const API_BASE = isElectron ? 'http://localhost:3000/api' : '/api';
+import { API_BASE } from '../utils/apiBase';
 
 class ApiError extends Error {
   status: number;

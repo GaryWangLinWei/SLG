@@ -45,7 +45,7 @@ npx jest plugins/rok/actions/gatherGem.test.ts --runInBand
 npx jest path/to/file.test.ts -t "测试名称" --runInBand
 ```
 
-测试与源码同目录，匹配 `core/**/*.test.ts` 和 `plugins/**/*.test.ts`，使用 Jest + ts-jest。优先运行与改动直接相关的测试；除非修改公共基础模块或明确要求，不要为局部改动主动运行全量测试。部分图像/ONNX 测试会处理 `temp/` 中的真实截图，耗时较长。
+测试与源码同目录，使用 Jest + ts-jest。范围以 `jest.config.js` 的 roots 为准：`core`、`plugins`、`electron`、`server`、`web/src/utils`、`server-auth`（testMatch `**/*.test.ts`）。优先运行与改动直接相关的测试；除非修改公共基础模块或明确要求，不要为局部改动主动运行全量测试。部分图像/ONNX 测试会处理 `temp/` 中的真实截图，耗时较长。
 
 根 `npm run lint` 当前指向已不存在的 `src/**/*.ts`，不能作为有效的全仓 lint 命令；不要据此宣称 lint 已通过。
 

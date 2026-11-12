@@ -1,11 +1,11 @@
 // 远程控制 API 封装
-// 内网模式直接调本地后端，外网模式调 VPS
+// 外网模式调 VPS；Electron 下本地接口走 apiBase（见 utils/apiBase.ts）
+
+import { API_ORIGIN } from '../utils/apiBase';
 
 const AUTH_URL = (import.meta as any).env?.VITE_AUTH_URL || 'http://106.15.11.158:3456';
 
-// Electron 打包环境下页面通过 file:// 加载，相对路径 /api 会失败，需要用绝对地址
-const isElectron = typeof window !== 'undefined' && 'electronAPI' in window;
-const LOCAL_BASE = isElectron ? 'http://localhost:3000' : '';
+const LOCAL_BASE = API_ORIGIN;
 
 export const remoteApi = {
   /** 本地后端：获取本机识别码 + 密码是否已设置 */

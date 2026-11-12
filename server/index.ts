@@ -21,6 +21,7 @@ import remoteRouter from './routes/remote';
 import remoteControlRouter from './routes/remoteControl';
 import logsRouter from './routes/logs';
 import { licenseGuard } from './middleware/licenseGuard';
+import { listenWhenReady } from './listen';
 import { migrateLegacyConfig } from './services/ConfigService';
 import { pluginService } from './services/PluginService';
 import { licenseService } from '../core/license';
@@ -98,13 +99,30 @@ pluginService.initYoloDetector().catch(e => console.warn('YOLO 初始化失败:'
 
 wireRemoteControl();
 
-app.listen(CONFIG.PORT, CONFIG.HOST, () => {
+// 端口开关：显式走独立环境变量，不复用 PORT（用户环境可能设了 PORT，语义不同）。
+// dev（npm run server / electron:dev）不设 SLG_API_PORT → 落回 CONFIG.PORT=3000，
+// vite proxy 与 dev 渲染进程写死的 3000 不受影响；打包版主进程在 import 前设 '0'，由 OS 分配空闲端口。
+const listenPort = process.env.SLG_API_PORT !== undefined
+  ? Number(process.env.SLG_API_PORT)
+  : CONFIG.PORT;
+
+let serverClose: () => void = () => {};
+
+export const serverListenPromise = listenWhenReady(app, CONFIG.HOST, listenPort)
+  .then((listening) => {
+    serverClose = listening.close;
+    return listening.port;
+  });
+// dev 下后端跑独立进程，没人 await 这个 promise：挂 catch 防止 unhandled rejection；
+// 打包版主进程会 await 同一个 promise 获取实际端口。
+serverListenPromise.catch(err => console.error('[server] 监听失败:', err));
+serverListenPromise.then((port) => {
   console.log(`========================================`);
   console.log(`   SLG 自动化框架 Web服务`);
   console.log(`========================================`);
-  console.log(`服务运行在: http://${CONFIG.HOST}:${CONFIG.PORT}`);
-  console.log(`API地址: http://${CONFIG.HOST}:${CONFIG.PORT}/api`);
-  console.log(`健康检查: http://${CONFIG.HOST}:${CONFIG.PORT}/api/health`);
+  console.log(`服务运行在: http://${CONFIG.HOST}:${port}`);
+  console.log(`API地址: http://${CONFIG.HOST}:${port}/api`);
+  console.log(`健康检查: http://${CONFIG.HOST}:${port}/api/health`);
   console.log(`启动时间: ${new Date().toLocaleString('zh-CN')}`);
   console.log(`========================================`);
 });

@@ -114,7 +114,9 @@
                   ↓
 ┌─────────────────────────────────────────┐
 │  后端服务 (Koa + TypeScript)             │
-│  http://localhost:3000                  │
+│  dev: http://localhost:3000             │
+│  打包版: http://127.0.0.1:<随机端口>     │
+│  （端口由 OS 分配，见动态端口方案文档）    │
 │  ├── DeviceService                      │
 │  ├── PluginService                      │
 │  └── TaskService                        │

@@ -23,8 +23,7 @@ import { getGemStatus, setGemStatus, subscribeGemStatus, unsubscribeGemStatus, r
 import { setGatherPause, isGatherPaused, clearGatherPause } from './gatherPauseStore';
 
 // Electron 打包后 HTML 走 file://，相对路径 /api 会失败；必须显式指向本地后端
-const IS_ELECTRON = typeof window !== 'undefined' && 'electronAPI' in window;
-const LOCAL_API_BASE = IS_ELECTRON ? 'http://localhost:3000' : '';
+import { API_ORIGIN as LOCAL_API_BASE } from '../utils/apiBase';
 /** 账号调度最大槽位：dev 放开到 4 便于本地多号测试，生产保持 2。 */
 export const MAX_SWITCH_SLOTS = import.meta.env.DEV ? 4 : 2;
 import { createLoopCancellationPredicate, guardedCreateTask, isCurrentLoopGeneration } from '../utils/loopGeneration';

@@ -4,6 +4,8 @@ interface RunningSession {
 }
 
 interface ElectronAPI {
+  /** 后端源（http://127.0.0.1:<port>），preload 顶层 sendSync 同步注入 */
+  apiBase: string;
   getAppVersion: () => Promise<string>;
   getAdbPath: () => Promise<string>;
   getRunningIntent: () => Promise<boolean>;
