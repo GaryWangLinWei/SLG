@@ -394,9 +394,12 @@ export const NON_CARD_BOOLEAN_KEYS: BooleanFeatureKey[] = [
   'rallyFortUsePotion',
   'rallyFortMarauder',
   'rallyFortFallbackTeam',
+  'rallyFortAutoTreatment',
   // 自动打野的子选项
   'attackBarbarianUsePotion',
   'attackBarbarianFortressEnabled',
+  'attackBarbarianRaidTarget',
+  'attackBarbarianAoESkill',
   // 智能采集宝石的子选项
   'shareGemEnabled',
   'gemGatherSharedOnly',
@@ -407,6 +410,7 @@ export const NON_CARD_BOOLEAN_KEYS: BooleanFeatureKey[] = [
   'joinRallyTargetLohar',
   'joinRallyUsePotion',
   'joinRallyUseDefaultTeam',
+  'joinRallyAutoTreatment',
   // 联盟科技捐献的子选项
   'donateAfterMidnight',
   // 驿站购买的子选项

@@ -250,10 +250,30 @@ describe('开启前置校验 canEnable', () => {
     expect(def.canEnable?.({ ...f(), attackDetectEnabled: false }, opts([]))).toBeUndefined();
   });
 
+  /** 资源援助不走建筑使用：目标坐标 + 至少一项运输次数 */
+  it('资源援助要求目标坐标和至少一项运输次数', () => {
+    const def = defOf('resourceAid');
+    expect(def.canEnable?.({ ...f(), resourceAidX: 0, resourceAidY: 0 }, opts([])))
+      .toBe('请先在参数里填写目标坐标和至少一项运输次数');
+    expect(def.canEnable?.({
+      ...f(),
+      resourceAidX: 10,
+      resourceAidY: 20,
+      resourceAidCounts: { food: 1, wood: 0, stone: 0, gold: 0 },
+    }, opts([]))).toBeNull();
+    // 坐标齐全但运输次数全为 0 仍拒绝
+    expect(def.canEnable?.({
+      ...f(),
+      resourceAidX: 10,
+      resourceAidY: 20,
+      resourceAidCounts: { food: 0, wood: 0, stone: 0, gold: 0 },
+    }, opts([]))).toBe('请先在参数里填写目标坐标和至少一项运输次数');
+  });
+
   /** 多一个 canEnable 就意味着多一处开关拦截，必须是有意添加而不是复制粘贴带进来的 */
-  it('只有这七个功能定义了 canEnable', () => {
+  it('只有这八个功能定义了 canEnable', () => {
     const withGuard = FEATURES.filter(d => d.canEnable).map(d => d.id).sort();
-    expect(withGuard).toEqual([...cases.map(c => c.id), 'trainTroops'].sort());
+    expect(withGuard).toEqual([...cases.map(c => c.id), 'trainTroops', 'resourceAid'].sort());
   });
 });
 
