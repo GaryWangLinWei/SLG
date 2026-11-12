@@ -11,9 +11,39 @@ import * as path from 'path';
 import { parseChangelog } from './changelog-card-parse';
 import { fillTemplate } from './changelog-card-template';
 
-function resolveTxtPath(argv: string[]): string {
-  const positional = argv.find(a => !a.startsWith('--'));
-  if (positional) return path.resolve(positional);
+interface CliArgs {
+  txt?: string;
+  out?: string;
+  date?: string;
+}
+
+/** 解析 CLI 参数：flag 消费紧跟的值，位置参数（txt）不能是某个 flag 的值 */
+export function parseCliArgs(argv: string[]): CliArgs {
+  const args: CliArgs = {};
+  const flagsWithValues = ['--out', '--date'] as const;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (flagsWithValues.includes(a as typeof flagsWithValues[number])) {
+      const value = argv[i + 1];
+      if (!value || value.startsWith('--')) {
+        throw new Error(`参数 ${a} 缺少值（用法: npx ts-node scripts/changelog-card.ts [txt路径] [--out <png>] [--date YYYY.MM.DD]）`);
+      }
+      if (a === '--out') args.out = path.resolve(value);
+      if (a === '--date') args.date = value;
+      i++; // 消费 flag 值
+      continue;
+    }
+    if (!a.startsWith('--') && args.txt === undefined) {
+      args.txt = path.resolve(a);
+    } else if (a.startsWith('--')) {
+      throw new Error(`未知参数 ${a}（支持: --out --date）`);
+    }
+  }
+  return args;
+}
+
+function resolveTxtPath(explicitTxt: string | undefined): string {
+  if (explicitTxt) return explicitTxt;
   const desktop = path.join(os.homedir(), 'Desktop');
   const candidates = fs.readdirSync(desktop)
     .filter(f => /^更新日志.*\.txt$/.test(f))
@@ -33,13 +63,11 @@ function todayDateText(): string {
 }
 
 async function main(): Promise<void> {
-  const argv = process.argv.slice(2);
-  const outIdx = argv.indexOf('--out');
-  const dateIdx = argv.indexOf('--date');
-  const outPath = outIdx >= 0 ? path.resolve(argv[outIdx + 1]) : undefined;
-  const dateText = dateIdx >= 0 ? argv[dateIdx + 1] : todayDateText();
+  const args = parseCliArgs(process.argv.slice(2));
+  const outPath = args.out;
+  const dateText = args.date ?? todayDateText();
 
-  const txtPath = resolveTxtPath(argv);
+  const txtPath = resolveTxtPath(args.txt);
   console.log(`[changelog] 输入: ${txtPath}`);
   const data = parseChangelog(fs.readFileSync(txtPath, 'utf-8'));
   console.log(`[changelog] 版本 v${data.version}，分组: ${data.groups.map(g => `${g.key}×${g.items.length}`).join(' / ') || '（无条目）'}`);
@@ -69,7 +97,10 @@ async function main(): Promise<void> {
   console.log(`[changelog] 完成: ${pngPath} (${width}x${height})`);
 }
 
-main().catch(err => {
-  console.error('[changelog] 失败:', err instanceof Error ? err.message : err);
-  process.exit(1);
-});
+// jest 直接 import 本模块做参数解析测试时不能触发渲染流程
+if (require.main === module) {
+  main().catch(err => {
+    console.error('[changelog] 失败:', err instanceof Error ? err.message : err);
+    process.exit(1);
+  });
+}

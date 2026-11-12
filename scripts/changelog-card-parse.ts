@@ -45,10 +45,12 @@ export function parseChangelog(text: string): ChangelogCardData {
   const versionRe = /^\s*(\d+(?:\.\d+)+)更新内容/;
   const historyRe = /^—+历史修改/;
 
-  // 取第一个版本段
+  // 取第一个版本段；若先撞上历史分隔符，说明当前版本段缺失（忘写或标题写错），
+  // 此时把历史段当当前版渲染会向用户群发过期内容——必须报错而不是静默继续
   let version = '';
   let start = -1;
   for (let i = 0; i < lines.length; i++) {
+    if (historyRe.test(lines[i])) break;
     const m = lines[i].match(versionRe);
     if (m) {
       version = m[1];
@@ -57,7 +59,7 @@ export function parseChangelog(text: string): ChangelogCardData {
     }
   }
   if (start === -1) {
-    throw new Error('未找到版本段头（形如 "1.3.6更新内容" 的行）');
+    throw new Error('未找到当前版本段头（形如 "1.3.6更新内容" 的行）。若该行出现在"————历史修改————"之后，说明最新版本段缺失或标题写错。');
   }
 
   const buckets: Record<ChangelogCardData['groups'][number]['key'], ChangelogItem[]> = {

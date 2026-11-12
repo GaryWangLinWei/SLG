@@ -41,3 +41,13 @@ test('容错：CRLF、首尾空格、全角序号点、空行不成条目', () =
   expect(d.groups[0].items[0].segments[0].text).toBe('受攻击自动开盾');
   expect(d.groups[0].items[1].segments[0].text).toBe('丝绸之路功能');
 });
+
+test('版本头缺失或位于历史分隔符之后：明确报错而非渲染历史段', () => {
+  // 忘写新版本段 / 新版本段标题写错时，绝不能把历史段当成当前版渲染出去
+  expect(() => parseChangelog('————历史修改————\n1.3.5更新内容\n1.修复端口占用bug'))
+    .toThrow('未找到当前版本段头');
+  // 对照：分隔符前没有版本头才算缺失；版本头前的杂行跳过、正常解析
+  const d = parseChangelog('随便一行文字\n1.3.5更新内容\n1.修复端口占用bug');
+  expect(d.version).toBe('1.3.5');
+  expect(d.groups[0].items[0].segments[0].text).toBe('端口占用bug');
+});
