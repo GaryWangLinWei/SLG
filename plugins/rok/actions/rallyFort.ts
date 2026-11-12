@@ -5,7 +5,7 @@ import { ensureInWorld } from '../utils/location';
 import { ensureTeamPage, TeamPage } from '../utils/teamPage';
 import { ocrService } from '../../../core/ocr/OcrService';
 import { handleMarchWithStamina } from '../utils/stamina';
-import { captureQueueStrip, captureTeamAvatar, checkTeamStatusInStrip, locateAvatarOnScreen } from '../utils/teamQueueAvatar';
+import { avatarOwnerKey, captureQueueStrip, captureTeamAvatar, checkTeamStatusInStrip, locateAvatarOnScreen } from '../utils/teamQueueAvatar';
 import { detectTeamStates } from '../utils/teamStateDetection';
 import { treatWoundedInCity } from '../utils/treatment';
 import * as path from 'path';
@@ -189,9 +189,12 @@ export async function rallyFort(
   fallbackTroopType: 'any' | 'infantry' | 'cavalry' | 'archer' = 'any',
   marauder: boolean = false,
   accountId: string = '',
-  autoTreatment: boolean = false
+  autoTreatment: boolean = false,
+  avatarProfile: string = ''
 ): Promise<RallyFortOutcome> {
   let team = primaryTeam;
+  // 头像档案按 profile 分开存：同一本地账号下不同游戏号的统领头像不能互相复用
+  const avatarOwner = avatarOwnerKey(accountId, avatarProfile);
   ctx.log(`=== 自动攻打城寨 Lv.${targetLevel} 队伍${team} ===`);
 
   const fs = config.fortSearch;
@@ -208,17 +211,17 @@ export async function rallyFort(
 
   // [0/8] 队伍派出预检：上一次派出的头像仍出现在队列条 → 队伍尚未回城
   // （在 ensureInWorld 之前：队伍在外时无需走出城再判断）
-  if (accountId) {
+  if (avatarOwner) {
     try {
       beforeStrip = await captureQueueStrip(ctx);
-      const pre = await classifyTeamStateByOnnx(ctx, beforeStrip, accountId, team);
+      const pre = await classifyTeamStateByOnnx(ctx, beforeStrip, avatarOwner, team);
       if (pre.busy) {
         // 返程中且启用备用队伍：主队马上回城，直接用备用队伍发起集结
         if (pre.state === 'returning' && fallbackTeamEnabled && fallbackTeamNum !== team) {
           // 备用队伍也做一次占用预检：头像命中且非返程 → 备用队也忙，跳过
           let fallbackUsable = true;
           try {
-            const fbPre = await classifyTeamStateByOnnx(ctx, beforeStrip, accountId, fallbackTeamNum);
+            const fbPre = await classifyTeamStateByOnnx(ctx, beforeStrip, avatarOwner, fallbackTeamNum);
             if (fbPre.busy && fbPre.state === 'march_or_rally') {
               ctx.log(`  ⏭️ 备用队伍${fallbackTeamNum}也在集结/行军中，跳过本轮`);
               fallbackUsable = false;
@@ -244,7 +247,7 @@ export async function rallyFort(
       } else if (fallbackTeamEnabled && fallbackTeamNum !== team) {
         // 主队空闲：每玩家同时只能有一队在集结/行军，备用队在集结/行军时主队发起必失败
         try {
-          const fbPre = await classifyTeamStateByOnnx(ctx, beforeStrip, accountId, fallbackTeamNum);
+          const fbPre = await classifyTeamStateByOnnx(ctx, beforeStrip, avatarOwner, fallbackTeamNum);
           if (fbPre.busy && fbPre.state === 'march_or_rally') {
             ctx.log(`  ⏭️ 备用队伍${fallbackTeamNum}正在集结/行军中（同时只能一队集结），跳过本轮`);
             cleanupStrip();
@@ -600,9 +603,9 @@ export async function rallyFort(
     return { result: 'stamina_insufficient', dispatched: 0, foundLevel: currentLevel };
   }
   // 派出成功：留档队伍头像供下一轮预检（必须在治疗前——治疗会切到城内，队列条布局不同）
-  if (accountId && beforeStrip) {
+  if (avatarOwner && beforeStrip) {
     try {
-      await captureTeamAvatar(ctx, accountId, team, beforeStrip);
+      await captureTeamAvatar(ctx, avatarOwner, team, beforeStrip);
     } catch (e) {
       ctx.log(`  [留档] 异常，忽略: ${(e as Error).message}`);
     }

@@ -8,7 +8,7 @@ import { getTeamButtons } from '../utils/teamButtons';
 import { handleMarchWithStamina, remedyStaminaInPopup, readStaminaFromAvatar, useStaminaPotionsViaGovernor } from '../utils/stamina';
 import { detectTeamStates, detectTeamStatesZhuzhaAlias } from '../utils/teamStateDetection';
 import { AVATAR_OFFSET, detectTopZhuzha, recallTopGarrison } from '../utils/recallTroops';
-import { captureAttackTeamAvatar, captureFirstMultiTeamAvatar, captureQueueStrip, checkAvatarInStrip, attackAvatarPathFor, locateAttackTeamInStrip, locateAvatarOnScreen } from '../utils/teamQueueAvatar';
+import { avatarOwnerKey, captureAttackTeamAvatar, captureFirstMultiTeamAvatar, captureQueueStrip, checkAvatarInStrip, attackAvatarPathFor, locateAttackTeamInStrip, locateAvatarOnScreen } from '../utils/teamQueueAvatar';
 import { ocrService } from '../../../core/ocr/OcrService';
 import { parseTeamCount } from './rallyFort';
 import * as path from 'path';
@@ -99,6 +99,8 @@ export interface AttackBarbarianParams {
   usePotion: boolean;
   /** 账号 id：打野队伍头像档案（{accountId}_attack_team{N}.png）的建档/识别用；空则回退蓝环 */
   accountId?: string;
+  /** 配置方案名（profile）：头像档案按 profile 分开存，避免同本地账号切号后互相误用旧模板 */
+  avatarProfile?: string;
   /** 已开启野蛮人城寨：走完整逻辑（点野蛮人页签 + 按范围设级）；未开启则跳过这两步 */
   fortressEnabled: boolean;
   /** 打野方式：search=搜索面板（默认），vision=YOLO 全屏扫描 */
@@ -738,7 +740,7 @@ export async function attackBarbarian(
 
   // 第二轮起：头像预检——队列条上还有本队头像 = 队伍未回城，跳过本轮（前端不消耗轮次）。
   // 首轮还没有头像档案，checkAvatarInStrip 对无档案自动放行，天然只在有档案后生效。
-  const accountIdForAvatar = params.accountId ?? '';
+  const accountIdForAvatar = avatarOwnerKey(params.accountId ?? '', params.avatarProfile);
   if (accountIdForAvatar) {
     const avatarTpl = attackAvatarPathFor(accountIdForAvatar, team);
     const hasArchive = await fsp.access(avatarTpl).then(() => true, () => false);
@@ -770,7 +772,8 @@ export async function attackBarbarian(
 
   await ensureInWorld(ctx, config, { resetView: false });
 
-  const accountId = params.accountId ?? '';
+  // 头像相关调用统一用 profile 维度键；为空表示未启用头像识别
+  const accountId = avatarOwnerKey(params.accountId ?? '', params.avatarProfile);
   for (let i = 0; i < count; i++) {
     // 每次攻击都在允许范围内随机一个搜索起点等级
     const startLevel = pickRandomLevel([...allowedLevels], Math.random);
@@ -968,7 +971,7 @@ async function runVisionAttack(
   // 进野：直接抬高视野（长按城内外切换按钮，不再 ensureInWorld）
   await zoomOutToWorld(ctx, worldBtn);
   // 首攻（从城内出发）会新增队列图标：行军前快照供留档（仅单队模式；所有队伍模式多图标 diff 归属不明，不留档）
-  const accountId = params.accountId ?? '';
+  const accountId = avatarOwnerKey(params.accountId ?? '', params.avatarProfile);
   const visionBeforeStrip: string | null = accountId ? await captureQueueStrip(ctx).catch(() => null) : null;
 
   let attacked = 0;

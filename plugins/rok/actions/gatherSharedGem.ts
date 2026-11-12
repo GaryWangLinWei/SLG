@@ -15,6 +15,7 @@ import {
   detectTeamStatesZhuzhaAlias,
 } from '../utils/teamStateDetection';
 import {
+  avatarOwnerKey,
   captureGatherTeamAvatar,
   captureQueueStrip,
   checkGatherTeamStatusInStrip,
@@ -61,6 +62,8 @@ export interface GatherSharedGemParams {
   /** 组合模式下跨账号共用的池 key；普通模式默认使用 accountId。 */
   poolAccountId?: string;
   accountId: string;
+  /** 配置方案名：头像档案按 profile 分开存，避免切号后互相误用旧模板 */
+  avatarProfile?: string;
   teams: number[];
   teamPage?: TeamPage;
   homeX?: number;
@@ -336,8 +339,9 @@ export async function gatherSharedGem(
   // 头像预检已移除（2026-10-28）：原开场队列条预检不再做，
   // avatarOpts 仅保留 accountId 供 dispatch 留档与 march 头像定位使用；
   // 两个集合保持为空 = dispatch 选队不做头像跳过/排序（原逻辑）
+  const avatarOwner = avatarOwnerKey(accountId, params.avatarProfile);
   const avatarOpts = accountId
-    ? { accountId, avatarBusy: new Set<number>(), preknownIdle: new Set<number>() }
+    ? { accountId: avatarOwner, avatarBusy: new Set<number>(), preknownIdle: new Set<number>() }
     : undefined;
 
   while (true) {
@@ -359,7 +363,7 @@ export async function gatherSharedGem(
           const onnx = await detectTeamStatesZhuzhaAlias(ctx, ['back', 'zhuzha']);
           const cands: Array<{ x: number; y: number; state: string }> = [];
           for (const team of teams) {
-            const st = await checkGatherTeamStatusInStrip(ctx, strip1, accountId, team);
+            const st = await checkGatherTeamStatusInStrip(ctx, strip1, avatarOwner, team);
             if (!st.busy || !st.matchRect) continue;
             const pos = locateAvatarOnScreen(st.matchRect);
             const badge = { x: pos.x + 23, y: pos.y + 32 };
@@ -479,7 +483,7 @@ export async function gatherSharedGem(
           avatarOpts.preknownIdle.clear();
           const statuses: Array<{ team: number; busy: boolean; confidence?: number; matchRect?: { x: number; y: number } }> = [];
           for (const team of [...new Set(teams)]) {
-            const st = await checkGatherTeamStatusInStrip(ctx, strip3, accountId, team);
+            const st = await checkGatherTeamStatusInStrip(ctx, strip3, avatarOwner, team);
             statuses.push({ team, busy: st.busy, confidence: st.confidence, matchRect: st.matchRect });
             if (st.hasArchive && st.busy) avatarOpts.avatarBusy.add(team);
             if (st.hasArchive && !st.busy) avatarOpts.preknownIdle.add(team);

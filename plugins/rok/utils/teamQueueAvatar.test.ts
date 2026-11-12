@@ -2,7 +2,7 @@ import * as path from 'path';
 import * as fsp from 'fs/promises';
 import * as os from 'os';
 import sharp from 'sharp';
-import { checkTeamBusyInStrip, checkTeamStatusInStrip, checkGatherTeamStatusInStrip, captureGatherTeamAvatar, gatherAvatarPathFor, avatarPathFor, resolveSharedHeroConflicts, locateAttackTeamInStrip, captureAttackTeamAvatar, attackAvatarPathFor, locateAvatarOnScreen, ICON_SLOTS, QUEUE_STRIP_REGION, FACE_OFFSET, FACE_SIZE } from './teamQueueAvatar';
+import { checkTeamBusyInStrip, checkTeamStatusInStrip, checkGatherTeamStatusInStrip, captureGatherTeamAvatar, gatherAvatarPathFor, avatarPathFor, resolveSharedHeroConflicts, locateAttackTeamInStrip, captureAttackTeamAvatar, attackAvatarPathFor, locateAvatarOnScreen, ICON_SLOTS, QUEUE_STRIP_REGION, FACE_OFFSET, FACE_SIZE, avatarOwnerKey } from './teamQueueAvatar';
 
 const W = QUEUE_STRIP_REGION.width;
 const H = QUEUE_STRIP_REGION.height;
@@ -277,6 +277,38 @@ describe('gather 队伍头像（独立建档）', () => {
     expect(g).toMatch(/a1_gather_team2\.png$/);
     expect(g).not.toBe(avatarPathFor('a1', 2));
   }, T);
+
+  describe('avatarOwnerKey（profile 维度）', () => {
+    test('无 profile 时沿用原 accountId（向后兼容）', () => {
+      expect(avatarOwnerKey('acc1', '')).toBe('acc1');
+      expect(avatarOwnerKey('acc1', '   ')).toBe('acc1');
+      expect(avatarOwnerKey('acc1', undefined)).toBe('acc1');
+    });
+
+    test('accountId 为空时不因 profile 变成非空键（保持“未启用头像识别”）', () => {
+      expect(avatarOwnerKey('', 'A')).toBe('');
+      expect(avatarOwnerKey('   ', 'A')).toBe('   ');
+    });
+
+    test('带 profile 时包含账号与 profile，且不同 profile 互不串档', () => {
+      expect(avatarOwnerKey('acc1', 'A')).toBe('acc1__A');
+      expect(avatarOwnerKey('acc1', 'B')).toBe('acc1__B');
+      expect(avatarOwnerKey('acc1', 'A')).not.toBe(avatarOwnerKey('acc1', 'B'));
+    });
+
+    test('profile 文件名非法字符被替换，避免路径穿越', () => {
+      expect(avatarOwnerKey('acc1', '../evil')).toBe('acc1__.._evil');
+      expect(avatarOwnerKey('acc1', 'a/b:c*d?e"f<g>h|i')).toBe('acc1__a_b_c_d_e_f_g_h_i');
+    });
+
+    test('profile 两端空格被裁剪，中文保留', () => {
+      expect(avatarOwnerKey('acc1', ' 大号 ')).toBe('acc1__大号');
+    });
+
+    test('数字 accountId 转字符串', () => {
+      expect(avatarOwnerKey(123, 'A')).toBe('123__A');
+    });
+  });
 
   test('无存档 → hasArchive=false 放行', async () => {
     const strip = await genStripWithBadge('gather_none_strip.png', { r: 230, g: 140, b: 40 });

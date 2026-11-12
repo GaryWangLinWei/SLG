@@ -2,7 +2,7 @@
 import { collectResources } from './actions/collectResources';
 import { upgradeSingleBuilding } from './actions/upgradeBuildings';
 import { gatherSingleResource, GatherTask } from './actions/gatherResources';
-import { GATHER_AVATAR_ENABLED, captureQueueStrip, captureGatherTeamAvatar, checkGatherTeamStatusInStrip, resolveSharedHeroConflicts } from './utils/teamQueueAvatar';
+import { GATHER_AVATAR_ENABLED, avatarOwnerKey, captureQueueStrip, captureGatherTeamAvatar, checkGatherTeamStatusInStrip, resolveSharedHeroConflicts } from './utils/teamQueueAvatar';
 import { researchTech, TECH_TEMPLATES, ECONOMIC_TECHS, MILITARY_TECHS } from './actions/researchTech';
 import { trainTroopsSingle } from './actions/trainTroops';
 import { explore } from './actions/explore';
@@ -415,12 +415,13 @@ export const RiseOfKingdomsPlugin: Plugin = {
       id: 'gather-resources',
       name: '采集城外资源',
       description: '按队列采集城外资源，5个队伍按顺序派出',
-      run: async (ctx, params: { gatherTasks: GatherTask[]; teamPage?: TeamPage; accountId?: string }) => {
+      run: async (ctx, params: { gatherTasks: GatherTask[]; teamPage?: TeamPage; accountId?: string; avatarProfile?: string }) => {
         if (await ensureNoPopupBlocking(ctx, 'gather-resources')) return;
         const config = ctx.getConfig('rokConfig', DEFAULT_ROK_CONFIG);
         let hasPaging: boolean | null = null;
         const teamPage = params.teamPage ?? 'gather';
-        const accountId = params.accountId ?? '';
+        // 头像档案按 profile 分开存，避免切号后互相误用旧模板
+        const accountId = avatarOwnerKey(params.accountId ?? '', params.avatarProfile);
         // 头像识别暂时关闭（GATHER_AVATAR_ENABLED=false），关闭时整条流程回到原逻辑
         const avatarEnabled = GATHER_AVATAR_ENABLED && !!accountId;
 
@@ -812,7 +813,7 @@ export const RiseOfKingdomsPlugin: Plugin = {
       id: 'rally-fort',
       name: '攻打城寨',
       description: '使用游戏内置搜索查找野蛮人城寨并发起集结',
-      run: async (ctx, params: { accountId?: string; level?: number; team?: number; downgrade?: boolean; teamPage?: TeamPage; usePotion?: boolean; fallbackTeam?: boolean; fallbackTeamNum?: number; fallbackTroopType?: 'any' | 'infantry' | 'cavalry' | 'archer'; troopType?: 'any' | 'infantry' | 'cavalry' | 'archer'; marauder?: boolean; autoTreatment?: boolean } = {}) => {
+      run: async (ctx, params: { accountId?: string; avatarProfile?: string; level?: number; team?: number; downgrade?: boolean; teamPage?: TeamPage; usePotion?: boolean; fallbackTeam?: boolean; fallbackTeamNum?: number; fallbackTroopType?: 'any' | 'infantry' | 'cavalry' | 'archer'; troopType?: 'any' | 'infantry' | 'cavalry' | 'archer'; marauder?: boolean; autoTreatment?: boolean } = {}) => {
         if (await ensureNoPopupBlocking(ctx, 'rally-fort')) return;
         const config = ctx.getConfig('rokConfig', DEFAULT_ROK_CONFIG);
         const level = params.level || 5;
@@ -846,7 +847,7 @@ export const RiseOfKingdomsPlugin: Plugin = {
           ctx.log('⚠️ 未识别到队伍计数，继续城寨集结');
         }
 
-        const outcome = await rallyFort(ctx, config, level, team, downgrade, params.teamPage ?? 'attack', params.usePotion === true, params.troopType ?? 'any', params.fallbackTeam === true, params.fallbackTeamNum || 2, params.fallbackTroopType ?? 'any', params.marauder === true, params.accountId ?? '', params.autoTreatment === true);
+        const outcome = await rallyFort(ctx, config, level, team, downgrade, params.teamPage ?? 'attack', params.usePotion === true, params.troopType ?? 'any', params.fallbackTeam === true, params.fallbackTeamNum || 2, params.fallbackTroopType ?? 'any', params.marauder === true, params.accountId ?? '', params.autoTreatment === true, params.avatarProfile ?? '');
         ctx.log(`城寨集结: Lv.${outcome.foundLevel || level} 队伍${team} → ${outcome.result}`);
       }
     },
@@ -863,7 +864,7 @@ export const RiseOfKingdomsPlugin: Plugin = {
       id: 'attack-barbarian',
       name: '自动打野',
       description: '搜索并攻击野蛮人，循环复用驻扎队伍连续攻击',
-      run: async (ctx, params: { accountId?: string; levelMin?: number; levelMax?: number; count?: number; team?: number; teamPage?: TeamPage; usePotion?: boolean; fortressEnabled?: boolean; mode?: 'search' | 'vision'; visionUncertainLevel?: 'attack' | 'skip' } = {}) => {
+      run: async (ctx, params: { accountId?: string; avatarProfile?: string; levelMin?: number; levelMax?: number; count?: number; team?: number; teamPage?: TeamPage; usePotion?: boolean; fortressEnabled?: boolean; mode?: 'search' | 'vision'; visionUncertainLevel?: 'attack' | 'skip' } = {}) => {
         if (await ensureNoPopupBlocking(ctx, 'attack-barbarian')) return;
         const config = ctx.getConfig('rokConfig', DEFAULT_ROK_CONFIG);
         const homeFeatures = config.homeFeatures ?? DEFAULT_HOME_FEATURES;
@@ -882,6 +883,7 @@ export const RiseOfKingdomsPlugin: Plugin = {
           raidTarget: homeFeatures.attackBarbarianRaidTarget === true,
           aoESkill: homeFeatures.attackBarbarianAoESkill === true,
           accountId: params.accountId ?? '',
+          avatarProfile: params.avatarProfile ?? '',
         });
         ctx.log(`自动打野: ${outcome.result}`);
       }
@@ -1060,7 +1062,7 @@ export const RiseOfKingdomsPlugin: Plugin = {
       id: 'gather-shared-gem',
       name: '采集分享矿',
       description: '从池出队坐标定位并派兵采集',
-      run: async (ctx, params: { accountId: string; poolAccountId?: string; teams?: number[]; teamPage?: 'gather' | 'attack' | 'other'; homeX?: number; homeY?: number } = { accountId: '' }) => {
+      run: async (ctx, params: { accountId: string; poolAccountId?: string; avatarProfile?: string; teams?: number[]; teamPage?: 'gather' | 'attack' | 'other'; homeX?: number; homeY?: number } = { accountId: '' }) => {
         if (!params?.accountId) {
           ctx.log('❌ 缺少 accountId 参数');
           return;
@@ -1070,6 +1072,7 @@ export const RiseOfKingdomsPlugin: Plugin = {
         const poolAccountId = params.poolAccountId ?? params.accountId;
         const outcome = await gatherSharedGem(ctx, config, {
           accountId: params.accountId,
+          avatarProfile: params.avatarProfile,
           poolAccountId,
           teams,
           teamPage: params.teamPage ?? 'gather',

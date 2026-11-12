@@ -130,6 +130,23 @@ const BADGE_SHARE_THRESHOLD = 0.4;
 /** 彩色像素占区域总面积低于此值 → 没采到徽章信息 */
 const BADGE_COLORED_MIN = 0.05;
 
+/**
+ * 头像档案归属键：本地账号 + profile（游戏账号/角色维度）。
+ *
+ * 同一本地账号下切换 profile 时，两个游戏账号的统领头像不同；若共用同一份档案，
+ * 新号预检会先拿旧号的模板比对，可能误判忙碌。把 profile 拼进档案键即可分开存档。
+ * profile 为空（旧调用方/脚本直调）时沿用原 accountId，保持向后兼容。
+ */
+export function avatarOwnerKey(accountId: string | number, profile?: string): string {
+  const base = String(accountId);
+  // accountId 为空表示调用方未启用头像识别；不能被 profile 拼成非空键
+  if (!base.trim()) return base;
+  const p = (profile ?? '').trim();
+  if (!p) return base;
+  // 只替换文件系统非法字符，保留中文/空格等可读内容，便于排查
+  return `${base}__${p.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_')}`;
+}
+
 export function avatarPathFor(accountId: string | number, team: number): string {
   return path.join(os.homedir(), '.slg-automation', 'avatars', `${accountId}_team${team}.png`);
 }
