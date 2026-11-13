@@ -74,6 +74,23 @@ export async function buildEditions(version, names) {
   }
 }
 
+/**
+ * 正式构建完成后自动生成发群海报（只在"升级版本号"时生效）：
+ * 桌面更新日志最新段版本 == 本次构建版本号才生成，否则跳过——
+ * 绝不给旧版本出海报，也绝不因海报问题打断已完成的构建。
+ */
+export function generateReleasePoster(version) {
+  const posterPath = path.join(rootDir, 'release', `更新卡片-${version}.png`);
+  const result = spawnSync(
+    process.execPath,
+    ['-r', 'ts-node/register', path.join(rootDir, 'scripts', 'changelog-card.ts'), '--expect-version', version, '--out', posterPath],
+    { cwd: rootDir, stdio: 'inherit' },
+  );
+  if (result.status === 0) console.log(`[poster] 海报已生成: ${posterPath}`);
+  else if (result.status === 2) console.warn(`[poster] 跳过海报生成：桌面更新日志最新段与构建版本 ${version} 不一致（记得先更新 txt）`);
+  else console.warn(`[poster] 海报生成失败（安装包不受影响，可手动 npm run changelog）`);
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
@@ -83,6 +100,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       if (!EDITION_NAMES.includes(name)) throw new Error(`Unknown edition: ${name} (expected ${EDITION_NAMES.join(' or ')})`);
     }
     await buildEditions(pkg.version, requested.length ? requested : undefined);
+    generateReleasePoster(pkg.version);
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;

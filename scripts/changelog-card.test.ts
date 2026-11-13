@@ -21,3 +21,8 @@ test('flag 缺值：明确报错', () => {
   expect(() => parseCliArgs(['--date'])).toThrow('--date');
   expect(() => parseCliArgs(['--out', '--date', '2026.01.02'])).toThrow('--out');
 });
+
+test('--expect-version 进入参数；版本不符时抛出带 code 的错误', () => {
+  expect(parseCliArgs(['--expect-version', '1.3.6']).expectVersion).toBe('1.3.6');
+  expect(() => parseCliArgs(['--expect-version'])).toThrow('--expect-version');
+});

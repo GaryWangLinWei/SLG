@@ -15,12 +15,14 @@ interface CliArgs {
   txt?: string;
   out?: string;
   date?: string;
+  /** 构建流水线传入：桌面 txt 最新版本段必须等于此值，否则退出码 2（构建侧据此跳过海报） */
+  expectVersion?: string;
 }
 
 /** 解析 CLI 参数：flag 消费紧跟的值，位置参数（txt）不能是某个 flag 的值 */
 export function parseCliArgs(argv: string[]): CliArgs {
   const args: CliArgs = {};
-  const flagsWithValues = ['--out', '--date'] as const;
+  const flagsWithValues = ['--out', '--date', '--expect-version'] as const;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (flagsWithValues.includes(a as typeof flagsWithValues[number])) {
@@ -30,6 +32,7 @@ export function parseCliArgs(argv: string[]): CliArgs {
       }
       if (a === '--out') args.out = path.resolve(value);
       if (a === '--date') args.date = value;
+      if (a === '--expect-version') args.expectVersion = value;
       i++; // 消费 flag 值
       continue;
     }
@@ -73,6 +76,12 @@ async function main(): Promise<void> {
   console.log(`[changelog] 版本 v${data.version}，分组: ${data.groups.map(g => `${g.key}×${g.items.length}`).join(' / ') || '（无条目）'}`);
   if (data.groups.length === 0) {
     throw new Error('第一个版本段没有可渲染的条目');
+  }
+  if (args.expectVersion && data.version !== args.expectVersion) {
+    // 正式构建钩子用：txt 最新段 ≠ 构建版本号 → 不生成（绝不给旧版本出海报）
+    console.error(`[changelog] 桌面更新日志最新段为 v${data.version}，与本次构建版本 v${args.expectVersion} 不一致，跳过海报生成`);
+    process.exitCode = 2;
+    return;
   }
 
   const htmlPath = path.join(os.tmpdir(), 'changelog-card.html');
