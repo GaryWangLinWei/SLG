@@ -15,7 +15,8 @@
     "electron:build:win": "node scripts/build-editions.mjs",
     "electron:publish:win": "node scripts/publish-release.mjs",
     "test:release": "node --test scripts/*.test.mjs",
-    "postinstall": "electron-builder install-app-deps"
+    "postinstall": "electron-builder install-app-deps",
+    "changelog": "ts-node scripts/changelog-card.ts"
   },
   "build": {
     "appId": "com.rok.automation",
