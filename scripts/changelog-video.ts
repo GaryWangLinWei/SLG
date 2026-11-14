@@ -102,7 +102,7 @@ body{background:#000}
 .item.fix .no{color:#5b6b82}
 .item.hang .tx{text-indent:-.5em}
 .note{font-size:34px;color:#7c8aa5}
-.endmask{position:absolute;inset:0;background:rgba(15,23,42,.55);opacity:0}
+.endmask{position:absolute;inset:0;background:rgba(15,23,42,.94);opacity:0;z-index:490}
 .endcard{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;opacity:0}
 .endcard .big{font-size:84px;font-weight:900;color:#fff}
 .endcard .big b{color:#fbbf24;font-size:110px}
@@ -173,7 +173,7 @@ window.__seek = function (ms) {
   const mask = document.getElementById('mask'), end = document.getElementById('end');
   if (t >= END_T) {
     const q = Math.min((t - END_T) / 0.5, 1);
-    mask.style.opacity = 0.55 * q;
+    mask.style.opacity = q;
     end.style.opacity = q;
     end.style.transform = 'scale(' + (0.94 + 0.06 * q) + ')';
     end.style.zIndex = 500;
@@ -201,9 +201,20 @@ async function main(): Promise<void> {
   const htmlPath = path.join(tmp, 'history-flash-video.html');
   fs.writeFileSync(htmlPath, buildHtml(cards, timeline, TYPING_TEXT, args.number), 'utf-8');
 
-  // 打字键盘音
+  // 打字键盘音：优先用真实录音采样（Mixkit 1387，已裁至打字时长）；缺失时回退合成音
   const wavPath = path.join(tmp, 'typing.wav');
-  fs.writeFileSync(wavPath, synthTypingWav(cts.map(t => t / 1000)));
+  const typingAudioSrc = path.join(__dirname, '..', 'tools', 'sfx', 'typing-mixkit-1387.mp3');
+  const ffmpeg0 = fs.existsSync(path.join(__dirname, '..', 'tools', 'ffmpeg', 'ffmpeg.exe'))
+    ? path.join(__dirname, '..', 'tools', 'ffmpeg', 'ffmpeg.exe')
+    : 'ffmpeg';
+  if (fs.existsSync(typingAudioSrc)) {
+    const conv = spawnSync(ffmpeg0, ['-y', '-i', typingAudioSrc, '-t', String(typingDur), '-ac', '1', '-ar', '44100', '-b:a', '128k', wavPath], { stdio: ['ignore', 'ignore', 'inherit'] });
+    if (conv.status !== 0) throw new Error('打字音裁剪失败');
+    console.log('[video] 打字音: 真实录音采样 (Mixkit 1387)');
+  } else {
+    fs.writeFileSync(wavPath, synthTypingWav(cts.map(t => t / 1000)));
+    console.log('[video] 打字音: 程序合成（未找到 tools/sfx/typing-mixkit-1387.mp3）');
+  }
 
   // 逐帧截屏
   const framesDir = path.join(tmp, 'flash-video-frames');

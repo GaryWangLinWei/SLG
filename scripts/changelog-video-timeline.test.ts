@@ -15,6 +15,7 @@ const FULL = [
   '',
   '1.0.3',
   '增加宝石采集功能',                        // 无编号
+  '增加pro权限',                             // 无编号（多条）
   '',
 ].join('\n');
 
@@ -23,15 +24,22 @@ test('parseAllChangelogs：全部段按序解析，裸版本号头/无编号行/
   expect(all.map(s => s.version)).toEqual(['1.3.6', '1.2.2', '1.0.4', '1.0.3']);
   expect(all[0].data.groups.map(g => g.key)).toEqual(['new', 'fix']);   // 组序：新增→修复
   expect(all[0].data.groups[1].items[0].segments[0].text).toBe('端口占用bug');
-  expect(all[1].data.groups).toEqual([]);          // 1.2.2 只有无编号行 → 仅版本号卡
+  // 1.2.2 的无编号条目行（"修复账号调度…"）也按条目处理，且剥动词归入修复组
+  expect(all[1].data.groups.map(g => g.key)).toEqual(['fix']);
+  expect(all[1].data.groups[0].items[0].segments[0].text).toBe('账号调度部分情况依然失效bug');
   expect(all[2].data.groups[0].items[0].segments[0].text).toBe('山洞探索功能');
-  expect(all[3].data.groups).toEqual([]);          // 1.0.3 原文即无编号 → 仅版本号卡
+  // 1.0.3 无编号行也按条目处理（不再产出空卡片）
+  expect(all[3].data.groups.map(g => g.key)).toEqual(['new']);
+  expect(all[3].data.groups[0].items[0].segments[0].text).toBe('宝石采集功能');
+  expect(all[3].data.groups[0].items[1].segments[0].text).toBe('pro权限');
 });
 
-test('parseAllChangelogs：条目行 "1.修复xx" 不会被误认为版本头', () => {
+test('parseAllChangelogs：条目行 "1.修复xx" 不会被误认为版本头；无编号行分入对应组', () => {
   const all = parseAllChangelogs('1.0.2\n新增寨子搜索功能\n1.修复随机拖拽导致打开聊天面板的bug');
   expect(all.map(s => s.version)).toEqual(['1.0.2']);
-  expect(all[0].data.groups[0].items.length).toBe(1);
+  expect(all[0].data.groups.map(g => g.key)).toEqual(['new', 'fix']);
+  expect(all[0].data.groups[0].items[0].segments[0].text).toBe('寨子搜索功能');
+  expect(all[0].data.groups[1].items[0].segments[0].text).toBe('随机拖拽导致打开聊天面板的bug');
 });
 
 // ── computeTimeline：节奏前慢后快，总帧数闭合 ────────────────────────────

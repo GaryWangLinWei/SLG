@@ -70,25 +70,25 @@ export function parseChangelog(text: string): ChangelogCardData {
   for (let i = start; i < lines.length; i++) {
     const line = lines[i];
     if (versionRe.test(line) || historyRe.test(line)) break; // 段终止
-    const item = line.match(/^\s*\d+[.、．]\s*(.*?)\s*$/);
-    if (!item) {
-      if (line.trim()) console.warn(`[changelog] 跳过无法识别的行 ${i + 1}: ${line.trim().slice(0, 30)}`);
-      continue; // 空行 / 非条目行
-    }
+    // 带编号（1.xxx / 1、xxx / 1．xxx）或无编号的非空行都算条目——
+    // 历史日志里 1.0.2~1.2.2 等早期版本没有编号前缀，跳过会产出空卡片
+    const numbered = line.match(/^\s*\d+[.、．]\s*(.*?)\s*$/);
+    const content = (numbered ? numbered[1] : line.trim());
+    if (!content) continue; // 空行
 
-    let content = item[1];
+    let text = content;
     let key: ChangelogCardData['groups'][number]['key'] | null = null;
     for (const [re, k] of VERBS) {
-      if (re.test(content)) {
+      if (re.test(text)) {
         key = k;
-        content = content.replace(re, '').trim();
+        text = text.replace(re, '').trim();
         break;
       }
     }
     if (!key) key = lastGroup ?? 'new'; // 无动词归最近一组
     lastGroup = key;
 
-    const segments = splitNoteSegments(content);
+    const segments = splitNoteSegments(text);
     buckets[key].push({
       segments,
       hang: (segments[0]?.text ?? '').startsWith('「'),
