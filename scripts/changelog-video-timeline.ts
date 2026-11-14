@@ -78,37 +78,67 @@ export function charTimes(text: string, opts?: { perCharMs?: number; startMs?: n
   return times;
 }
 
-/** 合成机械键盘击键音轨：16bit 单声道 PCM WAV（噪声脉冲衰减 + 低频敲击底） */
-export function synthTypingWav(clickTimesSec: number[], sampleRate = 44100): Buffer {
+/** 打字音风格：blue=机械青轴（默认，噪声+低频敲击）；capacitive=电容清脆（高频短促 tick）；typewriter=老式打字机（闷响+逢段数打铃）；none=静音 */
+export type TypingSoundStyle = 'blue' | 'capacitive' | 'typewriter' | 'none';
+
+/** 合成击键音轨：16bit 单声道 PCM WAV */
+export function synthTypingWav(clickTimesSec: number[], sampleRate = 44100, style: TypingSoundStyle = 'blue'): Buffer {
   const last = clickTimesSec.length ? clickTimesSec[clickTimesSec.length - 1] : 0;
-  const totalSamples = Math.ceil((last + 0.15) * sampleRate);
+  const tail = style === 'typewriter' ? 0.4 : 0.15;   // typewriter 的铃音余量更长
+  const totalSamples = Math.ceil((last + tail) * sampleRate);
   const pcm = Buffer.alloc(totalSamples * 2);
+  if (style === 'none') {
+    return Buffer.concat([buildWavHeader(pcm.length, sampleRate), pcm]);
+  }
   // 确定性伪随机（同输入同输出，便于测试与复现）
   let seed = 0x9e3779b9;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 0xffffffff;
   };
-  const clickLen = Math.round(0.045 * sampleRate);
+  const clickLen = Math.round((style === 'capacitive' ? 0.018 : style === 'typewriter' ? 0.07 : 0.045) * sampleRate);
+  let keyIndex = 0;
   for (const tSec of clickTimesSec) {
     const start = Math.round(tSec * sampleRate);
+    keyIndex++;
     const gain = 0.45 + rand() * 0.25;                    // 每键力度略有差异
-    const thumpHz = 150 + rand() * 60;                    // 底频略有差异
+    const thumpHz = style === 'capacitive' ? 2400 + rand() * 500
+      : style === 'typewriter' ? 90 + rand() * 30
+      : 150 + rand() * 60;
     for (let i = 0; i < clickLen && start + i < totalSamples; i++) {
       const tSec2 = i / sampleRate;
-      const env = Math.exp(-tSec2 * 90);                  // 快速衰减包络
-      const noise = (rand() * 2 - 1) * 0.6;
-      const thump = Math.sin(2 * Math.PI * thumpHz * tSec2) * 0.5;
+      const env = Math.exp(-tSec2 * (style === 'capacitive' ? 220 : style === 'typewriter' ? 55 : 90));
+      const noise = (rand() * 2 - 1) * (style === 'capacitive' ? 0.15 : 0.6);
+      const thump = Math.sin(2 * Math.PI * thumpHz * tSec2) * (style === 'capacitive' ? 0.9 : 0.5);
       const v = Math.round(Math.max(-1, Math.min(1, (noise + thump) * env * gain)) * 32767);
       const off = (start + i) * 2;
       const cur = pcm.readInt16LE(off);
       const mixed = Math.max(-32768, Math.min(32767, cur + v));   // 重叠击键叠加
       pcm.writeInt16LE(mixed, off);
     }
+    // 老式打字机：每 8 键一声"叮"（回车铃）
+    if (style === 'typewriter' && keyIndex % 8 === 0) {
+      const dingLen = Math.round(0.3 * sampleRate);
+      const dingStart = start + Math.round(0.02 * sampleRate);
+      for (let i = 0; i < dingLen && dingStart + i < totalSamples; i++) {
+        const tSec2 = i / sampleRate;
+        const env = Math.exp(-tSec2 * 14);
+        const v = Math.round(Math.sin(2 * Math.PI * 1400 * tSec2) * env * 0.35 * 32767);
+        const off = dingStart + i;
+        if (off + 1 < pcm.length) {
+          const cur = pcm.readInt16LE(off);
+          pcm.writeInt16LE(Math.max(-32768, Math.min(32767, cur + v)), off);
+        }
+      }
+    }
   }
+  return Buffer.concat([buildWavHeader(pcm.length, sampleRate), pcm]);
+}
+
+function buildWavHeader(pcmLen: number, sampleRate: number): Buffer {
   const header = Buffer.alloc(44);
   header.write('RIFF', 0);
-  header.writeUInt32LE(36 + pcm.length, 4);
+  header.writeUInt32LE(36 + pcmLen, 4);
   header.write('WAVE', 8);
   header.write('fmt ', 12);
   header.writeUInt32LE(16, 16);
@@ -119,6 +149,6 @@ export function synthTypingWav(clickTimesSec: number[], sampleRate = 44100): Buf
   header.writeUInt16LE(2, 32);
   header.writeUInt16LE(16, 34);
   header.write('data', 36);
-  header.writeUInt32LE(pcm.length, 40);
-  return Buffer.concat([header, pcm]);
+  header.writeUInt32LE(pcmLen, 40);
+  return header;
 }
