@@ -42,7 +42,7 @@ export interface VideoTimeline {
   fps: number;
 }
 
-const XOV = 0.35;        // 相邻卡片重叠（穿越衔接）
+export const XOV = 0.35;  // 相邻卡片重叠（穿越衔接）
 const END_DUR = 2.6;     // 尾卡停留
 const MIN_DUR = 0.4;     // 快闪下限
 
@@ -180,4 +180,85 @@ function buildWavHeader(pcmLen: number, sampleRate: number): Buffer {
   header.write('data', 36);
   header.writeUInt32LE(pcmLen, 40);
   return header;
+}
+
+// ── 快闪卡点音轨 ──────────────────────────────────────────────────────────
+
+/** 从 WAV Buffer 中提取 data 块 PCM（跳过 ffmpeg 可能写入的额外 chunk） */
+export function readWavPcm(buffer: Buffer): Buffer {
+  let off = 12;
+  while (off + 8 <= buffer.length) {
+    const id = buffer.toString('ascii', off, off + 4);
+    const size = buffer.readUInt32LE(off + 4);
+    if (id === 'data') return buffer.subarray(off + 8, off + 8 + size);
+    off += 8 + size + (size % 2);
+  }
+  throw new Error('WAV 中未找到 data 块');
+}
+
+/** 合成快闪卡点轨：每个转场 = 嗖（噪声扫风 0.18s）+ 落底闷响；结尾 boom 收束。整轨长度=totalSec */
+export function synthWhooshImpact(transitions: number[], boomAt: number | null, totalSec: number, sampleRate = 44100): Buffer {
+  const totalSamples = Math.ceil(totalSec * sampleRate);
+  const pcm = Buffer.alloc(totalSamples * 2);
+  let seed = 0x1234567;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 0xffffffff;
+  };
+  const add = (off: number, v: number) => {
+    if (off < 0 || off >= totalSamples) return;
+    const cur = pcm.readInt16LE(off * 2);
+    pcm.writeInt16LE(Math.max(-32768, Math.min(32767, cur + v)), off * 2);
+  };
+  for (const ev of transitions) {
+    const start = Math.round(ev * sampleRate);
+    const whooshLen = Math.round(0.18 * sampleRate);
+    const sweepTo = 900 + rand() * 200;
+    for (let i = 0; i < whooshLen; i++) {
+      const q = i / whooshLen;
+      const env = Math.sin(Math.PI * q);                 // 起-落对称
+      const sweep = Math.sin(2 * Math.PI * (400 + sweepTo * q * q) * (i / sampleRate)) * 0.35;
+      const noise = (rand() * 2 - 1) * 0.5;
+      add(start + i, Math.round((noise * env * 0.7 + sweep * env * 0.5) * gain0() * 32767));
+    }
+    const impactStart = start + Math.round(0.14 * sampleRate);
+    const impactLen = Math.round(0.14 * sampleRate);
+    const thumpHz = 95 + rand() * 40;
+    for (let i = 0; i < impactLen; i++) {
+      const tS = i / sampleRate;
+      const env = Math.exp(-tS * 55);
+      const body = Math.sin(2 * Math.PI * thumpHz * tS) * 0.7 + (rand() * 2 - 1) * 0.2;
+      add(impactStart + i, Math.round(body * env * 0.55 * 32767));
+    }
+  }
+  if (boomAt !== null) {
+    const start = Math.round(boomAt * sampleRate);
+    const boomLen = Math.round(0.6 * sampleRate);
+    for (let i = 0; i < boomLen; i++) {
+      const tS = i / sampleRate;
+      const env = Math.exp(-tS * 12);
+      const body = Math.sin(2 * Math.PI * 58 * tS) * 0.8 + Math.sin(2 * Math.PI * 116 * tS) * 0.2;
+      add(start + i, Math.round(body * env * 0.6 * 32767));
+    }
+  }
+  function gain0() { return 0.8; }
+  return Buffer.concat([buildWavHeader(pcm.length, sampleRate), pcm]);
+}
+
+/** 整轨合成：打字段（typingWav PCM 原样置于开头）+ 快闪卡点轨叠加 */
+export function composeAudioTrack(typingWav: Buffer, transitions: number[], boomAt: number | null, totalSec: number, sampleRate = 44100): Buffer {
+  const totalSamples = Math.ceil(totalSec * sampleRate);
+  const pcm = Buffer.alloc(totalSamples * 2);
+  const typingPcm = readWavPcm(typingWav);
+  const copyLen = Math.min(typingPcm.length, pcm.length);
+  typingPcm.copy(pcm, 0, 0, copyLen);
+  const whoosh = readWavPcm(synthWhooshImpact(transitions, boomAt, totalSec, sampleRate));
+  for (let i = 0; i < totalSamples; i++) {
+    const v = whoosh.readInt16LE(i * 2);
+    if (v !== 0) {
+      const cur = pcm.readInt16LE(i * 2);
+      pcm.writeInt16LE(Math.max(-32768, Math.min(32767, cur + v)), i * 2);
+    }
+  }
+  return Buffer.concat([buildWavHeader(pcm.length, sampleRate), pcm]);
 }

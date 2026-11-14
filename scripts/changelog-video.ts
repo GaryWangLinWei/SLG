@@ -9,7 +9,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { parseAllChangelogs, computeTimeline, charTimes, synthTypingWav, type HistorySection } from './changelog-video-timeline';
+import { parseAllChangelogs, computeTimeline, charTimes, synthTypingWav, composeAudioTrack, XOV, type HistorySection } from './changelog-video-timeline';
 
 const TYPING_TEXT = '一开始只是好奇AI的能力，尝试用它做一个游戏助手，结果……';
 
@@ -232,7 +232,12 @@ async function main(): Promise<void> {
   const silentPath = path.join(tmp, 'flash-video-silent.mp4');
   const enc = spawnSync(ffmpeg, ['-y', '-framerate', String(timeline.fps), '-i', path.join(framesDir, 'f%05d.png'), '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p', silentPath], { stdio: ['ignore', 'ignore', 'inherit'] });
   if (enc.status !== 0) throw new Error('ffmpeg 编码失败');
-  const mux = spawnSync(ffmpeg, ['-y', '-i', silentPath, '-i', wavPath, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k', '-af', 'apad', '-shortest', '-movflags', '+faststart', args.out], { stdio: ['ignore', 'ignore', 'inherit'] });
+  // 快闪卡点轨：每个转场 whoosh+impact，尾卡 boom；与打字音合成整轨
+  const transitions: number[] = [];
+  for (let i = 0; i < cards.length - 1; i++) transitions.push(Number((timeline.starts[i] + timeline.durs[i] - XOV).toFixed(3)));
+  const combinedPath = path.join(tmp, 'flash-audio.wav');
+  fs.writeFileSync(combinedPath, composeAudioTrack(fs.readFileSync(wavPath), transitions, timeline.endT, timeline.total));
+  const mux = spawnSync(ffmpeg, ['-y', '-i', silentPath, '-i', combinedPath, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k', '-af', 'apad', '-shortest', '-movflags', '+faststart', args.out], { stdio: ['ignore', 'ignore', 'inherit'] });
   if (mux.status !== 0) throw new Error('ffmpeg 混音失败');
 
   fs.rmSync(framesDir, { recursive: true, force: true });

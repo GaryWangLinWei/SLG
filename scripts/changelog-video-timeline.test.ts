@@ -76,3 +76,33 @@ test('synthTypingWav：合法 16bit 单声道 PCM WAV，长度覆盖最后一个
   expect(dataLen).toBe(expectedSamples * 2);          // 16bit mono
   expect(wav.length).toBe(44 + dataLen);
 });
+
+// ── 快闪卡点音轨：whoosh+impact 合成与整轨合成 ───────────────────────────
+import { synthWhooshImpact, composeAudioTrack } from './changelog-video-timeline';
+
+test('synthWhooshImpact：合法 WAV、长度=总时长、首个转场前静音、转场处有声', () => {
+  const sr = 44100;
+  const wav = synthWhooshImpact([2.0, 2.6, 3.2], 3.8, 4.5, sr);
+  expect(wav.readUInt32BE(0)).toBe(0x52494646);
+  expect(wav.toString('ascii', 8, 12)).toBe('WAVE');
+  const dataLen = wav.readUInt32LE(40);
+  expect(dataLen).toBe(Math.ceil(4.5 * sr) * 2);
+  const sampleAt = (sec: number) => Math.abs(wav.readInt16LE(44 + Math.round(sec * sr) * 2));
+  // 转场前（打字段末尾之后仍无快闪音）：2.0s 之前应有较长静音
+  let maxBefore = 0;
+  for (let s = Math.round(1.0 * sr); s < Math.round(1.9 * sr); s++) maxBefore = Math.max(maxBefore, Math.abs(wav.readInt16LE(44 + s * 2)));
+  expect(maxBefore).toBeLessThan(2000);
+  expect(sampleAt(2.08)).toBeGreaterThan(2000);     // whoosh 进行中
+  expect(sampleAt(3.9)).toBeGreaterThan(2000);      // 尾部 boom
+});
+
+test('composeAudioTrack：打字段开头保留、总长一致', () => {
+  const sr = 44100;
+  const typing = synthTypingWav([0.05, 0.3], sr);
+  const composed = composeAudioTrack(typing, [1.0, 1.5], 1.8, 2.5, sr);
+  const dataLen = composed.readUInt32LE(40);
+  expect(dataLen).toBe(Math.ceil(2.5 * sr) * 2);
+  // 打字段（0.05s 附近）应有打字声
+  const sampleAt = (sec: number) => Math.abs(composed.readInt16LE(44 + Math.round(sec * sr) * 2));
+  expect(sampleAt(0.06)).toBeGreaterThan(2000);
+});
