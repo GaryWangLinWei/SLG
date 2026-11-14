@@ -76,18 +76,19 @@ export async function buildEditions(version, names) {
 
 /**
  * 正式构建完成后自动生成发群海报（只在"升级版本号"时生效）：
- * 桌面更新日志最新段版本 == 本次构建版本号才生成，否则跳过——
+ * 桌面更新日志（build.releaseInfo.releaseNotes）首行版本 == 本次构建版本号才生成，否则跳过——
  * 绝不给旧版本出海报，也绝不因海报问题打断已完成的构建。
+ * 产出两版：更新卡片-<版本>.png（方形发群）+ 更新卡片-<版本>-抖音.png（9:16 抖音图文）。
  */
 export function generateReleasePoster(version) {
-  const posterPath = path.join(rootDir, 'release', `更新卡片-${version}.png`);
+  const outDir = path.join(rootDir, 'release');
   const result = spawnSync(
     process.execPath,
-    ['-r', 'ts-node/register', path.join(rootDir, 'scripts', 'changelog-card.ts'), '--expect-version', version, '--out', posterPath],
+    ['-r', 'ts-node/register', path.join(rootDir, 'scripts', 'changelog-card.ts'), '--expect-version', version, '--out-dir', outDir],
     { cwd: rootDir, stdio: 'inherit' },
   );
-  if (result.status === 0) console.log(`[poster] 海报已生成: ${posterPath}`);
-  else if (result.status === 2) console.warn(`[poster] 跳过海报生成：桌面更新日志最新段与构建版本 ${version} 不一致（记得先更新 txt）`);
+  if (result.status === 0) console.log(`[poster] 海报已生成: ${path.join(outDir, `更新卡片-${version}.png`)} 与 更新卡片-${version}-抖音.png`);
+  else if (result.status === 2) console.warn(`[poster] 跳过海报生成：更新内容（build.releaseInfo.releaseNotes）最新段与构建版本 ${version} 不一致（记得先更新）`);
   else console.warn(`[poster] 海报生成失败（安装包不受影响，可手动 npm run changelog）`);
 }
 
