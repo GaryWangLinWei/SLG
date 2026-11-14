@@ -1,0 +1,124 @@
+/**
+ * 历史快闪视频的时间轴与打字声音合成。
+ * 用户口径：版本数从第一个（未写入日志的）版本算起，共 36——封面/尾卡文案以此为准；
+ * 实际渲染的卡片数以 txt 解析结果为准。
+ */
+import type { ChangelogCardData } from './changelog-card-parse';
+
+export interface HistorySection {
+  version: string;
+  data: ChangelogCardData;
+}
+
+/** 解析全部版本段：兼容裸版本号头（1.0.2~1.0.4）与"X.Y.Z更新内容"两种形态 */
+export function parseAllChangelogs(text: string): HistorySection[] {
+  const lines = text.split(/\r?\n/);
+  const sections: Array<{ version: string; lines: string[] }> = [];
+  const headerRe = /^\s*(\d+(?:\.\d+)+)(?:更新内容)?\s*$/;   // 条目行 "1.修复xx" 不会命中（点后非数字）
+  for (const line of lines) {
+    const m = line.match(headerRe);
+    if (m) {
+      sections.push({ version: m[1], lines: [`${m[1]}更新内容`] });
+      continue;
+    }
+    if (/^—+历史修改/.test(line)) continue;                  // 分隔符只是排版，段边界由版本头决定
+    if (sections.length > 0) sections[sections.length - 1].lines.push(line);
+  }
+  // parseChangelog 是惰性依赖（避免循环引用 & 便于单测），这里动态引入
+  const { parseChangelog } = require('./changelog-card-parse') as typeof import('./changelog-card-parse');
+  return sections.map(s => ({ version: s.version, data: parseChangelog(s.lines.join('\n')) }));
+}
+
+export interface VideoTimeline {
+  /** 每张卡片的进场时刻（秒），首卡在打字封面结束之后 */
+  starts: number[];
+  /** 每张卡片的停留时长（秒），前慢后快 */
+  durs: number[];
+  typingDur: number;
+  /** 尾卡叠加时刻 = 最后一张完整退场时刻 */
+  endT: number;
+  total: number;
+  frames: number;
+  fps: number;
+}
+
+const XOV = 0.35;        // 相邻卡片重叠（穿越衔接）
+const END_DUR = 2.6;     // 尾卡停留
+const MIN_DUR = 0.4;     // 快闪下限
+
+/** 前慢后快节奏：从 0.85s 线性减速到 0.4s 下限 */
+export function computeTimeline(count: number, opts?: { typingDur?: number; fps?: number }): VideoTimeline {
+  const typingDur = opts?.typingDur ?? 5.2;
+  const fps = opts?.fps ?? 30;
+  const durs: number[] = [];
+  for (let i = 0; i < count; i++) {
+    durs.push(Math.max(MIN_DUR, 0.85 - i * 0.013));
+  }
+  const starts: number[] = [];
+  let t = typingDur;
+  for (let i = 0; i < count; i++) {
+    starts.push(t);
+    t += durs[i] - XOV;
+  }
+  const endT = t + XOV;
+  const total = endT + END_DUR;
+  return { starts, durs, typingDur, endT, total, frames: Math.round(total * fps), fps };
+}
+
+/** 每个字符的击键时刻（秒）。标点追加额外停顿，模拟真实打字节奏 */
+export function charTimes(text: string, opts?: { perCharMs?: number; startMs?: number }): number[] {
+  const perCharMs = opts?.perCharMs ?? 145;
+  const startMs = opts?.startMs ?? 0;
+  const times: number[] = [];
+  let t = startMs;
+  for (const ch of text) {
+    times.push(t);
+    t += perCharMs + ('，。…？！'.includes(ch) ? 220 : 0);
+  }
+  return times;
+}
+
+/** 合成机械键盘击键音轨：16bit 单声道 PCM WAV（噪声脉冲衰减 + 低频敲击底） */
+export function synthTypingWav(clickTimesSec: number[], sampleRate = 44100): Buffer {
+  const last = clickTimesSec.length ? clickTimesSec[clickTimesSec.length - 1] : 0;
+  const totalSamples = Math.ceil((last + 0.15) * sampleRate);
+  const pcm = Buffer.alloc(totalSamples * 2);
+  // 确定性伪随机（同输入同输出，便于测试与复现）
+  let seed = 0x9e3779b9;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 0xffffffff;
+  };
+  const clickLen = Math.round(0.045 * sampleRate);
+  for (const tSec of clickTimesSec) {
+    const start = Math.round(tSec * sampleRate);
+    const gain = 0.45 + rand() * 0.25;                    // 每键力度略有差异
+    const thumpHz = 150 + rand() * 60;                    // 底频略有差异
+    for (let i = 0; i < clickLen && start + i < totalSamples; i++) {
+      const tSec2 = i / sampleRate;
+      const env = Math.exp(-tSec2 * 90);                  // 快速衰减包络
+      const noise = (rand() * 2 - 1) * 0.6;
+      const thump = Math.sin(2 * Math.PI * thumpHz * tSec2) * 0.5;
+      const v = Math.round(Math.max(-1, Math.min(1, (noise + thump) * env * gain)) * 32767);
+      const off = (start + i) * 2;
+      const cur = pcm.readInt16LE(off);
+      const mixed = Math.max(-32768, Math.min(32767, cur + v));   // 重叠击键叠加
+      pcm.writeInt16LE(mixed, off);
+    }
+  }
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);           // PCM
+  header.writeUInt16LE(1, 22);           // mono
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
