@@ -232,12 +232,18 @@ async function main(): Promise<void> {
   const silentPath = path.join(tmp, 'flash-video-silent.mp4');
   const enc = spawnSync(ffmpeg, ['-y', '-framerate', String(timeline.fps), '-i', path.join(framesDir, 'f%05d.png'), '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p', silentPath], { stdio: ['ignore', 'ignore', 'inherit'] });
   if (enc.status !== 0) throw new Error('ffmpeg 编码失败');
-  // 快闪卡点轨：每个转场 whoosh+impact，尾卡 boom；与打字音合成整轨
-  const transitions: number[] = [];
-  for (let i = 0; i < cards.length - 1; i++) transitions.push(Number((timeline.starts[i] + timeline.durs[i] - XOV).toFixed(3)));
-  const combinedPath = path.join(tmp, 'flash-audio.wav');
-  fs.writeFileSync(combinedPath, composeAudioTrack(fs.readFileSync(wavPath), transitions, timeline.endT, timeline.total));
-  const mux = spawnSync(ffmpeg, ['-y', '-i', silentPath, '-i', combinedPath, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k', '-af', 'apad', '-shortest', '-movflags', '+faststart', args.out], { stdio: ['ignore', 'ignore', 'inherit'] });
+  // 音频：BGM 铺底（低音量）+ 封面打字键盘音，合成整轨后混入
+  const bgmPath = path.join(__dirname, '..', 'tools', 'sfx', 'bgm-trap-electro-126.mp3');
+  const audioPath = path.join(tmp, 'flash-audio.wav');
+  if (fs.existsSync(bgmPath)) {
+    const mix = spawnSync(ffmpeg0, ['-y', '-i', wavPath, '-i', bgmPath, '-filter_complex', '[0:a]apad[ty];[1:a]atrim=0:' + timeline.total.toFixed(2) + ',volume=0.3[bg];[ty][bg]amix=inputs=2:duration=longest[a]', '-map', '[a]', '-t', timeline.total.toFixed(2), audioPath], { stdio: ['ignore', 'ignore', 'inherit'] });
+    if (mix.status !== 0) throw new Error('音频合成失败');
+    console.log('[video] 音频: BGM(Trap Electro Vibes) + 打字键盘音');
+  } else {
+    fs.copyFileSync(wavPath, audioPath);
+    console.log('[video] 音频: 仅打字音（未找到 tools/sfx/bgm-trap-electro-126.mp3）');
+  }
+  const mux = spawnSync(ffmpeg, ['-y', '-i', silentPath, '-i', audioPath, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k', '-shortest', '-movflags', '+faststart', args.out], { stdio: ['ignore', 'ignore', 'inherit'] });
   if (mux.status !== 0) throw new Error('ffmpeg 混音失败');
 
   fs.rmSync(framesDir, { recursive: true, force: true });
