@@ -79,7 +79,7 @@ function buildHtml(cards: HistorySection[], timeline: ReturnType<typeof computeT
 *{margin:0;padding:0;box-sizing:border-box}
 body{background:#000}
 .stage{width:1080px;height:1920px;position:relative;overflow:hidden;background:#0b1220;font-family:'Microsoft YaHei','Segoe UI',sans-serif;color:#e2e8f0;text-align:center}
-.card{position:absolute;inset:0;background:radial-gradient(120% 60% at 50% 0%,#1e3a5f 0%,#0f172a 55%);display:flex;flex-direction:column;justify-content:flex-start;padding-top:260px;will-change:transform,opacity,filter}
+.card{position:absolute;inset:0;opacity:0;background:radial-gradient(120% 60% at 50% 0%,#1e3a5f 0%,#0f172a 55%);display:flex;flex-direction:column;justify-content:flex-start;padding-top:260px;will-change:transform,opacity,filter}
 .typecard{position:absolute;inset:0;background:radial-gradient(120% 60% at 50% 0%,#1e3a5f 0%,#0f172a 55%);display:flex;flex-direction:column;justify-content:flex-start;padding:560px 120px 0;text-align:left;will-change:transform,opacity,filter;z-index:400}
 .typed{font-size:56px;line-height:1.9;color:#f8fafc;font-weight:600;word-break:break-all}
 .caret{font-size:56px;color:#fbbf24}
@@ -150,22 +150,23 @@ window.__seek = function (ms) {
     const isLast = i === CARDS.length - 1;
     const exitStart = start + dur - XOV;
     const endT2 = start + dur;
-    if (t < start || (t > endT2 && !isLast)) { el.style.opacity = 0; continue; }
+    if (t < start) { el.style.opacity = 0; el.style.transform = 'scale(0.2)'; continue; }   // 未进场（含最后一张）一律隐藏，防打字封面期间"鬼影"
+    if (!isLast && t > endT2) { el.style.opacity = 0; continue; }
     let scale, opacity, blur;
-    if (t < exitStart) {
-      const p = Math.min((t - start) / (exitStart - start), 1);
+    if (!isLast && t >= exitStart) {
+      const q = Math.min((t - exitStart) / (endT2 - exitStart), 1);
+      scale = 1.0 + q * 2.7;
+      opacity = q < 0.5 ? 1 : Math.max(0, (1 - q) * 2);
+      blur = q * 14;
+    } else {
+      const p = Math.min(Math.max((t - start) / (dur - XOV), 0), 1);   // 进场→驻留；最后一张驻留到结尾
       const e = ease(Math.min(p / 0.4, 1));
-      scale = 0.2 + 0.8 * e + (p > 0.4 ? (p - 0.4) * 0.12 : 0);
+      scale = 0.2 + 0.8 * e;                                            // 驻留锁死 1.0，内容完整
       opacity = Math.min(p / 0.25, 1);
       blur = (1 - e) * 10;
-    } else {
-      const q = Math.min((t - exitStart) / (endT2 - exitStart), 1);
-      scale = 1.08 + q * 2.6;
-      opacity = q < 0.5 ? 1 : (1 - q) * 2;
-      blur = q * 14;
     }
     el.style.transform = 'scale(' + scale.toFixed(3) + ')';
-    el.style.opacity = opacity.toFixed(3);
+    el.style.opacity = Math.max(0, Math.min(1, opacity)).toFixed(3);
     el.style.filter = blur > 0.3 ? 'blur(' + blur.toFixed(1) + 'px)' : 'none';
     el.style.zIndex = 10 + i;
   }
