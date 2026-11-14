@@ -183,7 +183,7 @@ ssh root@106.15.11.158 "pm2 restart slg-auth"
 
 构建脚本会在每个版本开始前清理对应的 `release/main|agent` 和临时 `dist`，避免旧模型备份、重复 OCR 文件等历史残留进入安装包。
 
-> **海报自动生成**：`build.releaseInfo.releaseNotes` 首行版本与 `version` 一致时，正式构建（`npm run electron:build:win`）结束后会在 `release/更新卡片-<版本>.png` 自动生成发群海报（内容即 releaseNotes）；不一致时跳过并在构建日志提醒。也可手动 `npm run changelog` 生成到桌面。
+> **海报自动生成**：`build.releaseInfo.releaseNotes` 首行版本与 `version` 一致时，正式构建（`npm run electron:build:win`）结束后会在 `release/` 下自动生成两张海报（内容即 releaseNotes）：`更新卡片-<版本>.png`（方形，发用户群）+ `更新卡片-<版本>-抖音.png`（1080×1920 竖版，发抖音图文）；不一致时跳过并在构建日志提醒。也可手动 `npm run changelog` 生成到桌面。
 
 ### 2. 构建两个安装包
 
