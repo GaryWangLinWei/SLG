@@ -78,8 +78,9 @@ export function charTimes(text: string, opts?: { perCharMs?: number; startMs?: n
   return times;
 }
 
-/** 打字音风格：blue=机械青轴（默认，噪声+低频敲击）；capacitive=电容清脆（高频短促 tick）；typewriter=老式打字机（闷响+逢段数打铃）；none=静音 */
-export type TypingSoundStyle = 'blue' | 'capacitive' | 'typewriter' | 'none';
+/** 打字音风格：blue=机械青轴（v1）；capacitive=电容清脆；typewriter=老式打字机；none=静音；
+ *  mech-clacky=机械键盘 v2·清脆（亮 click + thock 两层分离）；mech-thock=机械键盘 v2·厚实（低频落底为主） */
+export type TypingSoundStyle = 'blue' | 'capacitive' | 'typewriter' | 'none' | 'mech-clacky' | 'mech-thock';
 
 /** 合成击键音轨：16bit 单声道 PCM WAV */
 export function synthTypingWav(clickTimesSec: number[], sampleRate = 44100, style: TypingSoundStyle = 'blue'): Buffer {
@@ -128,6 +129,34 @@ export function synthTypingWav(clickTimesSec: number[], sampleRate = 44100, styl
         if (off + 1 < pcm.length) {
           const cur = pcm.readInt16LE(off);
           pcm.writeInt16LE(Math.max(-32768, Math.min(32767, cur + v)), off);
+        }
+      }
+    }
+    // 机械键盘 v2：两层分离——按下瞬间的亮 click（高通化差分噪声）+ 4ms 后落底 thock
+    if (style === 'mech-clacky' || style === 'mech-thock') {
+      const clickMs = 6, thockDelayMs = 4, thockMs = 26;
+      const n1 = rand() * 2 - 1, n2 = rand() * 2 - 1;      // 相邻差分 ≈ 高通，保留"脆"的高频
+      const hp = (n1 - n2) * 0.7;
+      for (let i = 0; i < Math.round(clickMs / 1000 * sampleRate) && start + i < totalSamples; i++) {
+        const env = Math.exp(-(i / sampleRate) * 500);
+        const v = Math.round(hp * env * gain * 0.85 * 32767);
+        const off = start + i;
+        if (off + 1 < pcm.length) {
+          const cur2 = pcm.readInt16LE(off);
+          pcm.writeInt16LE(Math.max(-32768, Math.min(32767, cur2 + v)), off);
+        }
+      }
+      const thockStart = start + Math.round(thockDelayMs / 1000 * sampleRate);
+      const thockHz = (style === 'mech-thock' ? 130 : 190) + rand() * 50;
+      for (let i = 0; i < Math.round(thockMs / 1000 * sampleRate) && thockStart + i < totalSamples; i++) {
+        const tSec2 = i / sampleRate;
+        const env = Math.exp(-(i / sampleRate) * (style === 'mech-thock' ? 90 : 160));
+        const body = Math.sin(2 * Math.PI * thockHz * tSec2) * 0.55 + (rand() * 2 - 1) * 0.25;
+        const v = Math.round(Math.max(-1, Math.min(1, body * env * gain * (style === 'mech-thock' ? 0.9 : 0.6))) * 32767);
+        const off = thockStart + i;
+        if (off + 1 < pcm.length) {
+          const cur2 = pcm.readInt16LE(off);
+          pcm.writeInt16LE(Math.max(-32768, Math.min(32767, cur2 + v)), off);
         }
       }
     }
