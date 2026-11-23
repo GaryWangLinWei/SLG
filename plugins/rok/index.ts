@@ -14,7 +14,7 @@ import { donateAllianceTech } from './actions/donateAllianceTech';
 import { aidAllianceResources, summarizeRemaining } from './actions/aidAllianceResources';
 import { readQueueOverview } from './actions/readQueueOverview';
 import { rallyFort } from './actions/rallyFort';
-import { rallyFortSpiral } from './actions/rallyFortSpiral';
+import { rallyFortSpiral } from './actions/rallyFortSpiral'; // 已废弃路线：仅保留 rally-fort-spiral 动作，首页循环不调度
 import { joinRally } from './actions/joinRally';
 import { attackBarbarian, collectWounded } from './actions/attackBarbarian';
 import { gatherGem } from './actions/gatherGem';
@@ -143,7 +143,7 @@ export interface RokConfig {
     rallyButton: { x: number; y: number };
   };
 
-  // ========== 城寨螺旋搜索 ==========
+  // ========== 城寨螺旋搜索（已废弃：仅 rally-fort-spiral 使用，主流程用 fortSearch） ==========
   fortSpiral: {
     pinch: {
       from1: { x: number; y: number };
@@ -293,7 +293,7 @@ export const DEFAULT_ROK_CONFIG: RokConfig = {
     rallyButton: { x: 1181, y: 615 },
   },
 
-  // ========== 城寨螺旋搜索 ==========
+  // ========== 城寨螺旋搜索（已废弃：仅 rally-fort-spiral 使用，主流程用 fortSearch） ==========
   fortSpiral: {
     pinch: {
       from1: { x: 350, y: 550 },
@@ -888,12 +888,15 @@ export const RiseOfKingdomsPlugin: Plugin = {
         ctx.log(`自动打野: ${outcome.result}`);
       }
     },
+    // ⚠️ 已废弃：攻打城寨主流程走上面的 rally-fort（游戏内置搜索），
+    // 这条螺旋搜索路线不再被首页循环调度，仅为历史代码保留，勿在此新增功能。
     {
       id: 'rally-fort-spiral',
-      name: '攻打城寨（螺旋搜索）',
-      description: '使用图像识别螺旋搜索城寨图标并发起集结',
+      name: '攻打城寨（螺旋搜索，已废弃）',
+      description: '【已废弃】使用图像识别螺旋搜索城寨图标并发起集结；主流程已改用游戏内置搜索（rally-fort）',
       run: async (ctx, params: { level?: number; team?: number } = {}) => {
         if (await ensureNoPopupBlocking(ctx, 'rally-fort-spiral')) return;
+        ctx.log('⚠️ 该动作为废弃路线（螺旋搜索），首页循环不会调度；主流程请用「攻打城寨」(rally-fort)');
         const config = ctx.getConfig('rokConfig', DEFAULT_ROK_CONFIG);
         const level = params.level || 5;
         const team = params.team || 1;
@@ -1160,9 +1163,18 @@ export const RiseOfKingdomsPlugin: Plugin = {
             return;
           }
           const accResult = await switchAccount(ctx, targetName);
-          if (accResult !== 'success' && accResult !== 'switched_load_timeout') {
+          // already_active：账号页显示的当前编号就是目标（例如手动切过号，脚本还以为在上一号），
+          // 对调用方等价于成功，日志保持 "切换账号: success" 前缀。
+          if (accResult !== 'success' && accResult !== 'switched_load_timeout' && accResult !== 'already_active') {
             finish(accResult);
             return;
+          }
+          if (accResult === 'already_active') {
+            ctx.log('  ℹ️ 设备已登录在目标账号，无需切换');
+            if (!roleStep) {
+              ctx.log('切换账号: success (已在目标账号)');
+              return;
+            }
           }
           if (accResult === 'switched_load_timeout') {
             ctx.log('  ⚠️ 账号已切换但未检测到进城');

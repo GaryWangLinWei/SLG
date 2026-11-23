@@ -38,3 +38,16 @@ describe('accountIdMatches', () => {
     expect(accountIdMatches('1234567', '5935882')).toBe(false);
   });
 });
+
+describe('账号页当前编号 OCR（切号前的 already_active 判定）', () => {
+  it('编号本体带前后杂字时仍能匹配（未预处理 OCR 的容错兜底）', () => {
+    // 不做灰度+放大时，真机"编号: 1966438"会被读成这些带杂字的串；预处理后读数是准的，
+    // 这里保证即使预处理失效/换机型又出现杂字，比对也不会漏判。
+    expect(accountIdMatches('11966438', '1966438')).toBe(true);
+    expect(accountIdMatches('719664387', '1966438')).toBe(true);
+  });
+
+  it('编号本体末位不同 → 不匹配（不会把另一个账号误判成已在目标账号）', () => {
+    expect(accountIdMatches('11966439', '1966438')).toBe(false);
+  });
+});

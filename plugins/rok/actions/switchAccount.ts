@@ -1,5 +1,6 @@
 import * as path from 'path';
 import * as fs from 'fs/promises';
+import sharp from 'sharp';
 import { PluginContext } from '../../../core/plugin';
 import { getTemplatesDir } from '../../../core/resourcePath';
 import { ocrService } from '../../../core/ocr/OcrService';
@@ -10,7 +11,7 @@ import { TAP_REGION } from './launchGame';
 
 const DROPDOWN_OCR_MAX_TRIES = 5;
 
-export type SwitchAccountResult = 'success' | 'not_found' | 'settings_failed' | 'load_timeout' | 'switched_load_timeout' | 'dropdown_ocr_failed';
+export type SwitchAccountResult = 'success' | 'already_active' | 'not_found' | 'settings_failed' | 'load_timeout' | 'switched_load_timeout' | 'dropdown_ocr_failed';
 
 const AVATAR_TAP = { x: 58, y: 48 };          // (34,23)-(83,73) 中心
 const SETTINGS_BTN = { x: 1358, y: 747 };     // (1329,719)-(1388,775) 中心
@@ -56,6 +57,12 @@ export async function waitForCityAfterLogin(ctx: PluginContext): Promise<'succes
 
 const REGION1 = { x: 676, y: 495, w: 862 - 676, h: 520 - 495, tap: { x: 769, y: 508 } };
 const REGION2 = { x: 676, y: 569, w: 862 - 676, h: 594 - 569, tap: { x: 769, y: 582 } };
+/**
+ * 账号页左上角"编号: 1234567"那一行 —— 当前登录账号编号。
+ * 宽 400px 给长编号预留（7 位只占约 80px，9~14 位仍在这一行内），右边界避开"切换账号"按钮，
+ * 下边界避开下面"最近登录 2026-11-23"的日期数字（否则 8 位日期会和 8 位编号撞车）。
+ */
+const CURRENT_ACCOUNT_REGION = { x: 136, y: 76, w: 404, h: 32 };
 
 function randInt(min: number, max: number): number {
   return min + Math.floor(Math.random() * (max - min + 1));
@@ -103,7 +110,7 @@ export function accountIdMatches(ocrText: string, target: string): boolean {
 }
 
 /**
- * 切换游戏账号：头像 → 设置 → 账号 → 切换账号 → 展开下拉 → OCR 匹配 → 登录 → 等加载
+ * 切换游戏账号：头像 → 设置 → 账号 → 切换账号 → 核对当前账号 → 展开下拉 → OCR 匹配 → 登录 → 等加载
  * @param targetName 目标账号编号（如 "241872258"），OCR 结果用 includes 匹配
  */
 export async function switchAccount(ctx: PluginContext, targetName: string): Promise<SwitchAccountResult> {
@@ -143,6 +150,64 @@ export async function switchAccount(ctx: PluginContext, targetName: string): Pro
   return await switchAccountOnce(ctx, targetName);
 }
 
+/** 已在目标账号时退出面板的三级关闭按钮：切换账号页 → 设置页 → 执政官资料页。 */
+const CLOSE_SWITCH_PAGE = { x: 1563, y: 24 };
+const CLOSE_SETTINGS_PAGE = { x: 1395, y: 56 };
+const CLOSE_PLAYER_PAGE = { x: 1452, y: 91 };
+
+/**
+ * 从切号面板退回城内：依次点掉三层页面的关闭按钮（真机已验证）。
+ * 不做"按到城内为止"的重试——坐标是固定的，多点会误触城内其它界面。
+ * 万一三层关完后不在城内（界面变化/弹窗），只记警告，由下一个任务开头的
+ * ensureNoPopupBlocking force-stop 重启兜底，不影响"已在目标账号"的结论。
+ */
+async function closeAccountPanelsToCity(ctx: PluginContext): Promise<void> {
+  const steps = [
+    { at: CLOSE_SWITCH_PAGE, label: '切换账号页' },
+    { at: CLOSE_SETTINGS_PAGE, label: '设置页' },
+    { at: CLOSE_PLAYER_PAGE, label: '执政官资料页' },
+  ];
+  for (const { at, label } of steps) {
+    ctx.log(`  关闭${label} (${at.x}, ${at.y})`);
+    await ctx.tap(at.x, at.y);
+    await ctx.sleep(0.6);
+  }
+  const loc = await getCurrentLocation(ctx);
+  if (loc === 'city') {
+    ctx.log('  ✅ 已回到城内');
+  } else {
+    ctx.log(`  ⚠️ 关闭面板后位置检测=${loc}，交给下个任务的弹窗预检兜底`);
+  }
+}
+
+/**
+ * 读账号页左上角"编号: xxx"——当前登录的账号编号。
+ *
+ * 切号前用它核对设备是否已经在目标账号上：下拉列表只列"其它已保存账号"、不含当前登录号，
+ * 所以"目标不在下拉里"既可能是已在目标账号，也可能是目标根本没保存；直接读页面编号可以区分。
+ * 用户把编号填错时不会误判——填错的编号不会出现在页面上，仍会走下拉匹配并按失败处理。
+ *
+ * 灰度 + 3 倍放大再 OCR：不处理时小字号会读出前后杂字（真机实测 "编号: 1966438" 读成
+ * "11966438"/"19664387"），处理后读数与编号完全一致；比对仍走 accountIdMatches 容错兜底。
+ * 读不到（OCR 空）返回空串，调用方按"未知"继续走正常切号流程。
+ */
+async function readCurrentAccountNumber(ctx: PluginContext): Promise<string> {
+  const raw = await ctx.captureRegion(
+    CURRENT_ACCOUNT_REGION.x, CURRENT_ACCOUNT_REGION.y, CURRENT_ACCOUNT_REGION.w, CURRENT_ACCOUNT_REGION.h,
+  );
+  const enhanced = `${raw}.enhanced.png`;
+  try {
+    await sharp(raw)
+      .grayscale()
+      .resize({ width: CURRENT_ACCOUNT_REGION.w * 3, kernel: 'lanczos3' })
+      .toFile(enhanced);
+    return (await ocrService.readDigits(enhanced)).trim();
+  } finally {
+    await fs.unlink(raw).catch(() => {});
+    await fs.unlink(enhanced).catch(() => {});
+  }
+}
+
 async function switchAccountOnce(ctx: PluginContext, targetName: string): Promise<SwitchAccountResult> {
   // 0. 弹窗遮挡预检（与其他任务一致）：切换按钮均不可见 → force-stop 重启上线后再继续
   await ensureNoPopupBlocking(ctx, 'switch-account');
@@ -167,6 +232,22 @@ async function switchAccountOnce(ctx: PluginContext, targetName: string): Promis
   }
   await ctx.tap(accountIcon.x, accountIcon.y);
   await ctx.sleep(1);
+
+  // 3.5 核对当前账号：账号页左上角的"编号"就是当前登录的账号。
+  //     与目标一致 → 设备已在目标账号（下拉里也不会出现它），跳过登录，退回城内按成功上报，
+  //     让前端把方案切到目标，下一轮自然对齐。
+  //     页面可能还在淡入，首次 OCR 空时再等 1s 读一次（读不到就按未知继续正常切号）。
+  let pageAccount = await readCurrentAccountNumber(ctx);
+  if (!pageAccount) {
+    await ctx.sleep(1);
+    pageAccount = await readCurrentAccountNumber(ctx);
+  }
+  ctx.log(`  [当前账号] 账号页编号 OCR="${pageAccount}"`);
+  if (accountIdMatches(pageAccount, targetName)) {
+    ctx.log(`  ℹ️ 设备已登录在目标账号 ${targetName}，跳过登录`);
+    await closeAccountPanelsToCity(ctx);
+    return 'already_active';
+  }
 
   // 4. 点"切换账号"按钮
   ctx.log(`  [4/6] 点切换账号 (${SWITCH_BTN.x}, ${SWITCH_BTN.y})`);
