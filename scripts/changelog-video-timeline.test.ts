@@ -106,3 +106,13 @@ test('composeAudioTrack：打字段开头保留、总长一致', () => {
   const sampleAt = (sec: number) => Math.abs(composed.readInt16LE(44 + Math.round(sec * sr) * 2));
   expect(sampleAt(0.06)).toBeGreaterThan(2000);
 });
+
+// ── 短版模式时间轴（每期一条：版本卡冲入+驻留 → 尾卡）────────────────────
+import { computeLatestTimeline } from './changelog-video-timeline';
+
+test('computeLatestTimeline：7 秒固定结构，210 帧', () => {
+  const tl = computeLatestTimeline(30);
+  expect(tl.endT).toBe(4.2);
+  expect(tl.total).toBe(7.0);
+  expect(tl.frames).toBe(210);
+});

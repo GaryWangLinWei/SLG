@@ -262,3 +262,10 @@ export function composeAudioTrack(typingWav: Buffer, transitions: number[], boom
   }
   return Buffer.concat([buildWavHeader(pcm.length, sampleRate), pcm]);
 }
+
+/** 短版模式时间轴：版本卡 0–4.2s（冲入+逐条淡入），尾卡 4.2–7.0s */
+export function computeLatestTimeline(fps = 30): { endT: number; total: number; frames: number; fps: number } {
+  const endT = 4.2;
+  const total = 7.0;
+  return { endT, total, frames: Math.round(total * fps), fps };
+}

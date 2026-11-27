@@ -10,6 +10,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { parseAllChangelogs, computeTimeline, charTimes, synthTypingWav, composeAudioTrack, XOV, type HistorySection } from './changelog-video-timeline';
+import { runLatest } from './changelog-video-latest';
 
 const TYPING_TEXT = '一开始只是好奇AI的能力，尝试用它做一个游戏助手，结果……';
 
@@ -17,13 +18,15 @@ interface VideoArgs {
   txt: string;
   out: string;
   number: number;
+  latest: boolean;
 }
 
 function parseVideoArgs(argv: string[]): VideoArgs {
-  const args: VideoArgs = { txt: '', out: '', number: 36 };
+  const args: VideoArgs = { txt: '', out: '', number: 36, latest: false };
   const flagsWithValues = ['--txt', '--out', '--number'] as const;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    if (a === '--latest') { args.latest = true; continue; }
     if (flagsWithValues.includes(a as typeof flagsWithValues[number])) {
       const value = argv[i + 1];
       if (!value || value.startsWith('--')) throw new Error(`参数 ${a} 缺少值`);
@@ -33,7 +36,7 @@ function parseVideoArgs(argv: string[]): VideoArgs {
       i++;
       continue;
     }
-    throw new Error(`未知参数 ${a}（支持: --txt --out --number）`);
+    throw new Error(`未知参数 ${a}（支持: --txt --out --number --latest）`);
   }
   if (!args.txt) {
     const desktop = path.join(os.homedir(), 'Desktop');
@@ -48,7 +51,7 @@ function parseVideoArgs(argv: string[]): VideoArgs {
       args.txt = candidates[0].file;
     }
   }
-  if (!args.out) args.out = path.join(os.homedir(), 'Desktop', '历史快闪.mp4');
+  // 历史版默认输出在这里定；短版（--latest）由 runLatest 自行决定文件名，不能共用此前缀
   return args;
 }
 
@@ -185,6 +188,7 @@ window.__seek = function (ms) {
 
 async function main(): Promise<void> {
   const args = parseVideoArgs(process.argv.slice(2));
+  if (args.latest) { await runLatest(args.out || undefined); return; }
   console.log(`[video] 内容源: ${args.txt}`);
   const all = parseAllChangelogs(fs.readFileSync(args.txt, 'utf-8'));
   if (all.length === 0) throw new Error('未解析到任何版本段');
@@ -243,12 +247,13 @@ async function main(): Promise<void> {
     fs.copyFileSync(wavPath, audioPath);
     console.log('[video] 音频: 仅打字音（未找到 tools/sfx/bgm-trap-electro-126.mp3）');
   }
-  const mux = spawnSync(ffmpeg, ['-y', '-i', silentPath, '-i', audioPath, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k', '-shortest', '-movflags', '+faststart', args.out], { stdio: ['ignore', 'ignore', 'inherit'] });
+  const outPath = args.out || path.join(os.homedir(), 'Desktop', '历史快闪.mp4');
+  const mux = spawnSync(ffmpeg, ['-y', '-i', silentPath, '-i', audioPath, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k', '-shortest', '-movflags', '+faststart', outPath], { stdio: ['ignore', 'ignore', 'inherit'] });
   if (mux.status !== 0) throw new Error('ffmpeg 混音失败');
 
   fs.rmSync(framesDir, { recursive: true, force: true });
   fs.rmSync(silentPath, { force: true });
-  console.log(`[video] 完成: ${args.out}`);
+  console.log(`[video] 完成: ${outPath}`);
 }
 
 if (require.main === module) {
