@@ -83,6 +83,10 @@ export interface RallyFortSpiralOutcome {
   foundLevel?: number;
 }
 
+/**
+ * @deprecated 废弃路线：首页循环只调度 rally-fort（游戏内置搜索版，见 rallyFort.ts）。
+ * 螺旋搜索实现不再使用，也没有自动治疗伤兵；仅保留备查，勿在此新增功能或按它修 bug。
+ */
 export async function rallyFortSpiral(
   ctx: PluginContext,
   config: RokConfig,

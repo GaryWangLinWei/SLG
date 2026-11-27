@@ -1,6 +1,7 @@
 import { stopTasksByAccount } from './stopTasksByAccount';
 import { pluginService } from './PluginService';
 import { configService } from './ConfigService';
+import { deviceService } from './DeviceService';
 import { licenseService } from '../../core/license';
 import * as fs from 'fs/promises';
 import * as path from 'path';
@@ -57,6 +58,11 @@ class TaskService {
   private tasks: Map<string, Task> = new Map();
   private abortControllers: Map<string, AbortController> = new Map();
   private accountBusy: Map<string, boolean> = new Map();
+  /** 看门狗：执行日志超过该时长无更新即判定底层卡死（毫秒） */
+  private static WATCHDOG_TIMEOUT_MS = 3 * 60 * 1000;
+  private watchdogTimers: Map<string, ReturnType<typeof setInterval>> = new Map();
+  private lastLogAt: Map<string, number> = new Map();
+  private watchdogFired: Set<string> = new Set();
 
   createTask(accountId: string, pluginId: string, actionId: string, config: Record<string, any> = {}): Task {
     const id = `task_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
@@ -119,6 +125,56 @@ class TaskService {
     return stopTasksByAccount(this.listTasks(), accountId, taskId => this.stopTask(taskId));
   }
 
+  /**
+   * 看门狗：running 期间每 30s 检查一次日志活跃度，超过阈值无新日志即判定底层
+   * 卡死（如 adb exec-out 截图挂起——挂起的 Promise 永不返回，runAction 的
+   * await 永远不结束，runTask 的 finally 不会执行）。因此这里必须手动：
+   * 标记 error、abort、并释放账号锁，否则该账号后续任务会在 accountBusy
+   * 自旋等待里永远排队。
+   */
+  private armWatchdog(taskId: string): void {
+    this.lastLogAt.set(taskId, Date.now());
+    this.watchdogFired.delete(taskId);
+    const timer = setInterval(() => {
+      const task = this.tasks.get(taskId);
+      if (!task || task.status !== 'running') {
+        clearInterval(timer);
+        this.watchdogTimers.delete(taskId);
+        return;
+      }
+      const last = this.lastLogAt.get(taskId) ?? Date.now();
+      if (Date.now() - last < TaskService.WATCHDOG_TIMEOUT_MS) return;
+
+      clearInterval(timer);
+      this.watchdogTimers.delete(taskId);
+      this.watchdogFired.add(taskId);
+
+      const timeoutMin = Math.round(TaskService.WATCHDOG_TIMEOUT_MS / 60000);
+      task.status = 'error';
+      task.error = `执行日志超过 ${timeoutMin} 分钟无更新，疑似底层卡死（adb/模拟器无响应），已自动终止`;
+      task.stopRequested = true;
+      task.endTime = new Date();
+      task.logs.push(`[${new Date().toLocaleTimeString()}] ${task.error}`);
+      writeLog(task.accountId, task.error);
+
+      const abort = this.abortControllers.get(taskId);
+      if (abort) abort.abort();
+      this.abortControllers.delete(taskId);
+      this.accountBusy.set(task.accountId, false);
+      console.error(`[Task ${taskId.slice(-6)}] 看门狗触发: ${task.error}`);
+    }, 30_000);
+    this.watchdogTimers.set(taskId, timer);
+  }
+
+  private clearWatchdog(taskId: string): void {
+    const timer = this.watchdogTimers.get(taskId);
+    if (timer) {
+      clearInterval(timer);
+      this.watchdogTimers.delete(taskId);
+    }
+    this.lastLogAt.delete(taskId);
+  }
+
   async runTask(taskId: string): Promise<Task> {
     const task = this.tasks.get(taskId);
     if (!task) {
@@ -167,11 +223,13 @@ class TaskService {
     task.status = 'running';
     task.startTime = new Date();
     task.logs.push(`[${new Date().toLocaleTimeString()}] 任务开始执行`);
+    this.armWatchdog(taskId);
 
     // Per-task logger: writes to task.logs AND persistent log file
     const logCallback = (msg: string) => {
       const entry = `[${new Date().toLocaleTimeString()}] ${msg}`;
       task.logs.push(entry);
+      this.lastLogAt.set(taskId, Date.now());
       writeLog(task.accountId, msg);
       console.log(`[Task ${taskId.slice(-6)}] ${msg}`);
       // 同步推送到云端（若已连接）
@@ -180,6 +238,14 @@ class TaskService {
         if (remoteClient.isConnected()) remoteClient.pushLog(msg, 'info');
       } catch { /* RemoteClient 未初始化（纯后端开发模式），忽略 */ }
     };
+
+    // 设备层诊断事件（重连、截图超时强杀等）接到任务日志：
+    // adb 假死 → 超时 → 自动重连恢复的全过程在界面上可见，
+    // 而不是表现为一段无解释的慢。任务结束摘掉钩子。
+    const device = deviceService.getDevice(task.accountId);
+    if (device) {
+      device.onDiagnosticLog = (msg) => logCallback(msg);
+    }
 
     try {
       // Load user config for this account
@@ -196,15 +262,20 @@ class TaskService {
         .getPluginManager(task.accountId)
         .runAction(task.pluginId, task.actionId, actionConfig, checkStop, logCallback);
 
-      if (task.stopRequested) {
-        task.status = 'stopped';
-        task.logs.push(`[${new Date().toLocaleTimeString()}] 任务已手动停止`);
-      } else {
-        task.status = 'completed';
-        task.logs.push(`[${new Date().toLocaleTimeString()}] 任务执行完成`);
+      // 看门狗已判定卡死并标记 error 时，不再用正常流程的终态覆盖它
+      if (!this.watchdogFired.has(taskId)) {
+        if (task.stopRequested) {
+          task.status = 'stopped';
+          task.logs.push(`[${new Date().toLocaleTimeString()}] 任务已手动停止`);
+        } else {
+          task.status = 'completed';
+          task.logs.push(`[${new Date().toLocaleTimeString()}] 任务执行完成`);
+        }
       }
     } catch (error) {
-      if (String(error).includes('Task stopped by user')) {
+      if (this.watchdogFired.has(taskId)) {
+        // 保持看门狗的 error 终态
+      } else if (String(error).includes('Task stopped by user')) {
         task.status = 'stopped';
         task.logs.push(`[${new Date().toLocaleTimeString()}] 任务已手动停止`);
       } else {
@@ -213,6 +284,9 @@ class TaskService {
         task.logs.push(`[${new Date().toLocaleTimeString()}] 任务失败: ${error}`);
       }
     } finally {
+      this.clearWatchdog(taskId);
+      this.watchdogFired.delete(taskId);
+      if (device) device.onDiagnosticLog = null;
       this.abortControllers.delete(taskId);
       this.accountBusy.set(task.accountId, false);
     }

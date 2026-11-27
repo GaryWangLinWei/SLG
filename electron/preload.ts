@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   installUpdate: () => ipcRenderer.invoke('install-update'),
   checkUpdate: () => ipcRenderer.invoke('check-update'),
   openExternal: (url: string) => ipcRenderer.invoke('open-external', url),
+  saveTextFile: (defaultName: string, content: string) => ipcRenderer.invoke('save-text-file', defaultName, content),
   enterQuizMode: () => ipcRenderer.invoke('quiz-mode:enter'),
   exitQuizMode: () => ipcRenderer.invoke('quiz-mode:exit'),
 });
@@ -44,6 +45,7 @@ declare global {
       installUpdate: () => Promise<void>;
       checkUpdate: () => Promise<void>;
       openExternal: (url: string) => Promise<void>;
+      saveTextFile: (defaultName: string, content: string) => Promise<{ success: boolean; filePath?: string; canceled?: boolean; error?: string }>;
       enterQuizMode: () => Promise<void>;
       exitQuizMode: () => Promise<void>;
     };

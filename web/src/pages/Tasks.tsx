@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Download } from 'lucide-react';
 import { api, Task } from '../api/client';
 import { useAccount } from '../contexts/AccountContext';
 
@@ -76,6 +77,65 @@ export function TasksPage() {
     } catch { /* ignore */ }
   };
 
+  const formatDateTime = (t?: string) => (t ? new Date(t).toLocaleString('zh-CN') : '-');
+
+  // 导出给用户发给开发者排障：任务元信息 + 参数 + 完整日志
+  const buildTaskLogText = (task: Task, appVersion: string) => {
+    const lines = [
+      'ROK助手 任务日志导出',
+      `导出时间: ${new Date().toLocaleString('zh-CN')}`,
+      ...(appVersion ? [`应用版本: ${appVersion}`] : []),
+      '',
+      `任务: ${getActionName(task.actionId)} (${task.actionId})`,
+      `任务ID: ${task.id}`,
+      `账号: ${getAccountName(task.accountId)} (${task.accountId})`,
+      `插件: ${task.pluginId}`,
+      `状态: ${getStatusText(task.status)}`,
+      `开始时间: ${formatDateTime(task.startTime)}`,
+      `结束时间: ${formatDateTime(task.endTime)}`,
+    ];
+    if (task.error) {
+      lines.push('', '--- 错误信息 ---', task.error);
+    }
+    if (task.config && Object.keys(task.config).length > 0) {
+      lines.push('', '--- 任务参数 ---', JSON.stringify(task.config, null, 2));
+    }
+    lines.push('', '--- 执行日志 ---');
+    lines.push(...(task.logs.length > 0 ? task.logs : ['暂无日志']));
+    return lines.join('\r\n');
+  };
+
+  const handleExportTask = async (task: Task) => {
+    let appVersion = '';
+    if (window.electronAPI?.getAppVersion) {
+      try { appVersion = await window.electronAPI.getAppVersion(); } catch { /* ignore */ }
+    }
+    const content = '\uFEFF' + buildTaskLogText(task, appVersion); // BOM: 兼容旧记事本
+    const d = task.startTime ? new Date(task.startTime) : new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+    const displayName = getActionName(task.actionId).replace(/[\\/:*?"<>|]/g, '_').trim();
+    const fileName = `ROK任务日志_${displayName}_${stamp}.txt`;
+
+    if (window.electronAPI?.saveTextFile) {
+      try {
+        const result = await window.electronAPI.saveTextFile(fileName, content);
+        if (!result.success && !result.canceled) console.error('[导出任务日志] 保存失败', result.error);
+      } catch (e) {
+        console.error('[导出任务日志] 导出失败', e);
+      }
+      return;
+    }
+
+    // 浏览器环境兜底：Blob 下载
+    const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   if (loading) {
     return <div className="text-xl">加载中...</div>;
   }
@@ -108,13 +168,24 @@ export function TasksPage() {
                 visibleTasks.map(task => (
                 <div key={task.id} onClick={() => setSelectedTask(task)}
                   className={`p-3 rounded-lg cursor-pointer transition-colors border ${selectedTask?.id === task.id ? 'bg-emerald-50 border-emerald-300' : 'bg-white border-slate-100 hover:bg-slate-50 shadow-sm'}`}>
-                  <div className="flex items-center gap-2">
-                    <span className={`w-2 h-2 rounded-full ${getStatusColor(task.status)}`}></span>
-                    <span className="font-medium truncate">{getActionName(task.actionId)}</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className={`w-2 h-2 rounded-full flex-shrink-0 ${getStatusColor(task.status)}`}></span>
+                        <span className="font-medium truncate">{getActionName(task.actionId)}</span>
+                      </div>
+                      <p className="text-xs text-slate-500">
+                        {task.startTime ? new Date(task.startTime).toLocaleString('zh-CN') : '-'}
+                      </p>
+                    </div>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); void handleExportTask(task); }}
+                      title="导出该任务的日志为 txt"
+                      aria-label="导出该任务的日志为 txt"
+                      className="flex-shrink-0 p-1.5 rounded border border-slate-200 text-slate-500 hover:text-emerald-600 hover:border-emerald-300 hover:bg-emerald-50 transition-colors">
+                      <Download size={15} />
+                    </button>
                   </div>
-                  <p className="text-xs text-slate-500">
-                    {task.startTime ? new Date(task.startTime).toLocaleString('zh-CN') : '-'}
-                  </p>
                 </div>
               ))
               );

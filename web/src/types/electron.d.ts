@@ -18,6 +18,8 @@ interface ElectronAPI {
   installUpdate: () => Promise<void>;
   checkUpdate: () => Promise<void>;
   openExternal: (url: string) => Promise<void>;
+  /** 弹系统“另存为”对话框把文本写入用户选定的文件 */
+  saveTextFile: (defaultName: string, content: string) => Promise<{ success: boolean; filePath?: string; canceled?: boolean; error?: string }>;
   enterQuizMode: () => Promise<void>;
   exitQuizMode: () => Promise<void>;
 }

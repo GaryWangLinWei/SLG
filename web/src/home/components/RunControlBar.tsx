@@ -22,6 +22,8 @@ interface RunControlBarProps {
   onConfigSwitch: (name: string) => void;
   /** 宝石运行时状态文案，无内容时为 null */
   gemStatus: string | null;
+  /** 组合采集剩余时长文案（每秒更新），未在跑组合采集/时长不限时为 null */
+  comboTimeLeft: string | null;
   features: PanelFeatures;
   setFeatures: (next: PanelFeatures) => void;
   onConnect: () => void;
@@ -88,6 +90,7 @@ export function RunControlBar({
   configNames,
   onConfigSwitch,
   gemStatus,
+  comboTimeLeft,
   features,
   setFeatures,
   onConnect,
@@ -240,6 +243,19 @@ export function RunControlBar({
               title="已采集数量每 5 分钟更新"
             >
               {gemStatus}
+            </span>
+          </>
+        )}
+
+        {comboTimeLeft !== null && (
+          <>
+            <Separator />
+            <span
+              className="text-xs"
+              style={{ color: 'var(--text-secondary)' }}
+              title="组合采集剩余时长，到时后自动停止或切换配置"
+            >
+              ⏳ 剩余 {comboTimeLeft}
             </span>
           </>
         )}

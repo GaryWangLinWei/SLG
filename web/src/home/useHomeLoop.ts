@@ -17,7 +17,7 @@ import { useAccount } from '../contexts/AccountContext';
 import { useLicense } from '../contexts/LicenseContext';
 import { DEFAULT_HOME_FEATURES, DEFAULT_COLLECT_RESOURCES_INTERVAL_MINUTES, MIN_COLLECT_RESOURCES_INTERVAL_MINUTES, DEFAULT_AUTO_RECONNECT_INTERVAL_MINUTES, getCollectResourcesIntervalSeconds } from '../../../plugins/rok/homeFeatures';
 import { remoteApi } from '../api/remote';
-import { isComboGemActive } from '../utils/comboGemMode';
+import { isComboGemActive, shouldFireComboTimeUp, resolveComboTimeUpAction } from '../utils/comboGemMode';
 import { isTeamPageChoice } from './teamPage';
 import { getGemStatus, setGemStatus, subscribeGemStatus, unsubscribeGemStatus, resetAllGemStatus, type GemStatusState } from './gemStatusStore';
 import { setGatherPause, isGatherPaused, clearGatherPause } from './gatherPauseStore';
@@ -150,6 +150,11 @@ let relaunchRequested = false;         // launch-game 后请求各子循环重�
 let cooldownResetSeq = 0;               // 切号后各子循环打断 CD 等待用；每次重置 +1，等待循环里对比初值
 let pendingAccountSwitch = false;    // 切号触发 flag：per-round 每轮末尾置 true；per-time setTimeout 到点置 true
 let switchTargetIdx = 0;             // 下一个要切到的 profile 索引（0 或 1）
+// 组合采集到时切指定配置 C：绕过轮换名单限制，accountSwitchLoop 检测到它时优先以它为目标。
+// C 可以是任意已保存方案（不限 A/B 轮换名单）；切到后停用账号调度。
+let forcedSwitchTarget: string | null = null;
+let comboSessionStartAt = 0;         // 组合采集会话开始（monotonicNow，毫秒）
+let comboTimeUpFired = false;        // 本次会话到时只触发一次
 let switchTimerId: ReturnType<typeof setTimeout> | null = null;
 let fortModeFallbackTimerId: ReturnType<typeof setTimeout> | null = null;  // 寨子模式兜底：切号后 20 分钟内无成功也触发切号
 // 寨子双角色（两号都能开/进）本轮访问状态：profile、join/rally 是否已尝试等
@@ -202,6 +207,25 @@ function saveLoopState(accountId: string) {
       logs: loopLogs.slice(-200)
     }));
   } catch {}
+}
+
+/**
+ * 切号完成后把合并后的 features 落盘（localStorage + 后端目标配置）。
+ *
+ * 循环跨 Home 卸载存活，而卸载期间 React 状态更新是 no-op、持久化 effect 的
+ * 800ms 防抖保存会被 cleanup 取消——切号点不在循环里直接落盘的话，用户回到
+ * 首页时 loadFeatures 会从 localStorage 读回切号前的旧配置（调度开关、功能
+ * 勾选全部回退），渲染同步行再把旧值覆盖回 featuresRef，运行中的循环也跟着
+ * 用回旧配置。实测事故：组合采集到时切 C 后回到首页，调度仍是勾选状态。
+ */
+async function persistMergedFeatures(accountId: string, profileName: string, merged: Record<string, any>): Promise<void> {
+  try {
+    localStorage.setItem('home-features', JSON.stringify(merged));
+  } catch { /* localStorage 满/禁用：后端保存仍会执行 */ }
+  try {
+    const { completedBuildings: _cb, completedTechs: _ct, ...homeFeatures } = merged;
+    await api.config.saveRokConfig(accountId, { homeFeatures }, profileName);
+  } catch { /* best effort：挂载 effect 会按 backend active 重拉 */ }
 }
 
 function clearLoopState() {
@@ -401,7 +425,8 @@ export function useHomeLoop() {
 
   // 切 profile 时保留的全局字段（不属于任何单个账号）
   // quizDoubaoApiKey/quizDoubaoModel 是设备级配置，不随账号配置切换被冲掉
-  const GLOBAL_FIELDS = ['autoSwitchAccount', 'switchMode', 'switchIntervalMinutes', 'switchProfileIds', 'quizDoubaoApiKey', 'quizDoubaoModel'] as const;
+  const GLOBAL_FIELDS = ['autoSwitchAccount', 'switchMode', 'switchIntervalMinutes', 'switchProfileIds', 'quizDoubaoApiKey', 'quizDoubaoModel',
+    'comboGemDurationHours', 'comboGemTimeUpAction', 'comboGemTimeUpProfile'] as const;
   const preserveGlobalFields = (prev: any, next: any) => {
     const out = { ...next };
     for (const k of GLOBAL_FIELDS) {
@@ -582,6 +607,53 @@ export function useHomeLoop() {
     setRunningOwnerAccountId(persisted.accountId);
     return persisted;
   };
+
+  /** 循环内部发起的终态停止（组合采集到时/降级/…）：除了 loopStopped 还必须同步
+   * 运行状态 UI 并落盘会话，否则右上角永远停留在"停止运行"，且会话仍标记
+   * running，重启软件后会被误恢复成运行态。与 stopImpl 的差别：不走操作锁
+   * （调用方已在循环终态里）、当前任务直接一并停止。 */
+  const finalizeLoopStop = async (): Promise<void> => {
+    loopStopped = true;
+    loopGen++;
+    loopRunning = false;
+    setLoopRunningState(false);
+    clearLoopState();
+    runningTaskIdsRef.current = [];
+    setRunningTaskIds([]);
+    setGemRestCountdown('');
+    try {
+      if (currentAccountId) await api.tasks.stopByAccount(currentAccountId);
+    } catch { /* 当前任务可能已自行结束 */ }
+    try {
+      await persistSession({ running: false, accountId: null });
+    } catch { /* 会话落盘失败不阻塞终态 */ }
+  };
+
+  // 组合采集剩余时长（顶栏显示在宝石数量旁）：每秒算一次。
+  // 条件：调度开 + combo-gem 模式 + 时长>0 + 循环运行中 + 会话已开始 + 未到时。
+  const [comboTimeLeft, setComboTimeLeft] = useState<string | null>(null);
+  useEffect(() => {
+    const tick = () => {
+      const feat = featuresRef.current;
+      const hours = Number(feat.comboGemDurationHours) || 0;
+      const active = feat.autoSwitchAccount
+        && feat.switchMode === 'combo-gem'
+        && hours > 0
+        && loopRunning
+        && comboSessionStartAt > 0
+        && !comboTimeUpFired;
+      if (!active) { setComboTimeLeft(null); return; }
+      const remaining = comboSessionStartAt + hours * 3600 * 1000 - performance.now();
+      if (remaining <= 0) { setComboTimeLeft(null); return; }
+      const h = Math.floor(remaining / 3600000);
+      const m = Math.floor((remaining % 3600000) / 60000);
+      const s = Math.floor((remaining % 60000) / 1000);
+      setComboTimeLeft(h > 0 ? `${h}h ${m}m ${s}s` : `${m}m ${s}s`);
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Running intent belongs to the Electron/browser session, so restore it once per mount.
   useEffect(() => {
@@ -941,6 +1013,21 @@ export function useHomeLoop() {
     const initialIds = (featuresRef.current.switchProfileIds || []).filter((s: string) => !!s);
     switchTargetIdx = nextSwitchTargetIdx(initialIds, activeConfigNameRef.current);
     pushLog(`🔀 自动切号目标索引 = ${switchTargetIdx}（当前 active=${activeConfigNameRef.current}, ids=[${initialIds.join(',')}]）`);
+    // 组合采集会话计时：从本次开始运行起算，运行中改时长不生效（需重新开始）
+    comboSessionStartAt = monotonicNow();
+    comboTimeUpFired = false;
+    forcedSwitchTarget = null;
+    {
+      const feat = featuresRef.current;
+      const comboHours = Number(feat.comboGemDurationHours) || 0;
+      if (feat.autoSwitchAccount && !isFeatureLocked('autoSwitchAccount') && feat.switchMode === 'combo-gem' && comboHours > 0) {
+        const endWall = Date.now() + comboHours * 3600 * 1000;
+        const actionDesc = feat.comboGemTimeUpAction === 'switch-profile'
+          ? `自动切换到「${feat.comboGemTimeUpProfile || '（未选目标）'}」继续挂机`
+          : '自动停止运行';
+        pushLog(`💎 组合采集时长 ${comboHours} 小时，${new Date(endWall).toLocaleTimeString()} 后${actionDesc}`);
+      }
+    }
     if (switchTimerId) { clearTimeout(switchTimerId); switchTimerId = null; }
     const scheduleSwitchTimer = () => {
       if (switchTimerId) clearTimeout(switchTimerId);
@@ -1001,11 +1088,13 @@ export function useHomeLoop() {
       isStopped,
     );
 
-    const acquireLock = async (): Promise<boolean> => {
+    const acquireLock = async (opts?: { ignorePendingSwitch?: boolean }): Promise<boolean> => {
       // 记录排队前的 profile；排队期间发生切号（profile 变了）时拒绝拿锁 ——
       // 老账号的活单在切号完成那一刻就作废，工人 continue 回顶部重读牌子后自然按新账号跑。
       const startProfile = activeConfigNameRef.current;
-      while ((deviceBusy || attackPreempt || barbarianPreempt || pendingAccountSwitch) && !isStopped()) { await sleep(0.3); }
+      // ignorePendingSwitch：组合采集到时的强制切号专用——此刻它自己就是要发起切号的一方，
+      // 若还等待 pendingAccountSwitch（等待期间 markRoundDone 可能反复置 true）会死锁。
+      while ((deviceBusy || attackPreempt || barbarianPreempt || (pendingAccountSwitch && !opts?.ignorePendingSwitch)) && !isStopped()) { await sleep(0.3); }
       if (isStopped()) return false;
       if (activeConfigNameRef.current !== startProfile) return false;
       deviceBusy = true;
@@ -1349,15 +1438,49 @@ export function useHomeLoop() {
           await sleep(5);
           if (isStopped()) break;
           if (!featuresRef.current.autoSwitchAccount || isFeatureLocked('autoSwitchAccount')) continue;
-          if (!pendingAccountSwitch) continue;
+
+          // ── 组合采集时长到点检测（5s tick，±5s 误差）──
+          // 到时后：完全停止，或强制切到指定配置 C 并在切完时停用账号调度
+          if (!comboTimeUpFired && shouldFireComboTimeUp(featuresRef.current, isFeatureLocked('autoSwitchAccount'), comboSessionStartAt, monotonicNow())) {
+            comboTimeUpFired = true;
+            const feat = featuresRef.current;
+            const comboHours = Number(feat.comboGemDurationHours) || 0;
+            // 用后端真相校验目标方案存在性（前端 configNames 是快照，运行中可能已增删）
+            let profilesNow: string[] = [];
+            try {
+              const pRes = await api.config.getProfiles(currentAccountId);
+              if (pRes.success) profilesNow = pRes.profiles || [];
+            } catch { /* 读取失败按未知处理，下方降级逻辑兜底 */ }
+            const decision = resolveComboTimeUpAction(feat, profilesNow);
+            if (decision.action === 'stop') {
+              pushLog(`⏰ 组合采集时长已到（${comboHours} 小时）${decision.reason ? `：${decision.reason}，` : ''}停止运行`);
+              pendingAccountSwitch = false;  // 清孤儿 flag：调度不再消费它，别让 worker 卡在等锁上
+              void finalizeLoopStop();
+              continue;
+            }
+            pushLog(`⏰ 组合采集时长已到（${comboHours} 小时），切换到「${decision.profile}」继续挂机`);
+            // 此时不关调度：切号循环依赖 autoSwitchAccount 消费 flag；切到 C 后再停用。
+            // 不置 pendingAccountSwitch——consumer 直接看 forcedSwitchTarget，
+            // 借道 pending 会在"采集任务收尾时 markRoundDone 重新置 true"时造成 acquireLock 死锁。
+            forcedSwitchTarget = decision.profile;
+            continue;
+          }
+
+          if (!pendingAccountSwitch && !forcedSwitchTarget) continue;
           const ids = featuresRef.current.switchProfileIds;
           const validIds = (ids || []).filter((s: string) => !!s);
-          if (validIds.length < 2) { pendingAccountSwitch = false; continue; }
+          const forced = forcedSwitchTarget;
+          // 组合采集到时切 C：绕过"名单 ≥2"与"只在名单内选号"两个限制
+          if (!forced && validIds.length < 2) { pendingAccountSwitch = false; continue; }
 
           pendingAccountSwitch = false;
-          const nextProfile = validIds[switchTargetIdx];
-          pushLog(`🔀 切号 → ${nextProfile} (targetIdx=${switchTargetIdx}, validIds=[${validIds.join(',')}])`);
-          if (!await acquireLock()) {
+          const nextProfile = forced ?? validIds[switchTargetIdx];
+          if (forced) {
+            pushLog(`🎯 组合采集到时切号 → ${nextProfile}（强制目标）`);
+          } else {
+            pushLog(`🔀 切号 → ${nextProfile} (targetIdx=${switchTargetIdx}, validIds=[${validIds.join(',')}])`);
+          }
+          if (!await acquireLock(forced ? { ignorePendingSwitch: true } : undefined)) {
             // 等锁期间用户停止 或 profile 已变（决策过期）。前者 break 退出循环；
             // 后者 continue 回顶部等下一个 pendingAccountSwitch，不能 break——
             // accountSwitchLoop 只在启动时拉起一次，break 后再无消费者，切号会永久失效。
@@ -1370,8 +1493,10 @@ export function useHomeLoop() {
             // 切号决策必须基于后端真相：UI 缓存（profileAccountNames/profileStarredIndexes）
             // 是切号循环启动时的快照，运行中用户改配置读不到，会导致类型推导用过期分组。
             // 单个 profile 读失败降级成空 accountName，会被下方"未填账号编号"分支跳过，不让整批挂掉。
+            // 强制目标可能不在轮换名单内：metas 需覆盖 名单 ∪ {C}（同账号多角色的星标查重需要全组）
+            const metaNames = forced && !validIds.includes(forced) ? [...validIds, forced] : validIds;
             const metas: ProfileSwitchMeta[] = await Promise.all(
-              validIds.map(async (n: string) => {
+              metaNames.map(async (n: string) => {
                 try {
                   const c = await api.config.getRokConfig(currentAccountId, n);
                   const idx = (c.config as any)?.accountSwitch?.starredIndex;
@@ -1390,20 +1515,33 @@ export function useHomeLoop() {
             const steps = buildSwitchSteps(currentMeta, targetMeta, metas);
             // 对 fresh 读到的 metas 做一次槽位校验，找出目标自身的问题并给出可诊断日志。
             // validateSwitchProfiles 同时覆盖 no-account，故原来是单独的 !targetName 判断也被统一到这里。
-            const targetIssue = validateSwitchProfiles(metas).find(x => x.profileName === nextProfile);
+            const issue = validateSwitchProfiles(metas).find(x => x.profileName === nextProfile);
+            // 强制切号时忽略"星标序号与同账号其它方案重复"：C 与 B 是同一游戏账号的
+            // 不同配置（如 B=采集分享矿、C=日常任务）是用户有意的用法，切换步骤由 C
+            // 自己的账号编号+星标直接决定，不存在歧义；该检查只对"轮换列表选谁"有意义。
+            const targetIssue = forced && issue?.reason === 'duplicate-starred-index' ? undefined : issue;
             if (targetIssue) {
               const why = targetIssue.reason === 'missing-starred-index' ? '未填星标序号'
                 : targetIssue.reason === 'invalid-starred-index' ? '星标序号非法'
                 : targetIssue.reason === 'duplicate-starred-index' ? '星标序号与同账号其它方案重复'
                 : '未填账号编号';
-              pushLog(`⏭️ 跳过 ${nextProfile}：${why}（同账号多角色需在配置页填写星标序号）`);
-              switchTargetIdx = (switchTargetIdx + 1) % validIds.length;
-            } else if (!steps.accountSwitch && !steps.roleSwitch) {
+              if (forced) {
+                // 强制目标是用户指定的，不能像轮转那样"跳过切下一个"——降级为停止
+                pushLog(`⚠️ 目标配置 "${nextProfile}" 不可用（${why}），降级为停止运行`);
+                forcedSwitchTarget = null;
+                pendingAccountSwitch = false;
+                void finalizeLoopStop();
+              } else {
+                pushLog(`⏭️ 跳过 ${nextProfile}：${why}（同账号多角色需在配置页填写星标序号）`);
+                switchTargetIdx = (switchTargetIdx + 1) % validIds.length;
+              }
+            } else if (!steps.accountSwitch && !steps.roleSwitch && !forced) {
               pushLog(`⚠️ profile "${nextProfile}" 与当前身份无差异，跳过`);
               switchTargetIdx = (switchTargetIdx + 1) % validIds.length;
             } else {
-              let ok = false;
-              for (let attempt = 1; attempt <= 2 && !isStopped(); attempt++) {
+              // 强制目标与当前身份相同时无需切号 action，直接走配置切换
+              let ok = !steps.accountSwitch && !steps.roleSwitch;
+              for (let attempt = 1; !ok && attempt <= 2 && !isStopped(); attempt++) {
                 pushLog(`  🔀 步骤: ${steps.accountSwitch ? `切账号→${steps.accountSwitch.accountName} ` : ''}${steps.roleSwitch ? `切角色→星标#${steps.roleSwitch.starredIndex}` : ''}`);
                 const cr = await createTask(currentAccountId, 'com.rok.automation', 'switch-account', {
                   accountSwitch: steps.accountSwitch,
@@ -1434,6 +1572,7 @@ export function useHomeLoop() {
               if (ok) {
                 await api.config.switchProfile(currentAccountId, nextProfile);
                 // 载入新 profile 的功能开关（保留全局字段）
+                let merged: any = null;
                 try {
                   const nextCfg = await api.config.getRokConfig(currentAccountId, nextProfile);
                   const hf = nextCfg.success ? (nextCfg.config?.homeFeatures ?? {}) : {};
@@ -1441,7 +1580,7 @@ export function useHomeLoop() {
                   pushLog(`  🔍 载入 ${nextProfile} homeFeatures: hasHF=${hasHF}, autoRallyFort=${(hf as any).autoRallyFort}, autoAttackBarbarian=${(hf as any).autoAttackBarbarian}, joinRallyEnabled=${(hf as any).joinRallyEnabled}`);
                   setActiveConfigName(nextProfile);
                   activeConfigNameRef.current = nextProfile;
-                  const merged = buildFeaturesForProfile(hf);
+                  merged = buildFeaturesForProfile(hf);
                   // switchProfileIds 顺序保持不变；UI 通过对比 activeConfigName 判定激活态
                   featuresRef.current = merged as any;
                   setFeatures(merged as any);
@@ -1457,12 +1596,41 @@ export function useHomeLoop() {
                 warnFortTeamConflict();
                 scheduleSwitchTimer();  // 按新账号的时长重排定时器
                 scheduleFortModeFallback();  // 重置寨子模式兜底计时
-                // 环向推进：下次目标 = 新 active 在 validIds 中的下一格
-                switchTargetIdx = nextSwitchTargetIdx(validIds, nextProfile);
+                if (forced) {
+                  // 组合采集到时切 C 完成：停用账号调度，只按 C 配置继续挂机
+                  // （切号模式设置保留，下次重新打开调度即恢复 A/B 组合轮换）
+                  forcedSwitchTarget = null;
+                  pendingAccountSwitch = false;  // 清孤儿 flag：调度已停用没人消费，别让 worker 卡死在等锁上
+                  const mergedOff = { ...featuresRef.current, autoSwitchAccount: false } as any;
+                  featuresRef.current = mergedOff;
+                  setFeatures(mergedOff);
+                  if (validIds.includes(nextProfile)) {
+                    switchTargetIdx = nextSwitchTargetIdx(validIds, nextProfile);
+                  }
+                  // 卸载期间 React 状态更新是 no-op，必须在此直接落盘（localStorage + 后端 C 配置）
+                  if (merged) {
+                    void persistMergedFeatures(currentAccountId, nextProfile, mergedOff);
+                  } else {
+                    pushLog(`  ⚠️ 未载入 ${nextProfile} features，跳过落盘（避免用旧配置覆盖目标配置）`);
+                  }
+                  pushLog(`⏹️ 账号调度已停用，按 ${nextProfile} 配置继续挂机`);
+                } else {
+                  // 环向推进：下次目标 = 新 active 在 validIds 中的下一格
+                  switchTargetIdx = nextSwitchTargetIdx(validIds, nextProfile);
+                  // 同理：切号发生在用户离开首页期间时，靠这里落盘，重挂载才不会回退到旧配置
+                  if (merged) void persistMergedFeatures(currentAccountId, nextProfile, merged);
+                }
                 pushLog(`✅ 切号完成，已激活 ${nextProfile}`);
               } else {
-                pushLog(`❌ 切号 ${nextProfile} 失败，跳过`);
-                // 失败不改状态，下次仍尝试同一 target
+                if (forced) {
+                  pushLog(`❌ 切号到 "${nextProfile}" 失败，降级为停止运行`);
+                  forcedSwitchTarget = null;
+                  pendingAccountSwitch = false;
+                  void finalizeLoopStop();
+                } else {
+                  pushLog(`❌ 切号 ${nextProfile} 失败，跳过`);
+                  // 失败不改状态，下次仍尝试同一 target
+                }
               }
             }
           } catch (e: any) {
@@ -3201,6 +3369,7 @@ export function useHomeLoop() {
     accountScheduleExpanded,
     activeConfigName,
     buildingOptions,
+    comboTimeLeft,
     configNames,
     currentAccountId,
     deviceConnected,

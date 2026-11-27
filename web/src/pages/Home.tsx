@@ -81,6 +81,7 @@ export function HomePage() {
           deviceConnected={loop.deviceConnected}
           deviceLoading={loop.deviceLoading}
           activeConfigName={loop.activeConfigName}
+          comboTimeLeft={loop.comboTimeLeft}
           configNames={loop.configNames}
           onConfigSwitch={loop.handleConfigSwitch}
           gemStatus={formatGemStatus({

@@ -141,6 +141,12 @@ export interface HomeFeatures {
   /** 每个槽位各自的切号间隔（分钟），下标与 switchProfileIds 对应 */
   switchIntervalMinutes: number[];
   switchProfileIds: string[];  // dev: 最多 4 个；prod: 最多 2 个
+  /** 组合采集会话总时长（小时），0 = 不限制。到时后按 comboGemTimeUpAction 处理 */
+  comboGemDurationHours: number;
+  /** 组合采集到时行为：完全停止运行 / 切到指定配置继续挂机并停用账号调度 */
+  comboGemTimeUpAction: 'stop' | 'switch-profile';
+  /** 到时切往的目标配置方案名（可选全部方案，不限轮换名单内的 A/B） */
+  comboGemTimeUpProfile: string;
   /** 已废弃:豆包 API Key/模型移出前端,由本地文件 ~/.slg-automation/quiz.json 提供;字段保留兼容旧配置 */
   quizDoubaoApiKey: string;
   quizDoubaoModel: string;
@@ -259,6 +265,9 @@ export const DEFAULT_HOME_FEATURES: HomeFeatures = {
   switchMode: 'per-round',
   switchIntervalMinutes: [30, 30],
   switchProfileIds: ['', ''],
+  comboGemDurationHours: 0,
+  comboGemTimeUpAction: 'stop',
+  comboGemTimeUpProfile: '',
   quizDoubaoApiKey: '',
   quizDoubaoModel: '',
   resourceAidEnabled: false,

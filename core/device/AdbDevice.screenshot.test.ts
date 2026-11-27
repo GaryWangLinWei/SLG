@@ -191,9 +191,110 @@ describe('AdbDevice Screenshot', () => {
     const savePath = path.join(__dirname, 'test-screenshot.png');
     const result = await device.screenshot(savePath);
 
-    expect(mockExec).toHaveBeenCalledWith(expect.stringContaining('screencap'));
-    expect(mockExec).toHaveBeenCalledWith(expect.stringContaining('pull'));
+    expect(mockExec).toHaveBeenCalledWith(expect.stringContaining('screencap'), {});
+    expect(mockExec).toHaveBeenCalledWith(expect.stringContaining('pull'), {});
     expect(fs.promises.readFile).toHaveBeenCalledWith(savePath);
     expect(result.toString()).toBe('saved-screenshot-data');
+  });
+
+  /**
+   * 线上事故：模拟器/adb 卡死时 exec-out screencap 永不退出，旧实现没有超时，
+   * 截图 Promise 永远 pending，整个任务"运行中"却再无日志。这里验证超时后
+   * 强杀进程并走与其他失败相同的重连重试路径。
+   */
+  describe('screencap 挂起的硬超时', () => {
+    function fakeHangingChild() {
+      const child: any = new EventEmitter();
+      child.stdout = new EventEmitter();
+      child.kill = jest.fn();
+      return child; // 永不 emit('close')
+    }
+
+    beforeEach(() => {
+      (device as any).reconnectDelayMs = 0;
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('screencap 永不退出时，超时杀进程并重连重试成功', async () => {
+      (device as any).connected = true;
+      jest.spyOn(device as any, 'connect').mockResolvedValue(true);
+      const hanging = fakeHangingChild();
+      let calls = 0;
+      (spawn as jest.Mock).mockImplementation(() => {
+        calls++;
+        return calls === 1 ? hanging : fakeChild(validPng);
+      });
+
+      jest.useFakeTimers();
+      const promise = device.screenshot();
+      await jest.advanceTimersByTimeAsync(31_000);
+      const result = await promise;
+
+      expect(hanging.kill).toHaveBeenCalled();
+      expect(calls).toBe(2);
+      expect(result.equals(validPng)).toBe(true);
+    });
+
+    it('超时且重连次数用尽时 reject 并标记断连，不无限挂起', async () => {
+      (device as any).connected = true;
+      (device as any).maxReconnectAttempts = 3;
+      (device as any).reconnectAttempts = 3; // 已在阈值，直接走 reject 分支
+      const hanging = fakeHangingChild();
+      (spawn as jest.Mock).mockImplementation(() => hanging);
+
+      jest.useFakeTimers();
+      const outcome = device.screenshot().then(
+        () => 'resolved',
+        (e: Error) => e.message
+      );
+      await jest.advanceTimersByTimeAsync(31_000);
+      const msg = await outcome;
+
+      expect(hanging.kill).toHaveBeenCalled();
+      expect(msg).toContain('截图失败');
+      expect((device as any).connected).toBe(false);
+    });
+
+    it('正常快速的截图不受超时影响（定时器被清理）', async () => {
+      (device as any).connected = true;
+      mockScreencapOutputs(validPng);
+
+      jest.useFakeTimers();
+      const promise = device.screenshot();
+      await jest.advanceTimersByTimeAsync(100);
+      const result = await promise;
+
+      expect(result.equals(validPng)).toBe(true);
+      // 再推进 30s 不应触发任何超时副作用
+      await expect(jest.advanceTimersByTimeAsync(31_000).then(() => 'ok')).resolves.toBe('ok');
+    });
+
+    it('screencap 超时事件通过诊断钩子对外报告', async () => {
+      (device as any).connected = true;
+      (device as any).maxReconnectAttempts = 3;
+      (device as any).reconnectAttempts = 2; // 还有重连余量：超时 → diag → 重连 → 再次超时才 reject
+      jest.spyOn(device as any, 'connect').mockResolvedValue(true);
+      const children: any[] = [];
+      (spawn as jest.Mock).mockImplementation(() => {
+        const c = fakeHangingChild();
+        children.push(c);
+        return c;
+      });
+      const seen: string[] = [];
+      device.onDiagnosticLog = (msg) => seen.push(msg);
+
+      jest.useFakeTimers();
+      const outcome = device.screenshot().then(() => 'resolved', (e: Error) => e.message);
+      await jest.advanceTimersByTimeAsync(31_000);   // 第一次超时：diag + 重连
+      await jest.advanceTimersByTimeAsync(31_000);   // 第二次超时：重连次数用尽，reject
+      const msg = await outcome;
+
+      expect(seen.some(m => m.includes('screencap 超时'))).toBe(true);
+      expect(msg).toContain('截图失败');
+      expect(children[0].kill).toHaveBeenCalled();
+    });
   });
 });

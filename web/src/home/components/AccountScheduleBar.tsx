@@ -324,6 +324,56 @@ export function AccountScheduleBar({
               <span>寨子双角色：攻打城寨与加入集结使用同一队伍，会互相 team_busy；请改写其中一个队伍，或给加入集结勾选「使用系统编队」</span>
             </p>
           )}
+          {/* 组合采集：会话时长与到时行为（从开始运行起计时，到时停止或切配置继续挂机） */}
+          {features.switchMode === 'combo-gem' && (
+            <div className="mt-2 rounded-[var(--radius)] p-3" style={{ background: 'var(--bg-surface)' }}>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-medium flex-shrink-0" style={{ color: 'var(--text-primary)' }}>采集时长</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={features.comboGemDurationHours ?? 0}
+                  onChange={(e) => setFeatures({ ...features, comboGemDurationHours: Math.max(0, Number(e.target.value) || 0) })}
+                  disabled={locked}
+                  className="w-14 px-1 py-0.5 text-xs border rounded-[var(--radius-sm)] text-center"
+                  style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}
+                />
+                <span className="text-xs flex-shrink-0" style={{ color: 'var(--text-muted)' }}>小时（0 = 不限制）</span>
+                <span className="text-xs flex-shrink-0 ml-2" style={{ color: 'var(--text-primary)' }}>到时后</span>
+                <select
+                  value={features.comboGemTimeUpAction ?? 'stop'}
+                  onChange={(e) => setFeatures({ ...features, comboGemTimeUpAction: e.target.value as 'stop' | 'switch-profile' })}
+                  disabled={locked}
+                  className="text-xs border rounded-[var(--radius-sm)] px-1 py-0.5"
+                  style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}
+                >
+                  <option value="stop">完全停止运行</option>
+                  <option value="switch-profile">切换配置继续挂机</option>
+                </select>
+                {features.comboGemTimeUpAction === 'switch-profile' && (
+                  <select
+                    value={features.comboGemTimeUpProfile ?? ''}
+                    onChange={(e) => setFeatures({ ...features, comboGemTimeUpProfile: e.target.value })}
+                    disabled={locked}
+                    className="text-xs border rounded-[var(--radius-sm)] px-1 py-0.5 max-w-[180px]"
+                    style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-default)', color: 'var(--text-primary)' }}
+                  >
+                    <option value="">-- 选择目标配置 --</option>
+                    {/* 目标指向已删除方案时补一个 option，避免 select 匹配不到 value 渲染成空白 */}
+                    {!!features.comboGemTimeUpProfile && !configNames.includes(features.comboGemTimeUpProfile) && (
+                      <option value={features.comboGemTimeUpProfile}>{features.comboGemTimeUpProfile}（方案已删除）</option>
+                    )}
+                    {configNames.map(p => {
+                      const accName = (profileAccountNames[p] || '').trim();
+                      return (
+                        <option key={p} value={p}>{p}{accName ? `（账号 ${accName}）` : ''}</option>
+                      );
+                    })}
+                  </select>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -434,6 +434,29 @@ ipcMain.handle('open-external', (_event, url: string) => {
   shell.openExternal(url);
 });
 
+// 导出任务日志：弹系统“另存为”，由用户选择保存位置。defaultName 只取 basename，
+// 避免渲染层借该接口写入任意文件名之外的路径。
+ipcMain.handle('save-text-file', async (_event, defaultName: unknown, content: unknown) => {
+  if (typeof defaultName !== 'string' || typeof content !== 'string') {
+    return { success: false, error: 'invalid arguments' };
+  }
+  const options: Electron.SaveDialogOptions = {
+    title: '导出任务日志',
+    defaultPath: path.join(app.getPath('downloads'), path.basename(defaultName)),
+    filters: [{ name: '文本文件', extensions: ['txt'] }],
+  };
+  const { canceled, filePath } = mainWindow
+    ? await dialog.showSaveDialog(mainWindow, options)
+    : await dialog.showSaveDialog(options);
+  if (canceled || !filePath) return { success: false, canceled: true };
+  try {
+    await fs.promises.writeFile(filePath, content, 'utf8');
+    return { success: true, filePath };
+  } catch (error) {
+    return { success: false, error: String(error) };
+  }
+});
+
 // Prevent multiple instances
 const gotTheLock = app.requestSingleInstanceLock();
 if (!gotTheLock) {

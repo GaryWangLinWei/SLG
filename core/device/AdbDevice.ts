@@ -32,6 +32,14 @@ export const ADB_PATH = getAdbPath();
  * 挂死；需要更早失败的调用（如拟人滑动）自己传更短的值。
  */
 const DEFAULT_EXEC_TIMEOUT_MS = 30_000;
+/** exec-out screencap 子进程的硬超时：进程被杀后走重连重试，防止无限挂起 */
+const SCREENSHOT_SPAWN_TIMEOUT_MS = 30_000;
+/**
+ * 注入类快命令（tap/swipe 等 input 操作）的执行超时。这类命令正常 2 秒内必完成；
+ * adb 通道假死时 adb server 会无限等待模拟器回话，尽早超时触发重连重试，
+ * 把每次故障的卡顿代价从 30s 压到 10s 左右。
+ */
+const FAST_EXEC_TIMEOUT_MS = 10_000;
 
 /** screencap 之类的输出可能很大，别让 maxBuffer 成为新的失败点 */
 const EXEC_MAX_BUFFER = 64 * 1024 * 1024;
@@ -122,6 +130,19 @@ export class AdbDevice implements Device {
   private corruptRetryDelayMs = 300;
   private randConfig: RandomizationConfig = { ...DEFAULT_RAND_CONFIG };
   private touchCalibration: { maxX: number; maxY: number } | null = null;
+  /**
+   * 诊断事件钩子：重连、超时强杀等底层故障事件。默认只进 console（用户看不到），
+   * 上层（TaskService）在任务执行期间把它接到任务日志上，让"adb 卡了 30 秒后
+   * 自动重连恢复"这类故障在界面上可见，而不是表现为莫名其妙的慢。
+   */
+  onDiagnosticLog: ((msg: string) => void) | null = null;
+
+  private diag(msg: string): void {
+    console.log(msg);
+    try {
+      this.onDiagnosticLog?.(msg);
+    } catch { /* 钩子异常不能影响设备层 */ }
+  }
 
   private jitter(n: number): number {
     if (!this.randConfig.enabled) return n;
@@ -202,7 +223,7 @@ export class AdbDevice implements Device {
       // 首次连接失败：ADB server 可能处于坏状态（版本冲突、残留僵死进程等）。
       // 用户反馈"重启电脑后能连上"即根因在此——重启会重置 adb server。
       // 这里自动 kill-server / start-server 后重试一次，避免用户重启电脑。
-      console.log(`[ADB] 首次连接 ${this.deviceId} 未找到设备，重置 adb server 后重试...`);
+      this.diag(`[ADB] 首次连接 ${this.deviceId} 未找到设备，重置 adb server 后重试...`);
       this.connectResetAdb = true;
       try {
         await this.execAsync(`"${getAdbPath()}" kill-server`);
@@ -218,7 +239,7 @@ export class AdbDevice implements Device {
       if (await this.tryConnectOnce()) {
         this.connected = true;
         this.reconnectAttempts = 0;
-        console.log(`[ADB] 重置 adb server 后连接 ${this.deviceId} 成功`);
+        this.diag(`[ADB] 重置 adb server 后连接 ${this.deviceId} 成功`);
         return true;
       }
 
@@ -290,7 +311,7 @@ export class AdbDevice implements Device {
         throw new Error(`ADB execShell 失败（已重连 ${this.maxReconnectAttempts} 次）: ${e}`);
       }
       this.reconnectAttempts++;
-      console.log(`[ADB] execShell 失败，尝试重连 (${this.reconnectAttempts}/${this.maxReconnectAttempts})...`);
+      this.diag(`[ADB] execShell 失败，尝试重连 (${this.reconnectAttempts}/${this.maxReconnectAttempts})...`);
       await new Promise(r => setTimeout(r, this.reconnectDelayMs));
       await this.connect();
       if (!this.connected) {
@@ -306,11 +327,13 @@ export class AdbDevice implements Device {
    * Execute an ADB shell command with auto-reconnect on failure.
    * If the command fails, attempt to reconnect once and retry.
    */
-  private async execAdb(command: string, description: string): Promise<void> {
+  private async execAdb(command: string, description: string, timeoutMs?: number): Promise<void> {
     if (!this.connected) throw new Error('Device not connected');
 
+    const execOptions = timeoutMs ? { timeout: timeoutMs } : {};
+
     try {
-      await this.execAsync(command);
+      await this.execAsync(command, execOptions);
       this.reconnectAttempts = 0;
     } catch (e) {
       if (this.reconnectAttempts >= this.maxReconnectAttempts) {
@@ -319,7 +342,7 @@ export class AdbDevice implements Device {
       }
 
       this.reconnectAttempts++;
-      console.log(`[ADB] ${description} 失败，尝试重连 (${this.reconnectAttempts}/${this.maxReconnectAttempts})...`);
+      this.diag(`[ADB] ${description} 失败，尝试重连 (${this.reconnectAttempts}/${this.maxReconnectAttempts})...`);
 
       // 延迟后重连，给模拟器启动时间
       await new Promise(r => setTimeout(r, this.reconnectDelayMs));
@@ -330,7 +353,7 @@ export class AdbDevice implements Device {
       }
 
       // 重试命令
-      await this.execAsync(command);
+      await this.execAsync(command, execOptions);
       this.reconnectAttempts = 0;
     }
   }
@@ -357,8 +380,45 @@ export class AdbDevice implements Device {
           stdio: ['ignore', 'pipe', 'pipe']
         });
         const chunks: Buffer[] = [];
+        let settled = false;
+        // exec-out 进程不走 execAsync 的 30s 超时。模拟器渲染线程被饿停、adb 通道
+        // 假死时 screencap 会永远不退出，这里不加兜底就会让整个任务无限挂起
+        // （线上事故：任务"运行中"4 小时无任何日志）。超时后强杀进程，
+        // 走与其他失败相同的重连重试。
+        const killTimer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(killTimer);
+          child.kill();
+          void failOrRetry(new Error(`screencap 超时 ${SCREENSHOT_SPAWN_TIMEOUT_MS / 1000}s（adb/模拟器无响应），已强制结束进程并重连`));
+        }, SCREENSHOT_SPAWN_TIMEOUT_MS);
+        const settle = () => {
+          if (settled) return false;
+          settled = true;
+          clearTimeout(killTimer);
+          return true;
+        };
+        /** 与 close(code!==0) 相同的失败处理：重连次数用尽则 reject，否则重连后重试 */
+        const failOrRetry = async (err: Error) => {
+          if (this.reconnectAttempts >= this.maxReconnectAttempts) {
+            this.connected = false;
+            reject(new Error(`截图失败（已重连 ${this.maxReconnectAttempts} 次）: ${err.message}`));
+            return;
+          }
+          this.reconnectAttempts++;
+          this.diag(`[ADB] 截图失败（${err.message}），尝试重连 (${this.reconnectAttempts}/${this.maxReconnectAttempts})...`);
+          // 延迟后重连，给模拟器启动时间
+          await new Promise(r => setTimeout(r, this.reconnectDelayMs));
+          await this.connect();
+          if (!this.connected) {
+            reject(new Error('截图失败：设备断连，重连失败'));
+            return;
+          }
+          doSpawn();
+        };
         child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
         child.on('close', async (code) => {
+          if (!settle()) return;
           if (code === 0) {
             const raw = Buffer.concat(chunks);
             // screencap 可能退出码为 0 却输出空/截断/被 CRLF 污染的数据，
@@ -388,28 +448,17 @@ export class AdbDevice implements Device {
               return;
             }
             corruptAttempts++;
-            console.log(`[ADB] 截图内容非法（${raw.length} 字节），重新截图 (${corruptAttempts}/${this.maxCorruptRetries})...`);
+            this.diag(`[ADB] 截图内容非法（${raw.length} 字节），重新截图 (${corruptAttempts}/${this.maxCorruptRetries})...`);
             await new Promise(r => setTimeout(r, this.corruptRetryDelayMs));
             doSpawn();
             return;
           }
-          if (this.reconnectAttempts >= this.maxReconnectAttempts) {
-            this.connected = false;
-            reject(new Error(`截图失败（已重连 ${this.maxReconnectAttempts} 次，exit code ${code}）`));
-            return;
-          }
-          this.reconnectAttempts++;
-          console.log(`[ADB] 截图失败，尝试重连 (${this.reconnectAttempts}/${this.maxReconnectAttempts})...`);
-          // 延迟后重连，给模拟器启动时间
-          await new Promise(r => setTimeout(r, this.reconnectDelayMs));
-          await this.connect();
-          if (!this.connected) {
-            reject(new Error('截图失败：设备断连，重连失败'));
-            return;
-          }
-          doSpawn();
+          void failOrRetry(new Error(`exit code ${code}`));
         });
-        child.on('error', reject);
+        child.on('error', (e) => {
+          if (!settle()) return;
+          void failOrRetry(e instanceof Error ? e : new Error(String(e)));
+        });
       };
       doSpawn();
     });
@@ -422,12 +471,14 @@ export class AdbDevice implements Device {
       const pressDuration = 50 + Math.floor(Math.random() * 101); // 50-150ms
       await this.execAdb(
         `"${getAdbPath()}" -s ${this.deviceId} shell input swipe ${tx} ${ty} ${tx} ${ty} ${pressDuration}`,
-        `按压 (${x},${y})→(${tx},${ty}) dur=${pressDuration}`
+        `按压 (${x},${y})→(${tx},${ty}) dur=${pressDuration}`,
+        FAST_EXEC_TIMEOUT_MS
       );
     } else {
       await this.execAdb(
         `"${getAdbPath()}" -s ${this.deviceId} shell input tap ${tx} ${ty}`,
-        `点击 (${x},${y})→(${tx},${ty})`
+        `点击 (${x},${y})→(${tx},${ty})`,
+        FAST_EXEC_TIMEOUT_MS
       );
     }
   }
@@ -440,12 +491,14 @@ export class AdbDevice implements Device {
       const pressDuration = 50 + Math.floor(Math.random() * 101); // 50-150ms
       await this.execAdb(
         `"${getAdbPath()}" -s ${this.deviceId} shell input swipe ${x} ${y} ${x} ${y} ${pressDuration}`,
-        `范围按压 (${x1},${y1})-(${x2},${y2})→(${x},${y}) dur=${pressDuration}`
+        `范围按压 (${x1},${y1})-(${x2},${y2})→(${x},${y}) dur=${pressDuration}`,
+        FAST_EXEC_TIMEOUT_MS
       );
     } else {
       await this.execAdb(
         `"${getAdbPath()}" -s ${this.deviceId} shell input tap ${x} ${y}`,
-        `范围点击 (${x1},${y1})-(${x2},${y2})→(${x},${y})`
+        `范围点击 (${x1},${y1})-(${x2},${y2})→(${x},${y})`,
+        FAST_EXEC_TIMEOUT_MS
       );
     }
   }
@@ -493,7 +546,8 @@ export class AdbDevice implements Device {
     if (singleShot) {
       await this.execAdb(
         `"${getAdbPath()}" -s ${this.deviceId} shell input swipe ${sx1} ${sy1} ${sx2} ${sy2} ${jitteredDuration}`,
-        `单次滑动 (${x1},${y1})→(${x2},${y2}) dur=${jitteredDuration}`
+        `单次滑动 (${x1},${y1})→(${x2},${y2}) dur=${jitteredDuration}`,
+        FAST_EXEC_TIMEOUT_MS
       );
       return;
     }
@@ -503,7 +557,8 @@ export class AdbDevice implements Device {
       if (!this.randConfig.enabled) {
         await this.execAdb(
           `"${getAdbPath()}" -s ${this.deviceId} shell input swipe ${sx1} ${sy1} ${sx2} ${sy2} ${jitteredDuration}`,
-          `滑动 (${x1},${y1})→(${x2},${y2}) dur=${jitteredDuration}`
+          `滑动 (${x1},${y1})→(${x2},${y2}) dur=${jitteredDuration}`,
+          FAST_EXEC_TIMEOUT_MS
         );
         return;
       }
@@ -518,7 +573,8 @@ export class AdbDevice implements Device {
         const ny = Math.round(sy1 + (sy2 - sy1) * t + (Math.random() * 2 - 1) * 7);
         await this.execAdb(
           `"${getAdbPath()}" -s ${this.deviceId} shell input swipe ${cx} ${cy} ${nx} ${ny} ${segDuration}`,
-          `滑动段${i}/${segments} (${cx},${cy})→(${nx},${ny}) dur=${segDuration}`
+          `滑动段${i}/${segments} (${cx},${cy})→(${nx},${ny}) dur=${segDuration}`,
+          FAST_EXEC_TIMEOUT_MS
         );
         cx = nx;
         cy = ny;
@@ -542,7 +598,8 @@ export class AdbDevice implements Device {
 
       await this.execAdb(
         `"${getAdbPath()}" -s ${this.deviceId} shell input swipe ${cx} ${cy} ${nx} ${ny} ${segDuration}`,
-        `贝塞尔滑动段${i}/${segments} (${cx},${cy})→(${nx},${ny}) dur=${segDuration}`
+        `贝塞尔滑动段${i}/${segments} (${cx},${cy})→(${nx},${ny}) dur=${segDuration}`,
+        FAST_EXEC_TIMEOUT_MS
       );
       cx = nx;
       cy = ny;
@@ -649,7 +706,7 @@ export class AdbDevice implements Device {
       } catch { /* 兜底清理，失败也只能继续 */ }
       // 退回普通滑动而不是抛错：调用方多是长时间无人值守的循环（如螺旋搜索），
       // 一次瞬时断连不该让整个任务崩掉。swipe() 内部有重连和分段兜底，更耐用。
-      console.log(`[ADB] 拟人滑动失败，回退普通滑动: ${(e as Error).message}`);
+      this.diag(`[ADB] 拟人滑动失败，回退普通滑动: ${(e as Error).message}`);
       await this.swipe(x1, y1, x2, y2, duration);
     }
   }
@@ -944,10 +1001,20 @@ export class AdbDevice implements Device {
    */
   async releaseHold(): Promise<void> {
     if (this.holdProcess) {
-      // 等待 ADB 进程退出（swipe 在设备端自然结束、手指释放）
+      // 等待 ADB 进程退出（swipe 在设备端自然结束、手指释放）。
+      // spawn 进程同样没有 exec 超时兜底，adb 通道假死时 close 永远不来，
+      // 这里加超时强杀，避免任务在"松手"这一步无限挂起。
       if (this.holdProcess.exitCode === null) {
         await new Promise<void>((resolve) => {
-          this.holdProcess!.once('close', () => resolve());
+          const timer = setTimeout(() => {
+            this.diag(`[ADB] 释放按住手势超时 ${FAST_EXEC_TIMEOUT_MS / 1000}s，强制结束 adb 进程`);
+            this.holdProcess?.kill();
+            resolve();
+          }, FAST_EXEC_TIMEOUT_MS);
+          this.holdProcess!.once('close', () => {
+            clearTimeout(timer);
+            resolve();
+          });
         });
       }
       this.holdProcess = null;
