@@ -1,5 +1,20 @@
+import * as fs from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { licenseService } from './LicenseService';
 import * as storage from './LicenseStorage';
+import { __setTicketPathForTesting } from './ticket';
+
+// 用临时目录隔离 ticket.json：本套件 mock 了 stored.fingerprint，若指向真实 home，
+// resolveTicketState 会因 fp 不匹配删除开发者真实的票据文件。
+let ticketDir: string;
+beforeAll(() => {
+  ticketDir = fs.mkdtempSync(join(tmpdir(), 'slg-license-ticket-rc-'));
+  __setTicketPathForTesting(join(ticketDir, 'ticket.json'));
+});
+afterAll(() => {
+  try { fs.rmSync(ticketDir, { recursive: true, force: true }); } catch { /* ignore */ }
+});
 
 describe('时钟异常后的自愈', () => {
   afterEach(() => {

@@ -184,8 +184,18 @@ describe('getStatus / getStatusSync 票据三态（离线）', () => {
   });
 
   test('无票据且超过截止日 → activated:false + isExpired:true + authServiceUnavailable:true', async () => {
-    await saveLicense(makeStored() as any);
-    jest.spyOn(Date, 'now').mockReturnValue(LEGACY_LICENSE_ALLOWED_UNTIL + DAY);
+    const now = Date.now();
+    // 墙钟仍在允许期内，但服务端可信时间（serverNowAt 锚点）已过截止日：
+    // 验证截止日判定用的是 trustedNow，而非可被回拨的 Date.now()。
+    await saveLicense(
+      makeStored({
+        serverNowAt: LEGACY_LICENSE_ALLOWED_UNTIL + DAY,
+        serverNowLocalAt: now,
+        lastVerifiedAt: now,
+      }) as any
+    );
+    // 可信时间越过墙钟会同时触发时钟回拨自愈心跳，这里拦截以避免真实网络请求
+    jest.spyOn(licenseService, 'heartbeat').mockResolvedValue({ success: false, isOffline: true } as any);
 
     const status = await licenseService.getStatus();
 
@@ -243,6 +253,64 @@ describe('getStatus / getStatusSync 票据三态（离线）', () => {
     const syncNoTicket = licenseService.getStatusSync();
     expect(syncNoTicket.activated).toBe(true);
     expect(syncNoTicket.tier).toBe('pro');
+  });
+
+  test('坏签名票据 → 被删除并按无票据处理', async () => {
+    await saveLicense(makeStored({ tier: 'basic' }) as any);
+
+    // 用另一把私钥签发（kid 仍是已知的 k1）→ 验签失败 bad_sig
+    const foreign = crypto.generateKeyPairSync('ed25519');
+    const now = Date.now();
+    const payload = { v: 1, kid: 'k1', codeId: 7, fp: FP_HASH, tier: 'pro', iat: now, exp: now + DAY };
+    const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+    const sig = crypto
+      .sign(null, Buffer.from(payloadB64, 'utf8'), foreign.privateKey)
+      .toString('base64url');
+    writeTicket(`v1.${payloadB64}.${sig}`, payload.exp, 'k1');
+
+    const status = await licenseService.getStatus();
+
+    expect(fs.existsSync(TICKET_FILE)).toBe(false);
+    expect(status.activated).toBe(true);
+    expect(status.tier).toBe('basic');
+  });
+
+  test('未知 kid 票据 → 被删除并按无票据处理', async () => {
+    await saveLicense(makeStored({ tier: 'basic' }) as any);
+
+    const t = makeSignedTicket({ tier: 'pro', exp: Date.now() + DAY, kid: 'k9' });
+    writeTicket(t.ticket, t.exp, 'k9');
+
+    const status = await licenseService.getStatus();
+
+    expect(fs.existsSync(TICKET_FILE)).toBe(false);
+    expect(status.activated).toBe(true);
+    expect(status.tier).toBe('basic');
+  });
+
+  test('getStatusSync()：票据过期 → activated:true + isOffline:true + 票据 tier', async () => {
+    await saveLicense(makeStored({ tier: 'basic' }) as any);
+    storeTicket('pro', Date.now() - 3600_000);
+
+    const sync = licenseService.getStatusSync();
+
+    expect(sync).toEqual({ activated: true, isExpired: false, isOffline: true, tier: 'pro' });
+  });
+
+  test('getStatusSync()：无票据且可信时间超过截止日 → activated:false + tier basic', async () => {
+    const now = Date.now();
+    // 墙钟仍在允许期内，但 serverNowAt 锚点已过截止日
+    await saveLicense(
+      makeStored({
+        serverNowAt: LEGACY_LICENSE_ALLOWED_UNTIL + DAY,
+        serverNowLocalAt: now,
+        lastVerifiedAt: now,
+      }) as any
+    );
+
+    const sync = licenseService.getStatusSync();
+
+    expect(sync).toEqual({ activated: false, isExpired: true, isOffline: false, tier: 'basic' });
   });
 
   test('时钟回拨场景：evaluateLicense 返回 clockRollback 时状态按回拨处理', async () => {

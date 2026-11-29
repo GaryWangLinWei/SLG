@@ -24,8 +24,23 @@ jest.mock('../../core/license', () => ({
   },
 }));
 
+import * as fs from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { taskService } from './TaskService';
 import { pluginService } from './PluginService';
+import { __setTicketPathForTesting } from '../../core/license/ticket';
+
+// 隔离 ticket.json：TaskService 通过 getStatusSync 读取许可证状态，避免测试
+// 因 mock 指纹不匹配而触及（并删除）开发者真实的 ~/.slg-automation/ticket.json。
+let ticketDir: string;
+beforeAll(() => {
+  ticketDir = fs.mkdtempSync(join(tmpdir(), 'slg-task-watchdog-ticket-'));
+  __setTicketPathForTesting(join(ticketDir, 'ticket.json'));
+});
+afterAll(() => {
+  try { fs.rmSync(ticketDir, { recursive: true, force: true }); } catch { /* ignore */ }
+});
 
 type RunActionArgs = [string, string, Record<string, any>, () => void, (msg: string) => void];
 

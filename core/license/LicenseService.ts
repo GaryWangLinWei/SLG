@@ -2,7 +2,7 @@ import { LicenseStatus, ActivationResult, HeartbeatResult, StoredLicenseData } f
 import { loadLicense, loadLicenseSync, saveLicense, clearLicense } from './LicenseStorage';
 import { generateFingerprint, verifyFingerprint, verifyFingerprintSync } from './DeviceFingerprint';
 import { evaluateLicense, ClockReading } from './clockTrust';
-import { readTicket, verifyTicket, clearTicket, fingerprintHash, TicketTier } from './ticket';
+import { readTicket, verifyTicket, clearTicket, fingerprintHash, TICKET_PATH, TicketTier } from './ticket';
 import { performance } from 'perf_hooks';
 import { existsSync, unlinkSync } from 'fs';
 import { join } from 'path';
@@ -52,8 +52,9 @@ class LicenseService {
   private resolveTicketState(fpHash: string, trustedNow: number): TicketState {
     const storedTicket = readTicket();
     if (!storedTicket) {
-      // 文件缺失或损坏/被截断：清掉可能残留的坏文件（缺失时 clearTicket 幂等）
-      clearTicket();
+      // 区分“文件不存在”和“文件损坏/被截断”：只在文件确实存在时删除，
+      // 避免每个 getStatusSync tick 都对缺失文件触发一次 ENOENT unlink。
+      if (existsSync(TICKET_PATH)) clearTicket();
       return { state: 'none' };
     }
 
@@ -106,28 +107,45 @@ class LicenseService {
         });
     }
 
+    // 各分支共用的元信息（不含随分支变化的 isExpired/isOffline/grace 字段）
     const common = {
       expiresAt: stored.expiresAt,
       clockRollback: evalResult.clockRollback,
       trustedNow: evalResult.trustedNow,
-      graceRemainingMinutes: evalResult.isOffline ? 0 : Math.ceil(evalResult.graceRemainingMs / 60000),
       deviceFingerprint: stored.fingerprint,
       lastUnboundAt: stored.lastUnboundAt,
     };
 
     // 3) 票据三态：有效 → 在线；过期 → 已激活但离线超限（tier 仍取票据）；无/坏 → 旧逻辑
     //    指纹已通过校验，stored.fingerprint 即当前设备指纹，直接派生票据 fp 绑定值。
+    //    graceRemainingMinutes 按分支给出：有票据时不依赖旧 evalResult（避免 isOffline 与
+    //    grace 自相矛盾）；只有旧格式分支才沿用原有的“可信流逝”宽限计算。
     const ticket = this.resolveTicketState(fingerprintHash(stored.fingerprint), evalResult.trustedNow);
     if (ticket.state === 'valid') {
-      return { activated: true, isExpired: false, isOffline: false, tier: ticket.tier, ...common };
+      return {
+        activated: true,
+        isExpired: false,
+        isOffline: false,
+        tier: ticket.tier,
+        graceRemainingMinutes: 0,
+        ...common,
+      };
     }
     if (ticket.state === 'expired') {
-      return { activated: true, isExpired: false, isOffline: true, tier: ticket.tier, ...common };
+      return {
+        activated: true,
+        isExpired: false,
+        isOffline: true,
+        tier: ticket.tier,
+        graceRemainingMinutes: 0,
+        ...common,
+      };
     }
 
     // 4) 无票据/坏票据：旧格式允许期内走现有指纹+有效期逻辑（tier 取本地）；
     //    超过截止日 → 本地推断“授权服务不可用”，提示重试/联系客服（不是“请先激活”）。
-    if (Date.now() >= LEGACY_LICENSE_ALLOWED_UNTIL) {
+    //    截止日判定用可信时间（trustedNow），防止把墙钟回拨到允许期内绕过迁移。
+    if (evalResult.trustedNow >= LEGACY_LICENSE_ALLOWED_UNTIL) {
       return { activated: false, isExpired: true, isOffline: false, authServiceUnavailable: true };
     }
 
@@ -136,6 +154,7 @@ class LicenseService {
       isExpired: evalResult.isExpired,
       isOffline: evalResult.isOffline,
       tier: stored.tier || 'basic',
+      graceRemainingMinutes: evalResult.isOffline ? 0 : Math.ceil(evalResult.graceRemainingMs / 60000),
       ...common,
     };
   }
@@ -165,7 +184,7 @@ class LicenseService {
       return { activated: true, isExpired: false, isOffline: true, tier: ticket.tier };
     }
 
-    if (Date.now() >= LEGACY_LICENSE_ALLOWED_UNTIL) {
+    if (evalResult.trustedNow >= LEGACY_LICENSE_ALLOWED_UNTIL) {
       return { activated: false, isExpired: true, isOffline: false, tier: 'basic' };
     }
 
