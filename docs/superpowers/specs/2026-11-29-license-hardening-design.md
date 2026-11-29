@@ -9,7 +9,7 @@
 
 - `core/license/LicenseService.ts:11` 的授权服务地址是 `http://106.15.11.158:3456`，明文 HTTP，且可被 `AUTH_SERVER_URL` 环境变量覆盖；服务端响应没有任何签名。起一个假授权服务即可无限激活。
 - `core/license/LicenseStorage.ts:13-27` 的 `license.json` 用 `scrypt(本机指纹, 硬编码盐)` 做 AES-GCM，密钥完全可在客户端推导；照着算法加密一份 `tier:"pro", expiresAt:2099` 即可伪造。
-- `server/middleware/licenseGuard.ts` 只校验"已激活/未过期/未超离线宽限"，**完全不校验 tier**；`tier` 只在前端 `isHomeLoop.ts:277-279` 的 `isFeatureLocked` 里当 UI 锁用。基础版可以直接跑全部 PRO 功能。
+- `server/middleware/licenseGuard.ts` 只校验"已激活/未过期/未超离线宽限"，**完全不校验 tier**；`tier` 只在前端 `web/src/home/useHomeLoop.ts:278` 的 `isFeatureLocked` 里当 UI 锁用（PRO 是 5 个功能 id：`gemGather/autoSwitchAccount/joinRally/shareGem/attackBarbarian`，对应下面要锁的多个人口 action）。基础版可以直接跑全部 PRO 功能。
 - `tsc` 产物未混淆、注释保留，`templates/models/traineddata` 通过 extraResources 明文随包分发，所以"解包改包"也几乎零成本。
 
 没有拿到破解样本，按最坏情况（对方可能已解包读源码、甚至能重建构建）设计。本方案**不承诺阻止**有源码的人，目标是：
@@ -44,10 +44,10 @@
 
 ## 3. 约束
 
-- 客户端（Electron 42 / Node 22）与本地 Koa 后端打包在同一个 exe；授权服务 `server-auth/` 独立部署（docker-compose，端口 3456，宿主机 `106.15.11.158`）。
+- 客户端（Electron 42；内置 Node 版本以发行版为准，Ed25519 在 Node ≥12 即可用）与本地 Koa 后端打包在同一个 exe；授权服务 `server-auth/` 独立部署在 `106.15.11.158`，**线上运行方式是 pm2 + ts-node 源码**（`start.sh` 里 `set -a; source /root/.slg-auth.env; set +a` 注入环境变量，`pm2 restart slg-auth` 生效）。仓库里的 `docker-compose.yml` 不是线上运行方式，不能按它设计密钥注入。
 - 官网 `slgbot.com` 与授权服务同机，nginx/1.18.0 已提供 HTTPS（证书有效）。子域名/证书/备案都不需要新增。
 - 现有 `license.json`（AES-GCM）保存着服务端签发的 JWT（`HeartbeatService.generateToken`，有效期 1 年），是迁移的唯一凭据。
-- 老客户端（≤1.3.7）写死 `http://106.15.11.158:3456`，服务端必须继续提供该入口。
+- 老客户端（≤1.3.7）默认走 `http://106.15.11.158:3456`（支持 `AUTH_SERVER_URL` 覆盖），服务端必须继续提供该入口。
 - 现有离线宽限 12 小时（`LicenseService.GRACE_PERIOD`）；客户端已有防时钟回拨的 `core/license/clockTrust.ts`。
 - 离线策略（本方案定为）：**持有效票据的用户，离线容忍 = 票据有效期（≤7 天）；无票据的旧格式用户维持现状 12 小时**。票据到期后报"离线超限"，不报"未激活"。
 - `server-auth` 依赖 `jsonwebtoken`，该库不支持 EdDSA；为避免引入新依赖，票据签名直接用 `node:crypto` 的 Ed25519 原语。
@@ -106,13 +106,15 @@ payload 字段：
 
 ### 5.2 密钥管理
 
-- 服务端环境变量：
-  - `LICENSE_TICKET_PRIVATE_KEY`：Ed25519 私钥 PEM（base64 单行，注入 docker-compose/.env，**不入库**）；
+- 服务端环境变量（**注入方式按现有 pm2 流程**：写入 VPS `/root/.slg-auth.env`，`chmod 600`，由 `start.sh` 的 `set -a; source …; set +a` 载入，`pm2 restart slg-auth` 生效；不要把私钥写进 `start.sh`、仓库或聊天记录）：
+  - `LICENSE_TICKET_PRIVATE_KEY`：Ed25519 私钥 PEM（base64 单行）；
   - `LICENSE_TICKET_KID`：当前签名密钥 id，默认 `k1`；
   - `LICENSE_TICKET_TTL_HOURS`：默认 168（7 天）。
 - 客户端 `core/license/ticketKeys.ts` 内置公钥表 `[{ kid: 'k1', publicKeyPem }]`，支持多把（轮换用）。
 - 轮换流程：客户端先发一版"同时认旧+新公钥"的版本 → 服务端切换 `KID` 与私钥 → 老客户端随版本自然淘汰后再删旧公钥。
-- 私钥丢失 = 无法签发新票据（正版用户票据最多 7 天后陆续失效）；因此私钥需离线备份，备份方式由实现者按运维规范落文档。
+- **启动时的私钥处理**：未配置 → 打印醒目警告并保持 `isEnabled()=false`（老客户端的激活/心跳不受影响）；**配置了但解析失败 → 直接启动失败（fail-fast）**，避免"看起来在跑、票据签发全是空"的静默故障。
+- **签发率告警**：服务端统计"最近 1 小时激活+心跳成功次数"和"票据签发次数"；后者为 0 而前者 > 0 持续 10 分钟即打错误日志/告警。这条是 §5.7 硬截止日的前置保障。
+- 私钥丢失 = 无法签发新票据（正版用户票据最多 7 天后陆续失效）；因此私钥需离线备份（与 `/root/.slg-auth.env` 分开保存），备份流程由运维规范落文档。
 - 私钥泄露 = 攻击者可自签票据；一旦确认泄露，立即轮换并缩短 TTL。
 
 ### 5.3 服务端接口（`server-auth/`）
@@ -121,41 +123,46 @@ payload 字段：
 
 `routes/auth.ts` 改动（全部向后兼容，老客户端忽略新增字段）：
 
-- `POST /api/auth/activate`：响应增加 `ticket`、`ticketExpiresAt`（签发失败时省略字段并记错误日志，激活本身仍成功）。
+- `POST /api/auth/activate`：响应增加 `ticket`、`ticketExpiresAt`（签发失败时省略字段并记错误日志，激活本身仍成功）。**票据必须在邀请码事务完成之后、重新 `SELECT expires_at` 再签**——邀请奖励是事务内 `UPDATE ... SET expires_at = expires_at + bonus`（`ActivationCodeService.processInviteCode`），用请求开头的 `result.expiresAt` 会短算 3 天。
 - `POST /api/auth/heartbeat`：同上。
-- 新增 `POST /api/auth/ticket`：鉴权与 heartbeat 完全一致（`Bearer JWT` + `fingerprint`），只回 `{ success, ticket, ticketExpiresAt, serverNow, tier }`；供客户端在启动时静默换票、以及票据临近过期时刷新。
+- 新增 `POST /api/auth/ticket`：鉴权与 heartbeat 同一套校验（`Bearer JWT` + `fingerprint`），只回 `{ success, ticket, ticketExpiresAt, serverNow, tier }`。**该端点只验签、不写 `heartbeat_logs`、不刷新 `last_heartbeat_at`**（否则客户端每次换票都会抬高"活跃设备"统计）；活跃度仍由每小时心跳维护。复用 `verifyAndHeartbeat` 时需要把"写库"拆成可选参数，或抽一个只读校验函数。
 - `preview` / `unbind` / admin 路由不变。
 - 校验条件不变：码存在、`status='used'`、未过期、设备绑定匹配（`HeartbeatService.verifyAndHeartbeat` 的现有逻辑直接复用）。
 - **票据签发失败的语义**：只要激活码本身有效，激活/心跳仍返回成功（老字段不变），只是不带 `ticket`。客户端据此继续用旧授权，不会因为签发故障被踢下线。
 
-配置（`server-auth/config.ts`）：新增上述三个环境变量的读取与默认值；未配置私钥时打印醒目警告。
+配置（`server-auth/config.ts`）：新增上述三个环境变量的读取与默认值；未配置私钥时打印醒目警告（解析失败按 §5.2 fail-fast）。
 
 ### 5.4 客户端校验与迁移（`core/license/`）
 
-- `types.ts`：`StoredLicenseData` 增加 `ticket?: string`、`ticketExpiresAt?: number`、`ticketKid?: string`。
-- 新增 `ticket.ts`：`verifyTicket(ticket, ownFingerprintHash)` → `{ ok, tier, exp, reason }`。
-- `LicenseService.getStatus()` 按**三态**处理（这是本方案的关键裁决，避免"一次网络抖动锁死正版用户"）：
+- **存储（改：票据不放进 `license.json`）**：票据单独存 `~/.slg-automation/ticket.json`（明文）。理由：
+  - `LicenseStorage.ts:50-57` 解密失败会把文件写成空串，磁盘半写一次就把票据一起清掉，截止日后等于强制重新激活；
+  - 票据是签名自证的，明文不降低安全性（`fp` 绑定本机，拷到别的机器验不过）；
+  - `getStatusSync()` 可以直接用同步 `crypto.verify` 验签，**不需要 §5.4 旧稿的"缓存快照"**，也避开 `server/index.ts:97` 的 `licenseService.init()` 是 fire-and-forget（未 await）留下的空窗，以及本地 server 进程与 Electron 主进程两份缓存不一致的问题。
+- 新增 `ticket.ts`：`readTicket()` / `writeTicket()` / `verifyTicket(ticket, ownFingerprintHash)` → `{ ok, tier, exp, reason }`。
+- `LicenseService.getStatus()` 按**三态**处理（本方案的关键裁决，避免"一次网络抖动锁死正版用户"）：
 
 | 本地状态 | 判定 | tier 来源 | 是否触发换票 |
 | --- | --- | --- | --- |
 | 票据存在且验签通过、`exp > trustedNow` | `activated: true`，`isOffline: false` | 票据载荷 | 距过期 < 24h 时刷新 |
 | 票据存在、验签通过、`exp ≤ trustedNow` | `activated: true`，**`isOffline: true`（离线超限）** | 票据载荷（过期后仍知道 tier，UI 不上锁） | 是 |
-| 无票据，或票据验签失败（坏签名/fp 不符/格式错/文件被截断） | 处于旧格式允许期 → 走现有指纹+有效期逻辑（**不改进程内已有的 activated 判定、不清空许可证**）；超过允许期 → `activated: false` | 旧格式允许期内取本地 `tier`（fail-open，过渡期代价）；超过允许期不适用 | 是（后台静默换票） |
+| 无票据，或票据验签失败（坏签名/fp 不符/格式错/文件被截断） | 删掉坏票据文件，按"无票据"处理：处于旧格式允许期 → 走现有指纹+有效期逻辑（不清空 `license.json`）；超过允许期 → `activated: false` | 旧格式允许期内取本地 `tier`（fail-open，过渡期代价）；超过允许期不适用 | 是（后台静默换票） |
 
 - 把"票据验签失败"与"无票据"同处理，是为了容忍磁盘损坏/半写文件；过渡期内的安全性等同于现状，截止日后伪造/篡改一律失效。
+- **换票去抖**：`getStatus()` 被 `licenseGuard` 每个 API 请求调用（`server/middleware/licenseGuard.ts:29`），"距过期 <24h 就刷新"必须加一个 in-flight 布尔闸（复用现有 `recoveryInProgress` 的写法），同一时刻最多一个换票请求；换票失败后按 5 分钟退避，否则临近过期会变成每请求一次心跳。
 - `activate()` / `heartbeat()`：响应带票据就保存；`heartbeat` 网络失败**不得清票据**。
 - **401 处理规则（覆盖现有风险）**：现有 `heartbeat()` 在 401 时调 `clearLicense()`（`LicenseService.ts:249-252`），改造后只在"服务端明确返回许可证无效（`无效的许可证`/`许可证已过期`/`设备不匹配`）**且**本地票据也已过期"时清除；网络错误、5xx、超时、票据签发故障一律保留本地状态。新端点 `/api/auth/ticket` 的失败绝不触发清除。
-- 同步路径（停止回调等）：`getStatusSync()` 读内存中"最后一次异步验签结果"的缓存快照（`{ tier, exp }`），按可信时间判断 `exp`；缓存为空则按旧格式逻辑处理。缓存由每次异步 `getStatus()` / 心跳刷新。
+- **HTTPS→http 回退的判定必须写死**：只有"网络错误 / 连接超时 / HTTP 404 / HTTP 5xx / 响应不是 JSON"才回退到 `http://106.15.11.158:3456`；HTTP 400/401 属于服务端明确拒绝，**不回退**。否则回滚时删掉 nginx location，官网返回 404/HTML，`response.json()` 解析失败但 `fetch` 成功，客户端会以为"服务端拒绝"而不回退。
 - 地址解析（**授权、题库/豆包中转、远程控制三份基址要拆开，不要共用一个常量**）：
-  - `LICENSE_BASE_URL`（`core/license/`、`quizMaster`、`DoubaoRelayClient`）：默认 `https://slgbot.com/authsvc`，优先 HTTPS，网络层失败回退 `http://106.15.11.158:3456`（仅本版）；
-  - `REMOTE_BASE_URL`（`electron/main.ts` 的 WS 地址、`server/routes/remote.ts` 的密码接口）：**保持现状 `http://106.15.11.158:3456`**，本版不动。远程 WS 若走 HTTPS 需要 nginx 补 `Upgrade/Connection` 并且放宽 `proxy_read_timeout`，属于独立改动，且明文通道的安全影响已记入 §5.11。
+  - `LICENSE_BASE_URL`（`core/license/`、`quizMaster`、`DoubaoRelayClient`）：默认 `https://slgbot.com/authsvc`，优先 HTTPS，按上一条规则回退（仅本版）；
+  - `REMOTE_BASE_URL`（`electron/main.ts` 的 WS 地址、`server/routes/remote.ts` 的密码接口、`web/src/api/remote.ts` 的远程 API）：**保持现状 `http://106.15.11.158:3456`**（`web/src/api/remote.ts:6` 已有 `VITE_AUTH_URL` 覆盖），本版不动。远程 WS 若走 HTTPS 需要 nginx 补 `Upgrade/Connection` 并放宽 `proxy_read_timeout`，属于独立改动；明文通道的安全影响已记入 §5.11。
+  - 另有一处硬编码未覆盖：`web/src/App.tsx:175` 的邀请码接口直接写死 `http://106.15.11.158:3456`，**没有环境变量覆盖**，本版不改，但记入 §5.11 的"已知未覆盖"。
   - 环境变量覆盖保留（有签名后，指向假服务器不再能签发有效票据）。
 
 ### 5.5 本地后端 tier 强制（`server/`）
 
 新增共享映射 `core/license/actionTiers.ts`：`ACTION_TIER: Record<string, 'free' | 'pro'>`。
 
-PRO（与前端 `PRO_FEATURES` 一一对应）：
+PRO（覆盖前端 5 个 PRO 功能对应的**入口动作**；不是与 feature id 一一对应——一个功能可能对应多个 action）：
 
 ```
 gem-gather, gem-gather-focus, share-gem, gather-shared-gem,
@@ -177,13 +184,15 @@ check-game-running, detect-barbarian, solve-captcha, ensure-bottom-bar, …
 ```
 
 > 说明：`clear-shared-gem-pool` 在每次"开始运行"时无条件创建（`useHomeLoop.startAllImpl`），`read-gem-count`/`read-queue-overview` 被多个循环共用，因此按"入口动作锁能力、内部管线放行"的原则处理。未列入表的 action 一律视为 `free`，避免误伤。
+>
+> **防漏锁的快照测试**：新增断言"`plugins/rok/index.ts` 的 action id 全集 == `ACTION_TIER` 的键集"，将来新增 action 必须先归类，否则测试失败。否则新 PRO 动作会静默漏锁。
 
 拦截点（**收口在 `TaskService.createTask`**，它同时被 HTTP 路由和远程 WS 调用）：
 
-- 远程入口 `server/services/RemoteContextService.ts:97` 直接调 `taskService.createTask`，**不经过** `server/routes/tasks.ts`；只按文档在路由层加校验会漏掉手机远程下发的 PRO 动作。因此校验放在 `TaskService.createTask` 内（它目前是同步方法，用 `licenseService` 的同步缓存快照判断 tier，见 §5.4）。
+- 远程入口 `server/services/RemoteContextService.ts:66-77` 已经做了激活/过期/离线的三态校验，**缺的只有 tier**；它在 `:97` 直接调 `taskService.createTask`，不经过 `server/routes/tasks.ts`。因此 tier 校验放在 `TaskService.createTask` 内（该方法目前是同步的，用 §5.4 的同步验签结果判断）。
 - `POST /api/tasks` 创建时把 `LICENSE_TIER_REQUIRED` 映射为 `403 { success:false, error:'LICENSE_TIER_REQUIRED', actionId, requiredTier:'pro' }`；`POST /api/tasks/:id/run` 再判一次（防"先创建、后降级"）。
 - 远程 WS 入口捕获同一错误，按远程协议回一条可读错误（"该功能需要 Pro 授权"），不创建任务。
-- 前端：`server/routes/tasks.ts` 的 403 会让 `web/src/api/client.ts` 抛 `ApiError`，而 `guardedCreateTask` 不吞错。需要在首页调度里捕获 `LICENSE_TIER_REQUIRED`：记一条日志、跳过该动作，**不要让它打断整轮循环**；UI 仍由 `isFeatureLocked` 提前上锁。
+- 前端 403 传导（**不要改 ~30 个调用点**）：`useHomeLoop.ts:1085` 已经有统一的 `createTask = guardedCreateTask(...)` 包装，29 处调用都走它（另有 4 处直接 `api.tasks.create` 用于非循环场景）。在这个包装里捕获 `ApiError`，把 `LICENSE_TIER_REQUIRED` 转成 `{ success: false, error }` 返回，现有 `if (createResult.success)` 分支就会自然跳过并记日志，不会打断整轮循环；不要在每个调用点各自处理（现有错误处理形态各异，有 `catch {}` 吞错的）。
 - `GET`、`stop-by-account`、`/api/logs`、`/api/license` 不拦。
 - 前端：`isPro` 继续读 `/api/license/status` 的 `status.tier`，该字段改由票据载荷提供；UI 锁行为不变，只是不再可信。
 
@@ -192,21 +201,30 @@ check-game-running, detect-barbarian, solve-captcha, ensure-bottom-bar, …
 在 `slgbot.com` 现有 443 server 块内新增：
 
 ```nginx
-location /authsvc/ {
-    proxy_pass http://127.0.0.1:3456/;
+# 只映射授权与题库/豆包中转，不要把 admin/updates 也挂到域名下
+location /authsvc/api/ {
+    proxy_pass http://127.0.0.1:3456/api/;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_read_timeout 60s;
-    client_max_body_size 1m;
+    # 答题中继带截图 base64（服务端 jsonLimit 已放到 8mb），1m 会 413
+    client_max_body_size 8m;
+}
+location = /authsvc/health {
+    proxy_pass http://127.0.0.1:3456/health;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
 }
 ```
 
 - 客户端调用 `https://slgbot.com/authsvc/api/auth/*`，nginx 去掉 `/authsvc/` 前缀转发到 3456。
+- **请求体上限必须对齐全链路**：`core/llm/DoubaoRelayClient.ts:39-45` 把截图转 JPEG(q80) 后 base64 上送（源码注释"PNG 2-3MB，转 JPEG 缩到几百 KB"），base64 再 +33%，服务端 `server-auth/index.ts:47` 的 `jsonLimit` 是 `8mb`。nginx 用 `1m` 会对正常答题请求随机 413，因此对齐 8m。
 - 该 location 只服务授权与题库/豆包中转这类短请求；**远程控制 WS 本版不迁移**（见 §5.4 的 `REMOTE_BASE_URL`），所以不需要 `Upgrade`/长超时配置。
-- `3456:3456` 的 docker 端口映射保持不变，供老客户端直连与远程 WS 使用。
+- 授权服务继续以 pm2 监听 `0.0.0.0:3456`（线上方式，见 §3），供老客户端直连与远程 WS 使用；仓库里的 compose 映射仅备用。
+- **反代后要恢复真实 IP**：本地 `server/index.ts` 没有设 `app.proxy`，经 nginx 后 `ctx.ip` 会变成 `127.0.0.1`，§5.8 按 IP 记审计会失真。注意——`app.proxy` 影响的是**本地 Koa**（远程下发时记的 IP 来自旧链路，不受 nginx 影响）；授权服务的审计 IP 修复点在 `server-auth/index.ts`（开 `app.proxy = true` 或直接读 `X-Real-IP`），实现者在两侧各确认一次。
 - 可选：加 `limit_req` 限制 `/authsvc/api/auth/activate` 的暴力尝试；具体参数留给实现者按现有 nginx 配置风格定。
 
 ### 5.7 灰度、旧格式下线与回滚
@@ -229,9 +247,11 @@ location /authsvc/ {
 
 ### 5.8 观测
 
-- 服务端：每次签发/拒绝记一行结构化日志（`codeId`、`kid`、`reason`、`ip`）；按天统计"无票据的 heartbeat 次数"用于判断老客户端占比。
+- **心跳请求必须带版本与票据标志**：现在 `POST /api/auth/heartbeat` 的请求体只有 `{ fingerprint }`（`LicenseService.heartbeat`），服务端无法区分"老客户端"和"新客户端但没拿到票据"。请求体增加 `clientVersion`（如 `1.3.8`）与 `hasTicket`（布尔，老客户端不带）；文档与 §5.9 的迁移率都依赖这两个字段。
+- 服务端：每次签发/拒绝记一行结构化日志（`codeId`、`kid`、`reason`、`ip`、`clientVersion`）；按天统计"无票据的 heartbeat 次数"。
 - 客户端：票据校验失败时记录原因（`bad_sig` / `expired` / `fp_mismatch` / `no_ticket`），随任务日志输出；不上报外网。
 - 迁移成功率 = 票据心跳 /（票据心跳 + 无票据心跳）。
+- 灰度门的硬条件（写进发布检查单）：**旧格式截止日前，票据签发率 > 99%，且连续 3 天无 `bad_sig` 类投诉**；不满足就推迟截止日。
 
 ### 5.9 测试
 
@@ -239,12 +259,18 @@ location /authsvc/ {
 
 - 签/验往返；篡改 payload 任一段 → 验签失败；`exp` 过期 → 失败；未知 `kid` → 失败。
 - 密钥轮换：旧 kid 票据在保留期内仍通过。
-- 路由：activate/heartbeat 响应带 ticket；未配置私钥时不带但激活成功。
+- 路由：activate/heartbeat 响应带 ticket；未配置私钥时不带但激活成功；私钥配置了但解析失败 → 启动抛错。
+- 邀请奖励：带 `inviteCode` 激活时，票据 `exp` 使用的是事务后延长过的到期时间（与响应 `expiresAt` 一致，不多不少 3 天）。
+- `/api/auth/ticket` 不写 `heartbeat_logs`、不改 `last_heartbeat_at`。
+- 签发率告警：只有流量无签发持续 10 分钟 → 产生告警日志。
 
 客户端（`core/license/`，jest）：
 
 - `verifyTicket`：正常、篡改、过期、fp 不匹配、未知 kid。
-- 迁移：旧格式 + 服务端返回 ticket → 保存；服务端不可达 → 继续用旧授权（宽限内）；换票失败不清文件。
+- 票据独立文件：`ticket.json` 缺失/损坏 → 旧格式回退；写入后 `getStatusSync()` 能同步验签。
+- 迁移：旧格式 + 服务端返回 ticket → 保存；服务端不可达 → 继续用旧授权（宽限内）；换票失败不清任何文件。
+- 换票去抖：`getStatus()` 连续调用只产生一个换票请求；失败后 5 分钟内不再重试。
+- HTTPS→http 回退：网络错误/超时/404/5xx/非 JSON 回退；400/401 不回退。
 - `tier` 来自票据而非本地 JSON。
 - 时钟回拨场景复用现有 `clockTrust` 测试夹具。
 
@@ -252,6 +278,8 @@ location /authsvc/ {
 
 - `POST /api/tasks` 基础版创建 `gem-gather` → 403；`pro` → 创建成功；`free` action 基础版可创建。
 - `clear-shared-gem-pool` 等内部动作在基础版下不被拦。
+- 远程 `startTask` 创建 PRO 动作 → 返回可读错误，不落任务。
+- **快照测试**：`plugins/rok/index.ts` 的 action id 全集 == `ACTION_TIER` 键集。
 
 真机演练清单：
 
@@ -264,21 +292,25 @@ location /authsvc/ {
 - 心跳接口返 401/5xx/超时 → 本地许可证与票据都保留，用户不掉线。
 - 手机远程下发 PRO 动作（基础版）→ 收到的是一条可读的"需要 Pro 授权"错误，不创建任务。
 - 基础版首页勾选 PRO 功能 → 前端上锁；即使绕过 UI，创建任务返回 403 且首页循环不断。
+- 答题功能经 `https://slgbot.com/authsvc` 跑一次带图请求（验证 8m 上限与 JPEG base64 不被 413）。
 
 ### 5.10 兼容矩阵
 
 | 客户端版本 | 授权入口 | 服务端行为 |
 | --- | --- | --- |
-| ≤1.2.7 | 写死 OSS 更新 + http 授权 | 不受影响（需保留 http 入口） |
-| 1.3.0～1.3.7 | http 授权，无票据字段 | 不受影响（响应新增字段被忽略） |
-| ≥1.3.8 | https 优先、失败回退 http | 返回票据；客户端验签 |
+| ≤1.2.7 | 写死 OSS 更新 + http 授权（不支持 env 覆盖） | 不受影响（需保留 http 入口） |
+| 1.3.0～1.3.7 | 默认 http 授权（可用 `AUTH_SERVER_URL` 覆盖），无票据字段 | 不受影响（响应新增字段被忽略） |
+| ≥1.3.8 | https 优先、按 §5.4 规则回退 http | 返回票据；客户端验签 |
 
 ### 5.11 风险与未覆盖
 
 - **不能阻止有源码者**：对方可删掉验签逻辑。本方案的收益是"堵住便宜路径 + 为路线二/三提供信任基础"，不承诺零破解。
+- **"票据过期"这一层的真实强度有限**：客户端可信时间来自本地存储的 `serverNowAt`（`clockTrust.computeTrustedNow`），而 `license.json` 的密钥可由本机指纹推导、用户可改写。便宜的绕法不是伪造票据，而是把 `serverNowAt` 回填到过去，让过期票据永远"未过期"（`clockTrust` 只检可信时间**领先**墙钟，不检落后）。因此本方案真正成立的是"**tier 无法伪造、设备绑定无法绕过**"，不是"离线伪造会让票据失效"；要拿到强离线限制，只能要求每次启动联网换票（本版不做）。验收时不要高估这一层。
 - 私钥管理是本方案的单点风险（丢失=全体票据陆续失效，泄露=可自签）。需离线备份与轮换预案；丢失后只有 7 天窗口发新版本。
-- **远程控制通道本版仍是明文 http**（WS + 密码接口走 IP 直连）：远程会话明文可被同网络嗅探。它不在本方案的授权范围内，但作为已知风险记录；后续可单独迁移到 HTTPS/WSS。
+- **远程控制通道本版仍是明文 http**（WS + 密码接口走 IP 直连，`web/src/api/remote.ts` 与 `electron/main.ts:536`）：远程会话明文可被同网络嗅探。它不在本方案的授权范围内，但作为已知风险记录；后续可单独迁移到 HTTPS/WSS。
+- **`web/src/App.tsx:175` 的邀请码接口硬编码 `http://106.15.11.158:3456`**，无环境变量覆盖，本版不迁移，属于已知未覆盖。
 - 官网 nginx 的任何改动都可能影响官网本身，需在低峰期变更并保留旧配置备份。
+- 反代后 IP：见 §5.6，两侧都要确认 `app.proxy`/`X-Real-IP`，否则审计 IP 失真。
 - 本方案不含代码签名与完整性校验：用户仍可拿到未签名的改包（路线二解决）。
 
 ## 6. 工作量
@@ -289,6 +321,7 @@ location /authsvc/ {
 | 客户端验签 + 迁移 + 单测 | 3～4 天 |
 | 本地后端 tier 强制 + 单测 | 1 天 |
 | nginx + 部署 + 演练 | 0.5～1 天 |
+| 签发率告警 + 观测字段 | 0.5 天 |
 | 灰度观察 | 3～7 天（并行） |
 
 合计约 1.5～2 周开发 + 1 周灰度。
@@ -297,11 +330,11 @@ location /authsvc/ {
 
 - payload 字段命名、错误码字符串的具体拼写。
 - 票据 TTL 的最终取值（7 天为默认，可按客服数据调整）。
-- `LEGACY_LICENSE_ALLOWED_UNTIL` 的确切日期（按"发版日 + 3 个月"在发版前定稿）。
+- `LEGACY_LICENSE_ALLOWED_UNTIL` 的确切日期（按"发版日 + 3 个月"在发版前定稿，且必须满足 §5.8 的灰度门）。
 - nginx `limit_req` 参数、服务端签发日志的落地形式（文件日志 or 新表）。
-- 私钥备份的具体运维流程（由运维规范决定）。
-- 客户端 HTTPS→http 回退的判定细节（哪些网络错误算"可回退"，哪些算"服务端明确拒绝"不得回退）。
-- `getStatusSync()` 缓存快照的更新时机与失效策略（跟随每次异步 `getStatus`/心跳即可，具体粒度由实现者定）。
+- 私钥备份的具体运维流程（由运维规范决定，备份与 `/root/.slg-auth.env` 分开存放）。
+- 换票失败的退避时长（默认 5 分钟）与"距过期多久开始刷新"（默认 24 小时）。
+- 授权服务侧审计 IP 的修复方式（`app.proxy = true` 或读 `X-Real-IP`，二选一）。
 
 ## 8. 审阅记录（builder check）
 
@@ -316,4 +349,27 @@ location /authsvc/ {
 | 远程 WS 直接调 `TaskService.createTask`，路由层拦截会漏；授权基址有三份副本，nginx 方案不支持 WS | tier 校验收口到 `TaskService.createTask`；拆 `LICENSE_BASE_URL` / `REMOTE_BASE_URL`，远程本版不迁 HTTPS |
 | "堵死破解版停在旧版本"与"不破坏老版本兼容"冲突 | 本轮明确不做版本门槛，目标改为"伪造授权在截止日后失效" |
 | 旧格式截止日示例日期早于文档日期 | 笔误，改为"发版日 + 3 个月" |
+
+### 第二轮审阅（Claude Code，2026-11-29）
+
+14 条意见逐条对代码复核，**全部属实或部分属实，无一条被驳回**；已全部并入正文：
+
+| # | 问题 | 结论与处理 |
+| --- | --- | --- |
+| 1 | 部署方式写错：线上是 pm2 + ts-node，`start.sh` 从 `/root/.slg-auth.env` 注入环境变量，不是 docker-compose | 属实（`docs/VPS-运维指南.md` 的密钥管理与发布流程均为 pm2）。§3/§5.2 已改为按 `/root/.slg-auth.env` + `start.sh` 注入，并写明私钥不得写入 `start.sh`/仓库 |
+| 2 | nginx `client_max_body_size 1m` 会把答题中继（JPEG base64，服务端 `jsonLimit` 8mb）413 掉；location 应收窄 | 属实（`server-auth/index.ts:46-47`、`DoubaoRelayClient.ts:39-45`）。§5.6 改为 8m，并把 location 收窄到 `/authsvc/api/` + `/authsvc/health` |
+| 3 | 私钥未配置/解析失败 + 3 个月硬截止 = 全员锁死；`isEnabled()=false` 只打警告不够 | 属实。§5.2 增加"解析失败 fail-fast"与"签发率告警"；§5.8 把签发率 > 99% 写成灰度门硬条件 |
+| 4 | 回滚口径矛盾：删 location 后返回 404/HTML，`fetch` 成功但 JSON 解析失败，按"仅网络错误回退"就不会回退 | 属实。§5.4 明确回退条件为"网络错误/超时/404/5xx/非 JSON"，400/401 不回退 |
+| 5 | 票据应单独存明文 `ticket.json`，不要塞进 `license.json` | 采纳（`LicenseStorage.ts:50-57` 解密失败会写空文件；票据自证，明文不降低安全性）。§5.4 已改，并因此去掉"同步缓存快照"设计，改为同步 `crypto.verify` |
+| 6 | §5.11 应写明"过期票据"的真实强度：回填 `serverNowAt` 可让过期票据永不过期 | 属实（`clockTrust.computeTrustedNow = serverNowAt + elapsed`，反向检测只拦"领先墙钟"）。§5.11 已补，并明确本方案的真实收益是 tier/设备绑定不可伪造 |
+| 7 | `getStatus()` 换票需去抖，否则 `licenseGuard` 每请求一次心跳 | 属实。§5.4 增加 in-flight 闸 + 退避 |
+| 8 | "无票据心跳占比"没有数据来源，心跳体只有 fingerprint | 属实。§5.8 增加 `clientVersion`/`hasTicket` 字段 |
+| 9 | 403 传导不要改 ~30 个调用点，用 `useHomeLoop.ts:1085` 的统一 `createTask` 包装 | 采纳（实测 29 处走包装、4 处直调）。§5.5 改为在包装里转成 `{success:false,error}` |
+| 10 | "未列入表 = free" 需要快照测试防漏锁 | 采纳。§5.5/§5.9 增加"action 全集 == ACTION_TIER 键集"断言 |
+| 11 | 基址清单不全：`web/src/api/remote.ts`、`web/src/App.tsx:175` | 属实（`App.tsx:175` 无 env 覆盖）。§5.4/§5.11 已补 |
+| 12 | nginx 反代后 `ctx.ip` 变 127.0.0.1 | 属实（本地 `server/index.ts` 未设 `app.proxy`）。§5.6 已补，且区分了本地 Koa 与授权服务两侧 |
+| 13 | `/api/auth/ticket` 复用 `verifyAndHeartbeat` 会刷高活跃统计 | 采纳。§5.3 定为"只验签、不写 `heartbeat_logs`" |
+| 14 | 首次激活票据 `exp` 可能漏算邀请奖励 | 属实（`processInviteCode` 在事务内 UPDATE 被邀请人到期时间）。§5.3 要求事务后重读再签 |
+| — | 事实性小错：`isHomeLoop.ts:277-279` 路径、PRO 5 个 feature 与 7 个 action 不是一一对应、远程入口已做三态校验、"老客户端写死 http"、Electron/Node 版本 | 均已修正到正文（Node 版本改为以发行版为准，不写死 22） |
+
 
