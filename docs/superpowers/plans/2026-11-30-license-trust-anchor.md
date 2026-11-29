@@ -41,12 +41,13 @@
 **Files:**
 - Create: `server-auth/services/TicketService.ts`
 - Modify: `server-auth/config.ts`
+- Modify: `server-auth/index.ts`（启动时调用 `initSigningKey()`，解析失败即进程退出）
 - Test: `server-auth/services/TicketService.test.ts`
 
 **Interfaces:**
 - Consumes: `CONFIG`（新增 `LICENSE_TICKET_PRIVATE_KEY`、`LICENSE_TICKET_KID`、`LICENSE_TICKET_TTL_HOURS`）
 - Produces:
-  - `initSigningKey(): void` —— 解析私钥；未配置时只警告并保持禁用；**已配置但解析失败抛错**
+  - `initSigningKey(privateKeyOverride?: string): void` —— `privateKeyOverride` 仅测试注入用；否则读 env。未配置时只警告并保持禁用；**已配置但解析失败抛错**
   - `isEnabled(): boolean`
   - `signTicket(input: { codeId: number; fingerprint: string; tier: 'basic' | 'pro'; expiresAt: number }, now?: number): { ticket: string; exp: number } | null`
   - `verifyTicketWithKey(ticket: string, publicKeyPem: string): { kid: string; codeId: number; fp: string; tier: 'basic' | 'pro'; iat: number; exp: number } | null`（仅测试/排查用；与客户端 `verifyTicket` 同名会混淆，故加后缀）
@@ -78,9 +79,11 @@ test('配置了但解析失败 → initSigningKey 抛错', ...);
 
 - [ ] **Step 4: 运行确认通过**：`npx jest server-auth/services/TicketService.test.ts --runInBand`。
 
-- [ ] **Step 5: 提交**
+- [ ] **Step 5: 启动接线并提交**
+在 `server-auth/index.ts` 的启动段（与 `CONFIG` 使用处同层）调用 `initSigningKey()`；解析失败让进程以非零码退出（fail-fast）。
+
 ```bash
-git add server-auth/services/TicketService.ts server-auth/services/TicketService.test.ts server-auth/config.ts
+git add server-auth/services/TicketService.ts server-auth/services/TicketService.test.ts server-auth/config.ts server-auth/index.ts
 git commit -m "feat(auth): Ed25519 票据签名服务与密钥配置"
 ```
 
