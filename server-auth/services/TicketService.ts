@@ -76,6 +76,11 @@ export function isEnabled(): boolean {
   return signingKey !== null;
 }
 
+/** 当前签名密钥 id（用于日志与签发；空值回退 k1）。 */
+export function getCurrentKid(): string {
+  return CONFIG.LICENSE_TICKET_KID || 'k1';
+}
+
 /**
  * 签发票据：`v1.<base64url(payloadJson)>.<base64url(sig)>`，签名对象为 base64url payload 字符串本身。
  * 未启用签名时返回 null（调用方按 ticketUnavailable 处理）。
@@ -91,7 +96,7 @@ export function signTicket(
 
   const payload: TicketPayload = {
     v: 1,
-    kid: CONFIG.LICENSE_TICKET_KID || 'k1',
+    kid: getCurrentKid(),
     codeId: input.codeId,
     fp: fingerprintHash(input.fingerprint),
     tier: input.tier,

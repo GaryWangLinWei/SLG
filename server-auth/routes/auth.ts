@@ -2,7 +2,9 @@ import Router from 'koa-router';
 import { useCode, processInviteCode, unbindCode } from '../services/ActivationCodeService';
 import { verifyAndHeartbeat, generateToken } from '../services/HeartbeatService';
 import { webSocketHub } from '../services/WebSocketHub';
-import { isEnabled, signTicket } from '../services/TicketService';
+import { isEnabled, signTicket, getCurrentKid } from '../services/TicketService';
+import { recordAuthOk, recordTicketIssued } from '../services/IssuanceMonitor';
+import { resolveClientIp } from '../services/clientIp';
 
 const router = new Router({ prefix: '/api/auth' });
 
@@ -13,21 +15,46 @@ export interface TicketFields {
   ticketUnavailable?: true;
 }
 
+/** 签发日志附带的请求上下文（真实 IP 与客户端版本），不参与签发逻辑。 */
+export interface TicketLogContext {
+  ip?: string;
+  clientVersion?: string;
+}
+
+function logTicketIssued(codeId: number | string, kid: string, ctx?: TicketLogContext): void {
+  const ip = ctx?.ip || 'unknown';
+  const ver = ctx?.clientVersion || 'unknown';
+  console.log(`[ticket] issued codeId=${codeId} kid=${kid} ip=${ip} ver=${ver}`);
+  recordTicketIssued();
+}
+
+function logTicketRejected(codeId: number | string, reason: string, ctx?: TicketLogContext): void {
+  const ip = ctx?.ip || 'unknown';
+  const ver = ctx?.clientVersion || 'unknown';
+  console.log(`[ticket] rejected codeId=${codeId} reason=${reason} ip=${ip} ver=${ver}`);
+}
+
 /**
  * 生成激活/心跳响应里的票据字段（路由与测试共用）。
  * - 签发禁用或 signTicket 返回 null → `{ ticketUnavailable: true }`，调用方仍返回 success: true；
  * - expires_at 非有限值（老数据 NULL / 脏值）时不得签发：signTicket 不校验，会签出验签失败的票据；
  * - tier 只认 'pro'，其余一律 'basic'，避免脏值进入签名的 payload。
+ * - 每次签发/拒绝各打一行结构化日志并计入签发健康统计（spec §5.8）。
  */
 export function buildTicketFields(
   fingerprint: string,
   code: { id: number; expires_at: number; tier?: string | null },
-  now?: number
+  now?: number,
+  logCtx?: TicketLogContext
 ): TicketFields {
+  const codeId = code && Number.isFinite(code.id) ? code.id : 'unknown';
+
   if (!code || !Number.isFinite(code.id) || !Number.isFinite(code.expires_at)) {
+    logTicketRejected(codeId, 'invalid_code', logCtx);
     return { ticketUnavailable: true };
   }
   if (!isEnabled()) {
+    logTicketRejected(codeId, 'disabled', logCtx);
     return { ticketUnavailable: true };
   }
 
@@ -41,8 +68,10 @@ export function buildTicketFields(
     now
   );
   if (!signed) {
+    logTicketRejected(codeId, 'sign_failed', logCtx);
     return { ticketUnavailable: true };
   }
+  logTicketIssued(codeId, getCurrentKid(), logCtx);
   return { ticket: signed.ticket, ticketExpiresAt: signed.exp };
 }
 
@@ -56,7 +85,12 @@ const ACTIVATE_STATUS_BY_CODE: Record<string, number> = {
 };
 
 router.post('/activate', async (ctx) => {
-  const { code, fingerprint, inviteCode } = ctx.request.body as { code?: string; fingerprint?: string; inviteCode?: string };
+  const { code, fingerprint, inviteCode, clientVersion } = ctx.request.body as {
+    code?: string;
+    fingerprint?: string;
+    inviteCode?: string;
+    clientVersion?: string;
+  };
 
   if (!code || !fingerprint) {
     ctx.status = 400;
@@ -64,12 +98,16 @@ router.post('/activate', async (ctx) => {
     return;
   }
 
+  const ip = resolveClientIp(ctx.headers) ?? ctx.ip ?? 'unknown';
+
   const result = useCode(code, fingerprint);
   if (!result.success) {
     ctx.status = result.code ? (ACTIVATE_STATUS_BY_CODE[result.code] ?? 400) : 400;
     ctx.body = result;
     return;
   }
+  // 鉴权成功计入签发率监控（activate 成功，与是否签发出票据无关）
+  recordAuthOk();
 
   // Get code ID from database (use returned code for trial codes)
   const db = (await import('../services/AuthDatabase')).getDb();
@@ -103,7 +141,9 @@ router.post('/activate', async (ctx) => {
     | undefined;
   const ticketFields = buildTicketFields(
     fingerprint,
-    ticketRow ?? { id: codeRow.id, expires_at: result.expiresAt as number, tier: result.tier }
+    ticketRow ?? { id: codeRow.id, expires_at: result.expiresAt as number, tier: result.tier },
+    undefined,
+    { ip, clientVersion }
   );
 
   ctx.body = {
@@ -148,7 +188,8 @@ router.post('/heartbeat', async (ctx) => {
     return;
   }
 
-  const ip = ctx.ip || ctx.request.ip || 'unknown';
+  // nginx 反代后 ctx.ip 依赖 app.proxy；同时显式读取 X-Real-IP / X-Forwarded-For 兜底
+  const ip = resolveClientIp(ctx.headers) ?? ctx.ip ?? 'unknown';
   // clientVersion / ticketState 是客户端自报的灰度指标，只落库统计，不参与放行判断
   const result = verifyAndHeartbeat(token, fingerprint, ip, { clientVersion, ticketState });
 
@@ -157,13 +198,20 @@ router.post('/heartbeat', async (ctx) => {
     ctx.body = result;
     return;
   }
+  // 鉴权成功计入签发率监控（心跳成功，与是否签发出票据无关）
+  recordAuthOk();
 
   // 心跳是唯一的换票路径：成功即按本次命中的激活码行签发（失败只标记 ticketUnavailable，success 保持 true）
-  const ticketFields = buildTicketFields(fingerprint, {
-    id: result.codeId as number,
-    expires_at: result.expiresAt as number,
-    tier: result.tier,
-  });
+  const ticketFields = buildTicketFields(
+    fingerprint,
+    {
+      id: result.codeId as number,
+      expires_at: result.expiresAt as number,
+      tier: result.tier,
+    },
+    undefined,
+    { ip, clientVersion }
+  );
   // codeId 只供本路由签发使用，不扩大既有响应契约
   const { codeId: _codeId, ...response } = result;
 

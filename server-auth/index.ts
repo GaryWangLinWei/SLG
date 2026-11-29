@@ -16,6 +16,7 @@ import { quizRouter } from './routes/quiz';
 import { webSocketHub } from './services/WebSocketHub';
 import { installProcessGuard, isTransientNetworkError } from './services/processGuard';
 import { initSigningKey } from './services/TicketService';
+import { runIssuanceHealthCheck } from './services/IssuanceMonitor';
 
 // 尽早安装：瞬时网络错误（EPIPE/ECONNRESET 等）不再打死进程
 installProcessGuard();
@@ -40,6 +41,12 @@ const APP_VERSION: string = (() => {
 })();
 
 const app = new Koa();
+
+// nginx 在 TLS 终结后反代（见 spec §5.6），必须设置 X-Real-IP / X-Forwarded-For，
+// 否则 ctx.ip 会变成 127.0.0.1，审计/签发日志里的 IP 失真。
+// 这里开启 app.proxy，让 ctx.ip 采信这些头；直连老客户端不受影响。
+app.proxy = true;
+
 const router = new Router();
 
 // Koa 默认会把请求期异常打到 stderr；客户端提前断开属于噪音，降级为 warn
@@ -91,6 +98,18 @@ app.use(router.routes()).use(router.allowedMethods());
 
 // Initialize database
 getDb();
+
+// 签发健康检查（spec §5.2）：每分钟统计最近 1 小时的鉴权成功/签发次数，
+// 若签发为 0 但鉴权成功 > 0 持续 10 分钟，打 ERROR 日志（私钥未配置/签发逻辑异常）。
+const issuanceHealthTimer = setInterval(() => {
+  try {
+    runIssuanceHealthCheck();
+  } catch (e) {
+    console.error('[ticket] 签发健康检查失败:', e);
+  }
+}, 60 * 1000);
+issuanceHealthTimer.unref();
+
 const httpServer = createServer(app.callback());
 webSocketHub.attach(httpServer);
 
