@@ -125,6 +125,7 @@ payload 字段：
 `routes/auth.ts` 改动（全部向后兼容，老客户端忽略新增字段）：
 
 - `POST /api/auth/activate`：响应增加 `ticket`、`ticketExpiresAt`（签发失败时省略字段并记错误日志，激活本身仍成功）。**票据必须在邀请码事务完成之后、重新 `SELECT expires_at` 再签**——邀请奖励是事务内 `UPDATE ... SET expires_at = expires_at + bonus`（`ActivationCodeService.processInviteCode`），用请求开头的 `result.expiresAt` 会短算 3 天。
+- 响应里的 `ticketExpiresAt` **只用于展示与日志**，客户端判断一律以票据载荷里的 `exp` 为准（两者由同一来源生成，但不要拿响应字段做放行/过期判断）。
 - `POST /api/auth/heartbeat`：响应增加 `ticket`、`ticketExpiresAt`。**心跳是唯一的换票路径**（启动、迁移、临近过期刷新都走它），不新增 `/api/auth/ticket` 端点：心跳本来就每小时一次、`init()` 也会先发一次，足够覆盖 7 天 TTL；少一个端点就少一套失败语义、退避和测试面。心跳照常写 `heartbeat_logs`（活跃度统计口径不变）。
 - `preview` / `unbind` / admin 路由不变。
 - 校验条件不变：码存在、`status='used'`、未过期、设备绑定匹配（`HeartbeatService.verifyAndHeartbeat` 的现有逻辑直接复用）。
@@ -143,7 +144,7 @@ payload 字段：
   - `getStatusSync()` 可以直接用同步 `crypto.verify` 验签，**不需要 §5.4 旧稿的"缓存快照"**，也避开 `server/index.ts:97` 的 `licenseService.init()` 是 fire-and-forget（未 await）留下的空窗，以及本地 server 进程与 Electron 主进程两份缓存不一致的问题。
 - 新增 `ticket.ts`：`readTicket()` / `writeTicket()` / `verifyTicket(ticket, ownFingerprintHash)` → `{ ok, tier, exp, reason }`。**写入必须是 tmp + `renameSync` 原子替换**：换票写入与 `getStatus()` 验签可能在同一进程内交错，半写窗口会把刚写好的票据当"坏文件"删掉。
 - **激活判定以 `license.json` 为准（新增，关键）**：`getStatus()` 第一步要求 `license.json` 存在、可解密、指纹匹配；不满足 → 直接 `activated: false`，**忽略 `ticket.json`**。票据只是 tier 与离线状态的附加证明，JWT 才是激活凭据。否则取消激活/解绑后残留票据会让 `/api/license/status` 继续报已激活（现状 `deactivate()` 只清 `license.json`，`server/routes/license.ts` 的解绑成功路径也走它）。
-  - **指纹不匹配要保留专门分支**：`license.json` 可解密但指纹不符时，仍返回现有的 `fingerprintMismatch: true` + `storedFingerprint`（`LicenseService.ts:43-53`），ActivationPage 靠它提示"设备指纹不匹配，请联系客服"；不要并进通用"请先激活"，否则客服拿不到有效信息。
+  - **指纹不匹配分支保留但不作为演练项**：现有 `fingerprintMismatch: true` + `storedFingerprint`（`LicenseService.ts:43-53`）要保留，ActivationPage 靠它提示"设备指纹不匹配，请联系客服"。注意它**几乎不可达**——指纹变了会导致 `license.json` 用新指纹派生的密钥解密失败，文件被清空并返回 null（`LicenseStorage.ts:50-57`），根本走不到这个分支；它只用于"数据可解密但记录指纹不同"的极端情况。不要为它加新逻辑，也别指望真机演练出来。
 - **票据生命周期（新增）**：
   - `clearLicense()` / `deactivate()` / 解绑成功路径：同时删除 `ticket.json`；
   - `activate()`：**只在激活响应成功后、写 `license.json` 之前**删除旧票据，再按响应写入；响应没带 ticket 时**不保留旧票据**，否则换码/降级后旧 pro 票据还会放行最多 7 天。激活请求本身失败（网络/400/401）时**不动票据**——否则续费时网络抖一下就会造成一次不必要的掉线。崩溃窗口落在"有 license、无 ticket"，由启动心跳自愈。
@@ -154,14 +155,26 @@ payload 字段：
 | --- | --- | --- | --- |
 | 票据存在且验签通过、`exp > trustedNow` | `activated: true`，`isOffline: false` | 票据载荷 | 否 |
 | 票据存在、验签通过、`exp ≤ trustedNow` | `activated: true`，**`isOffline: true`（离线超限）** | 票据载荷（过期后仍知道 tier，UI 不上锁） | 否（等下一次心跳/启动心跳） |
-| 无票据，或票据验签失败（坏签名/fp 不符/格式错/文件被截断） | 删掉坏票据文件，按"无票据"处理：处于旧格式允许期 → 走现有指纹+有效期逻辑（不清空 `license.json`）；超过允许期 → `activated: false` 且 **`ticketUnavailable: true`**（前端提示"授权服务暂不可用，请稍后重试/联系客服"，不是"请先激活"） | 旧格式允许期内取本地 `tier`（fail-open，过渡期代价）；超过允许期不适用 | 否（由启动心跳/每小时心跳换票） |
+| 无票据，或票据验签失败（坏签名/fp 不符/格式错/文件被截断） | 删掉坏票据文件，按"无票据"处理：处于旧格式允许期 → 走现有指纹+有效期逻辑（不清空 `license.json`）；超过允许期 → `activated: false` 且 **`authServiceUnavailable: true`**（本地推断，前端提示"授权服务暂不可用，请稍后重试/联系客服"，不是"请先激活"） | 旧格式允许期内取本地 `tier`（fail-open，过渡期代价）；超过允许期不适用 | 否（由启动心跳/每小时心跳换票） |
 
 - 把"票据验签失败"与"无票据"同处理，是为了容忍磁盘损坏/半写文件；过渡期内的安全性等同于现状，截止日后伪造/篡改一律失效。
+- **两个"不可用"名字要分清，不要混用**：
+  - `ticketUnavailable` 是**服务端响应事实**（激活/心跳响应里带），只在处理该次请求时使用；
+  - `LicenseStatus.authServiceUnavailable` 是**客户端本地推断**（截止日后、`license.json` 有效但无票据），只用于状态轮询的文案。
+  两者来源不同，不要用同一个字段名承载，否则激活页与主界面会显示不同文案或在两种状态间闪烁。
 - **换票只在 `activate()` / `heartbeat()` 响应里发生**：`getStatus()` **不做换票、不新增网络请求**（`licenseGuard` 每请求都调它），因此不需要去抖闸和退避逻辑——这是取消独立票端点换来的简化。**但现有的时钟回拨自愈心跳要保留**（`LicenseService.ts:60-67` 的 `clockRollback` 分支，靠 `recoveryInProgress` 去抖），不要因为这句话把它删掉。
 - `activate()` / `heartbeat()`：响应带票据就保存；`heartbeat` 网络失败**不得清票据**。
-- **401 处理规则（覆盖现有风险）**：现有 `heartbeat()` 在 401 时调 `clearLicense()`（`LicenseService.ts:249-252`），改造后只在"服务端明确返回许可证无效（`无效的许可证`/`许可证已过期`/`设备不匹配`）**且**本地票据也已过期"时清除；网络错误、5xx、超时、票据签发故障一律保留本地状态。
-  - 单独处理 `Token已过期`（JWT 一年期到）：不清理、不换票，返回 `activated: true` + **`needsReactivation: true`**，提示"登录凭据已过期，请重新激活"并由前端引导重新输入激活码。服务端不凭指纹补发 token——指纹不是秘密，补发等于给指纹泄露留了冒充通道。
-- **`LicenseStatus` 新增两个字段**（`core/license/types.ts`，实现前定死，避免前端靠 error 字符串匹配）：`needsReactivation?: boolean`（JWT 过期/必须重新激活）与 `ticketUnavailable?: boolean`（截止日后授权服务不可用、需重试）。这两个字段只影响提示文案与是否展示激活页，**不参与放行判断**（放行仍由 `activated` 决定）。
+- **401 处理规则（覆盖现有风险，按错误类型区分）**：现有 `heartbeat()` 在 401 时一律调 `clearLicense()`（`LicenseService.ts:249-252`），改造后按下表处理（**无票据视同"已过期"**，否则旧格式用户收到 `许可证已过期` 后永远不会被清除）：
+
+| 服务端 401 文案 | 处理 | 理由 |
+| --- | --- | --- |
+| `无效的许可证`（码被删/吊销）、`设备不匹配`（被换绑） | **立即清除**（license + ticket），不等票据过期 | 吊销/换绑是确定性事实，必须即时生效 |
+| `许可证已过期` | 无票据 → 清除；票据 `exp` 已过 → 清除；票据仍在有效期内 → 保留到票据到期（容忍服务端时钟偏差） | 票据 `exp` 已被钳到激活码到期时间，正常情况下与到期同时失效 |
+| `Token已过期`（JWT 一年期到） | 不清理、不换票，返回 `activated:true` + `needsReactivation:true` | 服务端不凭指纹补发 token（指纹不是秘密） |
+| 网络错误 / 5xx / 超时 / 签发故障 | 一律保留本地状态 | 不能因服务端抖动把正版用户踢下线 |
+
+  - 订阅到期时先显示最多 1 小时的"离线超限"再纠正为"已过期"：票据 `exp` 到期瞬间本地只能判 `isOffline`，要等下一次心跳拿到 401 才纠正。这是已知文案时序，不为它加额外网络请求。
+- **`LicenseStatus` 新增两个字段**（`core/license/types.ts`，实现前定死，避免前端靠 error 字符串匹配）：`needsReactivation?: boolean`（JWT 过期/必须重新激活）与 **`authServiceUnavailable?: boolean`**（截止日后授权服务不可用、需重试；本地推断，不是服务端 `ticketUnavailable`）。这两个字段只影响提示文案与是否展示激活页，**不参与放行判断**（放行仍由 `activated` 决定）。
 - **HTTPS→http 回退的判定必须写死**：只有"网络错误 / 连接超时 / HTTP 404 / HTTP 5xx / 响应不是 JSON"才回退到 `http://106.15.11.158:3456`；HTTP 400/401 属于服务端明确拒绝，**不回退**。否则回滚时删掉 nginx location，官网返回 404/HTML，`response.json()` 解析失败但 `fetch` 成功，客户端会以为"服务端拒绝"而不回退。
 - 地址解析（**授权、题库/豆包中转、远程控制三份基址要拆开，不要共用一个常量**）：
   - `LICENSE_BASE_URL`（`core/license/`、`quizMaster`、`DoubaoRelayClient`）：默认 `https://slgbot.com/authsvc`，优先 HTTPS，按上一条规则回退（仅本版）；
@@ -287,7 +300,9 @@ location = /authsvc/health {
 - **截止日后激活无票据**：服务端返回 `success + ticketUnavailable` → 客户端提示"授权服务暂不可用"，**不得**先返回激活成功再变未激活（防激活页循环）。
 - **原子写**：写入过程中读取不会读到半写文件；坏文件会被删除并按无票据处理，不会误删刚写入的新票据。
 - 迁移：旧格式 + 心跳响应带 ticket → 保存；服务端不可达 → 继续用旧授权（宽限内）；换票失败不清任何文件。
-- 401 分支：`许可证已过期` + 票据已过期 → 清除；`Token已过期` → 不清除，返回 `needsReactivation: true`；网络/5xx/超时 → 全保留。
+- 401 分支按 §5.4 的表：`无效的许可证`/`设备不匹配` → 即使票据仍有效也**立即清除**；`许可证已过期` + 无票据（视同过期）→ 清除；`许可证已过期` + 票据仍有效 → 保留到票据到期；`Token已过期` → 保留并返回 `needsReactivation: true`；网络/5xx/超时 → 全保留。
+- 订阅到期：心跳返回 `许可证已过期` 后，本地状态立即标为 `isExpired`（不等下一次轮询）。
+- `ticketExpiresAt` 响应字段不参与判定：伪造一个错误值不影响 `getStatus()` 结果（以载荷 `exp` 为准）。
 - `getStatus()` 不做换票请求，但**时钟回拨自愈心跳仍然触发**（`clockRollback` 分支回归测试）。
 - HTTPS→http 回退：网络错误/超时/404/5xx/非 JSON 回退；400/401 不回退。
 - `tier` 来自票据而非本地 JSON。
@@ -328,6 +343,7 @@ location = /authsvc/health {
 - **不能阻止有源码者**：对方可删掉验签逻辑。本方案的收益是"堵住便宜路径 + 为路线二/三提供信任基础"，不承诺零破解。
 - **"票据过期"这一层的真实强度有限**：客户端可信时间来自本地存储的 `serverNowAt`（`clockTrust.computeTrustedNow`），而 `license.json` 的密钥可由本机指纹推导、用户可改写。便宜的绕法不是伪造票据，而是把 `serverNowAt` 回填到过去，让过期票据永远"未过期"（`clockTrust` 只检可信时间**领先**墙钟，不检落后）。因此本方案真正成立的是"**tier 无法伪造、设备绑定无法绕过**"，不是"离线伪造会让票据失效"；要拿到强离线限制，只能要求每次启动联网换票（本版不做）。验收时不要高估这一层。
 - 私钥管理是本方案的单点风险（丢失=全体票据陆续失效，泄露=可自签）。需离线备份与轮换预案；丢失后只有 7 天窗口发新版本。
+- **吊销/换绑的生效延迟**：在线客户端在心跳（≤1 小时）内即失效；离线客户端在票据有效期内（≤7 天）仍可运行，这是保留 7 天离线容忍的代价。退款/封禁运营需要知道这个上限。
 - **远程控制通道本版仍是明文 http**（WS + 密码接口走 IP 直连，`web/src/api/remote.ts` 与 `electron/main.ts:536`）：远程会话明文可被同网络嗅探。它不在本方案的授权范围内，但作为已知风险记录；后续可单独迁移到 HTTPS/WSS。
 - **`web/src/App.tsx:175` 的邀请码接口硬编码 `http://106.15.11.158:3456`**，无环境变量覆盖，本版不迁移，属于已知未覆盖。
 - **JWT 一年期到期的边界**：`verifyAndHeartbeat` 对过期 JWT 返回 401 `Token已过期`。按 §5.4 的 401 规则这既不清理也不换票，用户会停在"登录凭据已过期，请重新激活"的引导上。发生概率低（激活码通常短于 1 年），但属于已知的用户可见行为。
@@ -422,8 +438,20 @@ location = /authsvc/health {
 | 4 | 指纹不匹配的专门提示不能并进通用未激活 | 属实（`LicenseService.ts:43-53` 的 `fingerprintMismatch`）。§5.4/§5.9 明确保留该分支 |
 | 5 | `snow` 字段无消费者，且救不了锚点回填 | 采纳。§5.1 删除该字段并写明原因 |
 | 小-1 | `ticketState` 是客户端自报、可伪造 | 采纳。§5.8 注明"只用于灰度统计，不作为放行/封禁依据" |
-| 小-2 | `Token已过期` 的提示缺承载字段 | 采纳。`LicenseStatus` 增加 `needsReactivation` / `ticketUnavailable` 两个字段（`types.ts`），明确不参与放行判断 |
+| 小-2 | `Token已过期` 的提示缺承载字段 | 采纳。`LicenseStatus` 增加 `needsReactivation` / `authServiceUnavailable`（第五轮改名为后者，见下）两个字段，明确不参与放行判断 |
 
 
 
 
+
+### 第五轮审阅（Claude Code，2026-11-30）
+
+2 条语义问题 + 3 条小项，全部属实，已并入：
+
+| # | 问题 | 处理 |
+| --- | --- | --- |
+| 1 | `ticketUnavailable` 有两个来源（服务端事实 / 截止日后本地推断），同一字段两种语义会让激活页与主界面文案不一致甚至闪烁 | 拆名：服务端响应字段保留 `ticketUnavailable`（只在处理该次请求时用）；`LicenseStatus` 改用 `authServiceUnavailable`（本地推断，只用于状态轮询文案）。§5.4 明确两者不混用 |
+| 2 | 401 规则写成"服务端无效且本地票据也已过期"，旧格式用户没有票据，会被理解成 `ticket && expired` → 永远不清除 | 明确"无票据视同已过期"；并按错误类型分表：`无效的许可证`/`设备不匹配` **立即清除**（吊销/换绑要即时生效），`许可证已过期` 保留票据门槛，`Token已过期` 返回 `needsReactivation` |
+| 小-1 | 订阅到期先显示最多 1 小时"离线超限"再纠正为已过期 | 已知文案时序，记录在 §5.4；心跳 401 时立即标 `isExpired`，不额外加网络请求 |
+| 小-2 | `fingerprintMismatch` 分支几乎不可达（指纹变了解密就失败） | 保留分支，不加逻辑、不作为真机演练项；§5.4 写明 |
+| 小-3 | 响应里的 `ticketExpiresAt` 可能被误当权威 | §5.3/§5.9 明确客户端以票据载荷 `exp` 为准，响应字段仅用于展示/日志 |

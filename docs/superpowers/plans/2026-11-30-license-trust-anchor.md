@@ -21,7 +21,10 @@
 - 部署方式按线上现状：pm2 + ts-node 源码，环境变量在 `/root/.slg-auth.env`，由 `start.sh` 的 `set -a; source …` 注入；私钥不得写入 `start.sh`、仓库或聊天记录。
 - nginx 只映射 `/authsvc/api/` 与 `/authsvc/health`，`client_max_body_size 8m`。
 - 本方案不做证书固定、代码签名、asar 完整性、资产加密。
-- 旧格式截止日 `LEGACY_LICENSE_ALLOWED_UNTIL` = 发版日 + 3 个月，发版前定稿；截止日后无票据 = 未激活（`ticketUnavailable` 时提示服务不可用）。
+- 旧格式截止日 `LEGACY_LICENSE_ALLOWED_UNTIL` = 发版日 + 3 个月，发版前定稿；截止日后无票据 = 未激活（`LicenseStatus.authServiceUnavailable` 时提示服务不可用）。
+- `ticketUnavailable` 只存在于服务端响应（事实）；`LicenseStatus.authServiceUnavailable` 是本地推断，两者不混用。
+- 401 语义：**无票据视同已过期**；`无效的许可证`/`设备不匹配` 立即清除；`许可证已过期` 保留票据到期门槛；`Token已过期` 返回 `needsReactivation`。
+- 客户端判断一律用票据载荷里的 `exp`，响应里的 `ticketExpiresAt` 仅用于展示/日志。
 
 ## Review Focus
 
@@ -185,7 +188,7 @@ git commit -m "feat(license): 客户端票据验签与原子存储"
 **Files:**
 - Modify: `core/license/LicenseService.ts`
 - Modify: `core/license/LicenseStorage.ts`（`clearLicense` 同时调 `clearTicket`）
-- Modify: `core/license/types.ts`（`LicenseStatus` 增加 `needsReactivation?: boolean`、`ticketUnavailable?: boolean`）
+- Modify: `core/license/types.ts`（`LicenseStatus` 增加 `needsReactivation?: boolean`、`authServiceUnavailable?: boolean`）
 - Test: `core/license/LicenseService.ticket.test.ts`
 
 **Interfaces:**
@@ -200,11 +203,11 @@ git commit -m "feat(license): 客户端票据验签与原子存储"
 覆盖（全部离线，不 mock fetch）：
 ```ts
 test('只有 ticket.json、没有 license.json → activated:false（票据不能单独放行）', ...);
-test('license 存在但指纹不符 → 保留 fingerprintMismatch:true + storedFingerprint', ...);
+test('license 存在但记录指纹与当前不符 → 保留 fingerprintMismatch:true + storedFingerprint（防御性分支，仅构造场景）', ...);
 test('有效票据 → activated:true，tier 取票据（即使本地 JSON 写的基本版）', ...);
 test('票据过期 → activated:true + isOffline:true（不是未激活）', ...);
 test('无票据且在允许期内 → 走旧逻辑，tier 取本地', ...);
-test('无票据且超过截止日 → activated:false + ticketUnavailable:true', ...);
+test('无票据且超过截止日 → activated:false + authServiceUnavailable:true', ...);
 test('deactivate() 后 ticket.json 被删除且 status 立即未激活', ...);
 test('坏票据文件 → 被删除并按无票据处理，不误删 license.json', ...);
 test('时钟回拨场景：evaluateLicense 返回 clockRollback 时状态按回拨处理', ...);
@@ -214,7 +217,7 @@ test('时钟回拨场景：evaluateLicense 返回 clockRollback 时状态按回�
 
 - [ ] **Step 3: 实现**
   - `getStatus()` 第一步：`loadLicense()` 为 null → `{ activated:false, isExpired:true }`（忽略票据）；`verifyFingerprint` 失败 → 保留现有 `fingerprintMismatch` 分支；之后才读票据。
-  - 票据有效：`activated:true, tier: payload.tier`；票据过期：`activated:true, isOffline:true, tier: payload.tier`；无/坏票据：允许期内走现有 `evaluateLicense`，超过 `LEGACY_LICENSE_ALLOWED_UNTIL` → `activated:false, isExpired:true, ticketUnavailable:true`。
+  - 票据有效：`activated:true, tier: payload.tier`；票据过期：`activated:true, isOffline:true, tier: payload.tier`；无/坏票据：允许期内走现有 `evaluateLicense`，超过 `LEGACY_LICENSE_ALLOWED_UNTIL` → `activated:false, isExpired:true, authServiceUnavailable:true`。
   - `LicenseStorage.clearLicense()` 内追加 `clearTicket()`（幂等）。
 
 - [ ] **Step 4: 运行通过**：`npx jest core/license/LicenseService.ticket.test.ts core/license/LicenseService.activate.test.ts core/license/LicenseService.heartbeat.test.ts core/license/LicenseService.clockRecovery.test.ts core/license/LicenseService.recovery.test.ts --runInBand`。
@@ -250,7 +253,11 @@ test('activate 成功带 ticket → 写 license 与 ticket；旧票据在写 lic
 test('activate 请求失败（网络/400/401）→ 旧票据与 license 均未被删除', ...);
 test('activate 返回 ticketUnavailable 且在截止日后 → 视为激活失败（不写 license）', ...);
 test('heartbeat 请求体包含 clientVersion 与 ticketState', ...);
-test('heartbeat 401「许可证已过期」且票据已过期 → 清除；「Token已过期」→ 不清除且 needsReactivation', ...);
+test('heartbeat 401「许可证已过期」且无票据 → 清除（无票据视同过期）', ...);
+test('heartbeat 401「许可证已过期」且票据仍有效 → 保留到票据到期，并立即标 isExpired', ...);
+test('heartbeat 401「无效的许可证」/「设备不匹配」→ 即使票据有效也立即清除（license + ticket）', ...);
+test('heartbeat 401「Token已过期」→ 不清除，返回 needsReactivation', ...);
+test('响应里的 ticketExpiresAt 被伪造也不影响判定（以载荷 exp 为准）', ...);
 test('heartbeat 网络错误/5xx → 本地 license 与 ticket 都保留', ...);
 test('init(): license.json 有 token、无票据 → 发一次心跳（截止日后仍发）', ...);
 test('https 返回 404/非 JSON → 回退 http 并成功；返回 401 → 不回退', ...);
@@ -262,7 +269,7 @@ test('https 返回 404/非 JSON → 回退 http 并成功；返回 401 → 不�
   - `LICENSE_BASE_URL` 常量（默认 `https://slgbot.com/authsvc`，`process.env.AUTH_SERVER_URL` 仍可覆盖）；请求失败按 `shouldFallback(errOrResponse)` 判断。
   - 心跳体用 `APP_VERSION` 填 `clientVersion`；`ticketState` 由本地票据状态映射（ok/missing/invalid/expired）。
   - `init()` 条件改为"`loadLicenseSync()?.token` 存在"；现有 `clockRollback` 自愈心跳保留不动。
-  - 401 错误串匹配沿用现有文案；`Token已过期` → `needsReactivation`。
+  - 401 按 spec §5.4 的表分类处理；`Token已过期` → `needsReactivation`；`许可证已过期` 时立即把状态标为 `isExpired`。
 
 - [ ] **Step 4: 运行通过**：`npx jest core/license --runInBand`。
 
