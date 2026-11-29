@@ -15,9 +15,19 @@ import remoteRouter from './routes/remote';
 import { quizRouter } from './routes/quiz';
 import { webSocketHub } from './services/WebSocketHub';
 import { installProcessGuard, isTransientNetworkError } from './services/processGuard';
+import { initSigningKey } from './services/TicketService';
 
 // 尽早安装：瞬时网络错误（EPIPE/ECONNRESET 等）不再打死进程
 installProcessGuard();
+
+// 票据签名私钥：未配置只告警（isEnabled()=false，老客户端不受影响）；
+// 配置了但解析失败必须 fail-fast，避免"服务看起来在跑、票据签发全是空"的静默故障。
+try {
+  initSigningKey();
+} catch (err) {
+  console.error('[TicketService] 票据私钥初始化失败，进程退出:', err);
+  process.exit(1);
+}
 
 const APP_VERSION: string = (() => {
   try {
