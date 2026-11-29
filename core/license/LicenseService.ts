@@ -2,14 +2,36 @@ import { LicenseStatus, ActivationResult, HeartbeatResult, StoredLicenseData } f
 import { loadLicense, loadLicenseSync, saveLicense, clearLicense } from './LicenseStorage';
 import { generateFingerprint, verifyFingerprint, verifyFingerprintSync } from './DeviceFingerprint';
 import { evaluateLicense, ClockReading } from './clockTrust';
-import { readTicket, verifyTicket, clearTicket, fingerprintHash, TICKET_PATH, TicketTier } from './ticket';
+import { readTicket, writeTicket, verifyTicket, clearTicket, fingerprintHash, TICKET_PATH, TicketTier } from './ticket';
+import { APP_VERSION } from '../version';
 import { performance } from 'perf_hooks';
 import { existsSync, unlinkSync } from 'fs';
 import { join } from 'path';
 import { homedir } from 'os';
 
-// Auth server config - can be overridden by env
-const AUTH_SERVER_URL = process.env.AUTH_SERVER_URL || 'http://106.15.11.158:3456';
+// 授权服务基址：优先 HTTPS 网关。只有网络错误/超时/404/5xx/响应非 JSON
+// 才回退到直连 http（见 requestLicenseApi）；400/401 属于服务端明确拒绝，不回退。
+// AUTH_SERVER_URL 仍可覆盖（测试/自建部署）。
+const LICENSE_BASE_URL = process.env.AUTH_SERVER_URL || 'https://slgbot.com/authsvc';
+const LICENSE_FALLBACK_BASE_URL = 'http://106.15.11.158:3456';
+
+/** 一次授权接口请求的结果（响应体只读一次，失败/成功路径共用）。 */
+interface LicenseHttpResult {
+  ok: boolean;
+  status: number;
+  data: any;
+  /** 响应体不是合法 JSON（nginx 回滚后官网返回 HTML 等） */
+  nonJson: boolean;
+}
+
+type LicenseHttpOutcome =
+  | { kind: 'response'; result: LicenseHttpResult }
+  | { kind: 'network-error'; error: Error };
+
+/** 请求失败时是否回退到 http 直连：仅网络错误（调用方处理）、404、5xx、非 JSON。 */
+function shouldFallback(result: LicenseHttpResult): boolean {
+  return result.nonJson || result.status === 404 || result.status >= 500;
+}
 
 // 离线宽限：最后一次成功心跳后，允许断网/服务端不可用的最长时间。
 // 仅用于容忍网络抖动和服务端短暂故障，到期后立即失效（不会额外宽限）。
@@ -35,6 +57,78 @@ class LicenseService {
   private readonly sessionStartMono = performance.now();
   // 是否已有一次"时钟异常自愈心跳"在进行中，避免高频 getStatus 重复发起
   private recoveryInProgress = false;
+  // 服务端 401「Token已过期」（JWT 一年期到，激活码本身可能仍有效）：
+  // 不清理本地状态，只在 getStatus 里提示需要重新激活。
+  private needsReactivation = false;
+  // 服务端 401「许可证已过期」但本地票据仍在有效期内：保留票据，但状态立即标 isExpired
+  // （否则订阅到期后要等票据 exp 过了才显示已过期）。
+  private serverRejectedExpired = false;
+
+  /**
+   * 发一次授权接口请求。响应体只解析一次，供成功/失败路径共用。
+   * 仅在网络错误/超时/404/5xx/非 JSON 时回退到 http 直连；400/401 不回退。
+   */
+  private async requestLicenseApi(path: string, init: Parameters<typeof fetch>[1]): Promise<LicenseHttpOutcome> {
+    const primary = await this.fetchLicenseJson(LICENSE_BASE_URL + path, init);
+    const fallback = LICENSE_BASE_URL !== LICENSE_FALLBACK_BASE_URL;
+    if (primary.kind === 'network-error') {
+      return fallback ? this.fetchLicenseJson(LICENSE_FALLBACK_BASE_URL + path, init) : primary;
+    }
+    if (!fallback || !shouldFallback(primary.result)) return primary;
+    // 回退请求自身失败时直接用其失败结果（网络错误/仍 404/5xx），调用方按失败保留本地状态
+    return this.fetchLicenseJson(LICENSE_FALLBACK_BASE_URL + path, init);
+  }
+
+  private async fetchLicenseJson(url: string, init: Parameters<typeof fetch>[1]): Promise<LicenseHttpOutcome> {
+    try {
+      const response = await fetch(url, init);
+      let data: any;
+      let nonJson = false;
+      try {
+        data = await response.json();
+      } catch {
+        nonJson = true;
+      }
+      return { kind: 'response', result: { ok: response.ok, status: response.status, data, nonJson } };
+    } catch (e: any) {
+      return { kind: 'network-error', error: e instanceof Error ? e : new Error(String(e)) };
+    }
+  }
+
+  /** 从响应票据的载荷里取 exp/kid（不验签，读取时由 resolveTicketState/verifyTicket 验签）。 */
+  private parseTicketPayload(ticket: string): { exp: number; kid: string } | null {
+    try {
+      const parts = ticket.split('.');
+      if (parts.length !== 3) return null;
+      const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+      if (!payload || typeof payload.exp !== 'number' || typeof payload.kid !== 'string') return null;
+      return { exp: payload.exp, kid: payload.kid };
+    } catch {
+      return null;
+    }
+  }
+
+  /** 保存服务端下发的票据；响应里的 ticketExpiresAt 仅用于展示，落盘以载荷 exp/kid 为准。 */
+  private storeTicketFromResponse(ticket: unknown): void {
+    if (typeof ticket !== 'string') return;
+    const payload = this.parseTicketPayload(ticket);
+    // 载荷不可解析时宁可不写：坏文件会在 getStatus 被删掉，等价于没有票据
+    if (!payload) return;
+    try {
+      writeTicket(ticket, payload.exp, payload.kid);
+    } catch {
+      /* 票据写入失败不影响本次激活/心跳，下次心跳自愈 */
+    }
+  }
+
+  /** 上报给服务端的本地票据状态（灰度统计用，不参与放行判断）。 */
+  private localTicketState(fpHash: string, trustedNow: number): 'ok' | 'missing' | 'invalid' | 'expired' {
+    const storedTicket = readTicket();
+    if (!storedTicket) return existsSync(TICKET_PATH) ? 'invalid' : 'missing';
+    const result = verifyTicket(storedTicket.ticket, fpHash, trustedNow);
+    if (result.ok) return 'ok';
+    return result.reason === 'expired' ? 'expired' : 'invalid';
+  }
 
   private readClock(): ClockReading {
     return {
@@ -114,6 +208,8 @@ class LicenseService {
       trustedNow: evalResult.trustedNow,
       deviceFingerprint: stored.fingerprint,
       lastUnboundAt: stored.lastUnboundAt,
+      // 仅由心跳 401「Token已过期」置位（不参与放行判断，只影响提示文案）
+      ...(this.needsReactivation ? { needsReactivation: true } : {}),
     };
 
     // 3) 票据三态：有效 → 在线；过期 → 已激活但离线超限（tier 仍取票据）；无/坏 → 旧逻辑
@@ -124,7 +220,8 @@ class LicenseService {
     if (ticket.state === 'valid') {
       return {
         activated: true,
-        isExpired: false,
+        // 订阅已到期但票据仍在有效期内时，心跳 401 会置位，立即显示已过期
+        isExpired: this.serverRejectedExpired,
         isOffline: false,
         tier: ticket.tier,
         ...common,
@@ -212,40 +309,58 @@ class LicenseService {
     const fingerprint = await generateFingerprint();
 
     try {
-      const response = await fetch(`${AUTH_SERVER_URL}/api/auth/activate`, {
+      const outcome = await this.requestLicenseApi('/api/auth/activate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code: activationCode, fingerprint, inviteCode })
       });
 
-      let data: any = {};
-      try { data = await response.json(); } catch { /* 响应非 JSON */ }
+      if (outcome.kind === 'network-error') {
+        return { success: false, error: '无法连接授权服务器，请检查网络: ' + outcome.error.message };
+      }
 
-      if (!response.ok) {
-        return { success: false, error: data?.error || '激活失败，请检查激活码' };
+      const { ok, data, nonJson } = outcome.result;
+      const payload = data && typeof data === 'object' ? data : {};
+
+      // 主备地址都返回非 JSON（回滚后官网 HTML）：不动本地票据与许可证
+      if (nonJson) {
+        return { success: false, error: '授权服务响应异常，请稍后重试' };
+      }
+
+      if (!ok) {
+        // 服务端明确拒绝（400/401/409…）：旧票据与 license 保持不动，
+        // 否则续费时一次网络抖动/输错码就会掉线。
+        return { success: false, error: payload.error || '激活失败，请检查激活码' };
+      }
+
+      // 服务端签发不可用 + 已过旧格式截止日 → 视为激活失败、不写 license，
+      // 否则会“激活成功 → 立刻未激活”地无限循环（spec §5.3/§5.4）。
+      // 截止日只在客户端判断，用本地墙钟；墙钟被回拨由上面的回拨防护拦下。
+      if (payload.ticketUnavailable === true && Date.now() >= LEGACY_LICENSE_ALLOWED_UNTIL) {
+        return { success: false, error: '授权服务暂不可用，请稍后重试或联系客服' };
       }
 
       // Safety: never let expiration go backward from existing license (same tier only)
       const existing = await loadLicense();
-      const newTier = (data.tier || 'basic') as 'basic' | 'pro';
+      const newTier = (payload.tier || 'basic') as 'basic' | 'pro';
       const oldTier = existing?.tier || 'basic';
       const tierChanged = oldTier !== newTier;
       // 同 tier 累加 → 保留更晚的到期时间；不同 tier → 用服务端返回的时间（可能重置）
       const safeExpiresAt = (existing && !tierChanged)
-        ? Math.max(data.expiresAt, existing.expiresAt)
-        : data.expiresAt;
+        ? Math.max(payload.expiresAt, existing.expiresAt)
+        : payload.expiresAt;
 
       const nowLocal = Date.now();
       const licenseData: StoredLicenseData = {
-        token: data.token,
+        token: payload.token,
         expiresAt: safeExpiresAt,
         fingerprint,
         activatedAt: existing?.activatedAt || nowLocal,
         lastHeartbeatAt: nowLocal,
         tier: newTier,
-        lastUnboundAt: typeof data.lastUnboundAt === 'number' ? data.lastUnboundAt : undefined,
+        lastUnboundAt: typeof payload.lastUnboundAt === 'number' ? payload.lastUnboundAt : undefined,
         // 激活响应携带服务端时间；旧服务端不返回时用本地时间兜底
-        serverNowAt: data.serverNow ?? nowLocal,
+        serverNowAt: payload.serverNow ?? nowLocal,
         serverNowLocalAt: nowLocal,
         lastVerifiedAt: nowLocal,
         // 单调时钟锚点（本进程），防墙钟冻结/精确回拨
@@ -253,16 +368,23 @@ class LicenseService {
         monoAt: performance.now(),
       };
 
+      // 响应成功后、写 license 前替换旧票据：响应没带 ticket 时也不保留旧票据，
+      // 否则换码/降级后旧 pro 票据还会放行。请求失败（上面的网络/4xx/签发不可用）一律不动票据。
+      clearTicket();
+      this.storeTicketFromResponse(payload.ticket);
+
       await saveLicense(licenseData);
+      this.needsReactivation = false;
+      this.serverRejectedExpired = false;
       this.startHeartbeatInterval();
 
       return {
         success: true,
         expiresAt: safeExpiresAt,
-        inviteBonus: data.inviteBonus,
-        inviteError: data.inviteError,
-        inviterBonusDays: data.inviterBonusDays,
-        inviteeBonusDays: data.inviteeBonusDays,
+        inviteBonus: payload.inviteBonus,
+        inviteError: payload.inviteError,
+        inviterBonusDays: payload.inviterBonusDays,
+        inviteeBonusDays: payload.inviteeBonusDays,
       };
     } catch (e: any) {
       return { success: false, error: '无法连接授权服务器，请检查网络: ' + e.message };
@@ -272,13 +394,19 @@ class LicenseService {
   // 预览激活码信息（续费前使用）
   async preview(activationCode: string): Promise<{ success: boolean; durationDays?: number; changeType?: 'same' | 'up' | 'down'; error?: string }> {
     try {
-      const response = await fetch(`${AUTH_SERVER_URL}/api/auth/preview`, {
+      const outcome = await this.requestLicenseApi('/api/auth/preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code: activationCode })
       });
-      const data = await response.json() as any;
-      if (!response.ok) {
+      if (outcome.kind === 'network-error') {
+        return { success: false, error: '无法连接授权服务器: ' + outcome.error.message };
+      }
+      const { ok, data, nonJson } = outcome.result;
+      if (nonJson) {
+        return { success: false, error: '授权服务响应异常，请稍后重试' };
+      }
+      if (!ok) {
         return { success: false, error: data?.error || '无法预览激活码' };
       }
       return data;
@@ -293,24 +421,40 @@ class LicenseService {
       return { success: false, isOffline: false, error: '未激活' };
     }
 
+    const fpHash = fingerprintHash(stored.fingerprint);
+    const trustedNow = evaluateLicense(stored, this.readClock(), GRACE_PERIOD).trustedNow;
+
     try {
-      const response = await fetch(`${AUTH_SERVER_URL}/api/auth/heartbeat`, {
+      const outcome = await this.requestLicenseApi('/api/auth/heartbeat', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${stored.token}`
         },
-        body: JSON.stringify({ fingerprint: stored.fingerprint })
+        // clientVersion / ticketState 是灰度统计指标，服务端只落库，不参与放行判断
+        body: JSON.stringify({
+          fingerprint: stored.fingerprint,
+          clientVersion: APP_VERSION,
+          ticketState: this.localTicketState(fpHash, trustedNow),
+        })
       });
 
-      if (response.ok) {
-        const data = await response.json() as any;
+      if (outcome.kind === 'network-error') {
+        // 网络错误/超时：本地 license 与票据全部保留，等下次心跳
+        return { success: false, isOffline: true, error: '离线模式 - 无法连接授权服务器' };
+      }
+
+      const { ok, status, data, nonJson } = outcome.result;
+
+      if (ok && !nonJson) {
         const updatedExpiresAt = data?.expiresAt && data.expiresAt > stored.expiresAt
           ? data.expiresAt : stored.expiresAt;
         const updatedTier = (data?.tier || data?.status?.tier) as ('basic' | 'pro') | undefined;
         const nowLocal = Date.now();
         // 服务端时间权威：以服务端返回的 serverNow 为可信时间锚点
         const serverNow = typeof data?.serverNow === 'number' ? data.serverNow : nowLocal;
+        // 换票：响应带票据就保存（读取时验签；ticketUnavailable 时保留旧票据）
+        this.storeTicketFromResponse(data?.ticket);
         await saveLicense({
           ...stored,
           lastHeartbeatAt: nowLocal,
@@ -325,6 +469,8 @@ class LicenseService {
           ...(updatedTier ? { tier: updatedTier } : {}),
           ...(typeof data?.lastUnboundAt === 'number' ? { lastUnboundAt: data.lastUnboundAt } : {}),
         });
+        this.needsReactivation = false;
+        this.serverRejectedExpired = false;
         return {
           success: true,
           isOffline: false,
@@ -334,24 +480,59 @@ class LicenseService {
         };
       }
 
-      // 只有服务端明确以 401 拒绝（过期/无效/设备不匹配）才让本地许可证失效，
-      // 这样联网时用户回拨时钟会被服务端权威结果拦下。
-      // 5xx（服务端临时故障/重启）不能清空，否则一次服务器抖动就把所有用户踢下线。
-      let errMsg = '心跳验证失败';
-      try {
-        const errData = await response.json() as any;
-        errMsg = errData?.error || errMsg;
-      } catch { /* 响应非 JSON */ }
+      const errMsg = !nonJson && typeof data?.error === 'string' && data.error
+        ? data.error
+        : '心跳验证失败';
 
-      if (response.status === 401) {
-        await clearLicense();
-        return { success: false, isOffline: false, error: errMsg };
+      // 401 按错误类型分支（见 handleUnauthorized）；400/5xx/非 JSON 一律保留本地状态。
+      if (status === 401 && !nonJson) {
+        return await this.handleUnauthorized(errMsg, fpHash, trustedNow);
       }
-      // 5xx / 其他非预期状态：按离线处理，保留本地许可证，等下次心跳
+      // 5xx（服务端临时故障/重启）/非预期状态：按离线处理，保留本地许可证，等下次心跳
       return { success: false, isOffline: true, error: errMsg };
     } catch {
       return { success: false, isOffline: true, error: '离线模式 - 无法连接授权服务器' };
     }
+  }
+
+  /**
+   * 心跳 401 分支（spec §5.4 表，无票据视同已过期）：
+   * - 无效的许可证 / 设备不匹配 → 吊销/换绑是确定性事实，立即清除 license + ticket；
+   * - 许可证已过期 → 本地票据仍在有效期内则保留到票据到期，否则清除；
+   * - Token已过期（JWT 一年期到）→ 不清理、不换票，仅标记 needsReactivation；
+   * - 其他 401 → 保守保留本地状态。
+   */
+  private async handleUnauthorized(
+    errMsg: string,
+    fpHash: string,
+    trustedNow: number
+  ): Promise<HeartbeatResult> {
+    if (errMsg.includes('Token已过期')) {
+      this.needsReactivation = true;
+      return { success: false, isOffline: false, error: errMsg };
+    }
+
+    if (errMsg.includes('无效的许可证') || errMsg.includes('设备不匹配')) {
+      // 吊销/换绑：clearLicense() 按 Task 4 的契约同时删除 ticket.json
+      await clearLicense();
+      return { success: false, isOffline: false, error: errMsg };
+    }
+
+    if (errMsg.includes('许可证已过期')) {
+      const local = readTicket();
+      const localValid = !!local && verifyTicket(local.ticket, fpHash, trustedNow).ok;
+      if (!localValid) {
+        // 无票据（视同已过期）/票据已过期：清除
+        await clearLicense();
+        return { success: false, isOffline: false, error: errMsg };
+      }
+      // 票据 exp 已被钳到激活码到期时间，仍有效说明在容忍服务端时钟偏差的窗口内：
+      // 保留到票据到期，但状态立即标 isExpired（不必等票据 exp 过）。
+      this.serverRejectedExpired = true;
+      return { success: false, isOffline: false, error: errMsg };
+    }
+
+    return { success: false, isOffline: false, error: errMsg };
   }
 
   startHeartbeatInterval(): void {
@@ -386,7 +567,7 @@ class LicenseService {
       return { success: false, code: 'NOT_ACTIVATED', error: '未激活', status: 400 };
     }
     try {
-      const response = await fetch(`${AUTH_SERVER_URL}/api/auth/unbind`, {
+      const outcome = await this.requestLicenseApi('/api/auth/unbind', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -394,9 +575,11 @@ class LicenseService {
         },
         body: JSON.stringify({ fingerprint: stored.fingerprint }),
       });
-      let data: any = {};
-      try { data = await response.json(); } catch { /* 非 JSON */ }
-      if (response.ok) {
+      if (outcome.kind === 'network-error') {
+        return { success: false, code: 'NETWORK_ERROR', error: '无法连接授权服务器，请检查网络', status: 502 };
+      }
+      const { ok, status, data } = outcome.result;
+      if (ok) {
         return { success: true, alreadyUnbound: data?.alreadyUnbound, activationCode: data?.activationCode };
       }
       return {
@@ -404,7 +587,7 @@ class LicenseService {
         code: data?.code,
         error: data?.error || '解绑失败',
         retryAfterMs: data?.retryAfterMs,
-        status: response.status,
+        status,
       };
     } catch {
       return { success: false, code: 'NETWORK_ERROR', error: '无法连接授权服务器，请检查网络', status: 502 };
@@ -419,12 +602,13 @@ class LicenseService {
       if (existsSync(legacyFile)) unlinkSync(legacyFile);
     } catch { /* 删除失败不影响正常使用 */ }
 
-    const status = await this.getStatus();
-    // 只要许可证存在且指纹匹配（不是设备不匹配），就尝试一次启动心跳：
-    // - 正常情况：例行校验；
-    // - 时钟异常/离线：可能是用户之前改了时间、现在已恢复，心跳成功能用服务端权威
-    //   时间重写被污染的本地锚点，实现自愈；若确实过期，服务端返回 401 会清空许可证。
-    if (status.activated || status.clockRollback || status.isOffline) {
+    // 只要 license.json 里有 token 就无条件尝试一次启动心跳：
+    // - 正常情况：例行校验与换票；
+    // - 票据文件丢失（清目录/杀软/迁移）：截止日后 getStatus 可能返回 activated:false，
+    //   按旧条件永远不会心跳 → 正版用户被锁在激活页，这里无条件心跳自愈；
+    // - 时钟异常/离线：心跳成功会用服务端权威时间重写被污染的本地锚点；确实过期则 401 清理。
+    const stored = loadLicenseSync();
+    if (stored?.token) {
       await this.heartbeat().catch(() => {});
       this.startHeartbeatInterval();
     }
