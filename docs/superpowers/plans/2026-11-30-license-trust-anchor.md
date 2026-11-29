@@ -343,11 +343,22 @@ git commit -m "feat(tier): 按 action tier 在 TaskService 统一拦截 PRO 功�
 - [ ] **Step 1: 生成密钥并注入**（在 VPS 上）
 ```bash
 openssl genpkey -algorithm ed25519 -out /root/.slg-ticket.pem
-base64 -w0 /root/.slg-ticket.pem    # 得到单行，写入 .env
+base64 -w0 /root/.slg-ticket.pem > /tmp/key.b64
 printf 'LICENSE_TICKET_PRIVATE_KEY=%s\nLICENSE_TICKET_KID=k1\nLICENSE_TICKET_TTL_HOURS=168\n' "$(cat /tmp/key.b64)" >> /root/.slg-auth.env
+rm -f /tmp/key.b64
 chmod 600 /root/.slg-auth.env /root/.slg-ticket.pem
+openssl pkey -in /root/.slg-ticket.pem -pubout   # 打印公钥 PEM，Step 1b 用
 ```
 私钥文件另存离线备份（与 `.env` 分开）。
+
+- [ ] **Step 1b: 公钥写回客户端并提交**（否则客户端验签必然失败）
+
+把上一步打印的公钥 PEM 原样写入 `core/license/ticketKeys.ts` 的 `k1.publicKeyPem`（替换 Task 3 的占位值），**必须提交**——Task 8 的构建才会带上正确公钥。
+```bash
+grep -n "PLACEHOLDER" core/license/ticketKeys.ts   # 期望：无输出
+git add core/license/ticketKeys.ts
+git commit -m "chore(license): 写入票据签名公钥 k1"
+```
 
 - [ ] **Step 2: 部署服务端并重启**
 ```bash
