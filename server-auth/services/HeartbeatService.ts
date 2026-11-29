@@ -6,11 +6,26 @@ import { webSocketHub } from './WebSocketHub';
 export interface HeartbeatResult {
   success: boolean;
   valid?: boolean;
+  /** 心跳命中的激活码 id，供路由签发票据；仅在 success 时返回 */
+  codeId?: number;
   expiresAt?: number;
   serverNow?: number;
   tier?: 'basic' | 'pro';
   lastUnboundAt?: number | null;
   error?: string;
+}
+
+/**
+ * 心跳请求里的客户端自报指标：只用于灰度统计/排查，可伪造，绝不参与放行判断。
+ * 老客户端不传 → 落库为 'unknown'。
+ */
+export interface HeartbeatMetrics {
+  clientVersion?: string;
+  ticketState?: string;
+}
+
+function normalizeMetric(value: unknown): string {
+  return typeof value === 'string' && value.trim() ? value.trim().slice(0, 64) : 'unknown';
 }
 
 /**
@@ -30,7 +45,12 @@ export function verifyTokenWithRotation(token: string, primary: string, legacy?:
   }
 }
 
-export function verifyAndHeartbeat(token: string, deviceFingerprint: string, ip?: string): HeartbeatResult {
+export function verifyAndHeartbeat(
+  token: string,
+  deviceFingerprint: string,
+  ip?: string,
+  metrics?: HeartbeatMetrics
+): HeartbeatResult {
   const db = getDb();
   const now = Date.now();
 
@@ -57,9 +77,30 @@ export function verifyAndHeartbeat(token: string, deviceFingerprint: string, ip?
 
     // Update heartbeat
     db.prepare('UPDATE device_bindings SET last_heartbeat_at = ? WHERE id = ?').run(now, binding.id);
-    db.prepare('INSERT INTO heartbeat_logs (activation_code_id, device_fingerprint, heartbeat_at, ip_address) VALUES (?, ?, ?, ?)').run(codeId, deviceFingerprint, now, ip);
 
-    return { success: true, valid: true, expiresAt: code.expires_at, serverNow: now, tier: code.tier || 'basic', lastUnboundAt: code.last_unbound_at ?? null };
+    // 灰度指标落库（不参与上面的任何放行判断）
+    const clientVersion = normalizeMetric(metrics?.clientVersion);
+    const ticketState = normalizeMetric(metrics?.ticketState);
+    db.prepare(`
+      INSERT INTO heartbeat_logs
+        (activation_code_id, device_fingerprint, heartbeat_at, ip_address, client_version, ticket_state)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(codeId, deviceFingerprint, now, ip ?? null, clientVersion, ticketState);
+
+    const tier = code.tier === 'pro' ? 'pro' : 'basic';
+    console.log(
+      `[Heartbeat] codeId=${codeId} ip=${ip || 'unknown'} clientVersion=${clientVersion} ticketState=${ticketState} tier=${tier}`
+    );
+
+    return {
+      success: true,
+      valid: true,
+      codeId,
+      expiresAt: code.expires_at,
+      serverNow: now,
+      tier,
+      lastUnboundAt: code.last_unbound_at ?? null,
+    };
   } catch (e: any) {
     if (e.name === 'TokenExpiredError') {
       return { success: false, error: 'Token已过期' };

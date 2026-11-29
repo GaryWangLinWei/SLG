@@ -57,6 +57,15 @@ function initTables() {
   // 按时间清理过期心跳日志用（cleanupHeartbeatLogs）
   database.exec(`CREATE INDEX IF NOT EXISTS idx_heartbeat_logs_time ON heartbeat_logs(heartbeat_at)`);
 
+  // 心跳请求的客户端版本与票据状态：仅用于灰度统计/排查，客户端自报、可伪造，不参与放行判断。
+  // 老库幂等补列（可空），老客户端不传时落 'unknown'，历史行为 NULL。
+  try {
+    database.exec(`ALTER TABLE heartbeat_logs ADD COLUMN client_version TEXT`);
+  } catch { /* 字段已存在，忽略 */ }
+  try {
+    database.exec(`ALTER TABLE heartbeat_logs ADD COLUMN ticket_state TEXT`);
+  } catch { /* 字段已存在，忽略 */ }
+
   // 邀请关系表
   database.exec(`
     CREATE TABLE IF NOT EXISTS invitations (

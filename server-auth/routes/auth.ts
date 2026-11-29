@@ -2,8 +2,49 @@ import Router from 'koa-router';
 import { useCode, processInviteCode, unbindCode } from '../services/ActivationCodeService';
 import { verifyAndHeartbeat, generateToken } from '../services/HeartbeatService';
 import { webSocketHub } from '../services/WebSocketHub';
+import { isEnabled, signTicket } from '../services/TicketService';
 
 const router = new Router({ prefix: '/api/auth' });
+
+export interface TicketFields {
+  ticket?: string;
+  /** 仅用于展示/日志；客户端判定一律以票据载荷 exp 为准 */
+  ticketExpiresAt?: number;
+  ticketUnavailable?: true;
+}
+
+/**
+ * 生成激活/心跳响应里的票据字段（路由与测试共用）。
+ * - 签发禁用或 signTicket 返回 null → `{ ticketUnavailable: true }`，调用方仍返回 success: true；
+ * - expires_at 非有限值（老数据 NULL / 脏值）时不得签发：signTicket 不校验，会签出验签失败的票据；
+ * - tier 只认 'pro'，其余一律 'basic'，避免脏值进入签名的 payload。
+ */
+export function buildTicketFields(
+  fingerprint: string,
+  code: { id: number; expires_at: number; tier?: string | null },
+  now?: number
+): TicketFields {
+  if (!code || !Number.isFinite(code.id) || !Number.isFinite(code.expires_at)) {
+    return { ticketUnavailable: true };
+  }
+  if (!isEnabled()) {
+    return { ticketUnavailable: true };
+  }
+
+  const signed = signTicket(
+    {
+      codeId: code.id,
+      fingerprint,
+      tier: code.tier === 'pro' ? 'pro' : 'basic',
+      expiresAt: code.expires_at,
+    },
+    now
+  );
+  if (!signed) {
+    return { ticketUnavailable: true };
+  }
+  return { ticket: signed.ticket, ticketExpiresAt: signed.exp };
+}
 
 const ACTIVATE_STATUS_BY_CODE: Record<string, number> = {
   CODE_NOT_FOUND: 404,
@@ -55,6 +96,16 @@ router.post('/activate', async (ctx) => {
     }
   }
 
+  // 签发票据必须在邀请码事务之后重新读 expires_at：processInviteCode 在事务内给被邀请人
+  // +3 天，沿用开头的 result.expiresAt 会短算 3 天。
+  const ticketRow = db.prepare('SELECT id, expires_at, tier FROM activation_codes WHERE code = ?').get(lookupCode) as
+    | { id: number; expires_at: number; tier?: string | null }
+    | undefined;
+  const ticketFields = buildTicketFields(
+    fingerprint,
+    ticketRow ?? { id: codeRow.id, expires_at: result.expiresAt as number, tier: result.tier }
+  );
+
   ctx.body = {
     success: true,
     token,
@@ -62,6 +113,7 @@ router.post('/activate', async (ctx) => {
     serverNow: Date.now(),
     tier: result.tier || 'basic',
     lastUnboundAt: codeRow?.last_unbound_at ?? null,
+    ...ticketFields,
     ...(inviteBonus ? { inviteBonus, inviterBonusDays, inviteeBonusDays } : {}),
     ...(inviteError ? { inviteError } : {})
   };
@@ -84,7 +136,11 @@ router.post('/heartbeat', async (ctx) => {
   }
 
   const token = authHeader.substring(7);
-  const { fingerprint } = ctx.request.body as { fingerprint?: string };
+  const { fingerprint, clientVersion, ticketState } = ctx.request.body as {
+    fingerprint?: string;
+    clientVersion?: string;
+    ticketState?: string;
+  };
 
   if (!fingerprint) {
     ctx.status = 400;
@@ -93,13 +149,25 @@ router.post('/heartbeat', async (ctx) => {
   }
 
   const ip = ctx.ip || ctx.request.ip || 'unknown';
-  const result = verifyAndHeartbeat(token, fingerprint, ip);
+  // clientVersion / ticketState 是客户端自报的灰度指标，只落库统计，不参与放行判断
+  const result = verifyAndHeartbeat(token, fingerprint, ip, { clientVersion, ticketState });
 
   if (!result.success) {
     ctx.status = 401;
+    ctx.body = result;
+    return;
   }
 
-  ctx.body = result;
+  // 心跳是唯一的换票路径：成功即按本次命中的激活码行签发（失败只标记 ticketUnavailable，success 保持 true）
+  const ticketFields = buildTicketFields(fingerprint, {
+    id: result.codeId as number,
+    expires_at: result.expiresAt as number,
+    tier: result.tier,
+  });
+  // codeId 只供本路由签发使用，不扩大既有响应契约
+  const { codeId: _codeId, ...response } = result;
+
+  ctx.body = { ...response, ...ticketFields };
 });
 
 router.get('/my-invite-code', async (ctx) => {
