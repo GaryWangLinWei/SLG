@@ -90,7 +90,8 @@ git commit -m "feat(auth): Ed25519 票据签名服务与密钥配置"
 
 **Files:**
 - Modify: `server-auth/routes/auth.ts`
-- Modify: `server-auth/services/HeartbeatService.ts`（`HeartbeatResult` 增加 `codeId`、`expiresAt`、`tier`）
+- Modify: `server-auth/services/HeartbeatService.ts`（`HeartbeatResult` 增加 `codeId`、`expiresAt`、`tier`；写入 `client_version`/`ticket_state`）
+- Modify: `server-auth/services/AuthDatabase.ts`（沿用现有幂等 `ALTER TABLE` 模式给 `heartbeat_logs` 加两列可空 `client_version TEXT`、`ticket_state TEXT`）
 - Test: `server-auth/routes/auth.ticket.test.ts`
 
 **Interfaces:**
@@ -119,7 +120,7 @@ test('activate 成功且签发启用 → 返回 ticket 与 ticketExpiresAt', ...
 test('带 inviteCode 激活 → 票据 exp 等于事务后延长过的 expires_at（多 3 天）', ...);
 test('签发未启用 → success 仍为 true，带 ticketUnavailable: true，无 ticket', ...);
 test('heartbeat 成功 → 返回 ticket；未启用 → ticketUnavailable', ...);
-test('heartbeat 请求带 clientVersion/ticketState 时记录到日志字段（不改变响应）', ...);
+test('heartbeat 请求带 clientVersion/ticketState → heartbeat_logs 对应列落值（老客户端为 NULL/unknown），响应不变', ...);
 ```
 
 - [ ] **Step 2: 运行确认失败**：`npx jest server-auth/routes/auth.ticket.test.ts --runInBand`。
@@ -128,7 +129,7 @@ test('heartbeat 请求带 clientVersion/ticketState 时记录到日志字段（�
   - 新增并导出 `buildTicketFields(...)`：`isEnabled() === false` 或 `signTicket` 返回 null → `{ ticketUnavailable: true }`；否则返回 `{ ticket, ticketExpiresAt }`。
   - activate：在 `processInviteCode` 之后**重新** `SELECT expires_at FROM activation_codes WHERE code = ?`，把该行喂给 `buildTicketFields` 并展开进响应；其余字段不变。
   - heartbeat：`verifyAndHeartbeat` 结果里返回 `codeId`/`expiresAt`/`tier`，路由据此签发；失败同样标 `ticketUnavailable`，`success` 保持 `true`。
-  - 日志：心跳日志行追加 `clientVersion`、`ticketState`（缺省 `unknown`）；**不参与放行判断**。
+  - 日志/统计：`heartbeat_logs` 增加两列（幂等 ALTER，老库自动补），`verifyAndHeartbeat` 接收可选的 `clientVersion`/`ticketState` 并落库（缺省 `unknown`）；同时打一行 console 摘要。**不参与放行判断**。
 
 - [ ] **Step 4: 运行通过**：`npx jest server-auth/routes/auth.ticket.test.ts server-auth/services/ActivationCodeService.test.ts --runInBand`。
 
@@ -195,6 +196,7 @@ git commit -m "feat(license): 客户端票据验签与原子存储"
 - Consumes: Task 3 的 `readTicket` / `verifyTicket` / `clearTicket` / `fingerprintHash`
 - Produces:
   - `getStatus()` 语义按 spec §5.4 三态表；`LicenseStatus.tier` 来自票据载荷
+  - `getStatusSync(): { activated: boolean; isExpired: boolean; isOffline: boolean; tier: 'basic' | 'pro' }` —— 同步读 `license.json` + 同步 `crypto.verify` 验票；**这是 Task 6 的 tier 数据源**，Task 6 不再另做缓存
   - `LEGACY_LICENSE_ALLOWED_UNTIL` 常量（ms，占位值 `Date.UTC(2027, 2, 1)`，发版前定稿）
   - `clearLicense()` / `deactivate()` / 解绑成功路径删除票据
 
@@ -210,6 +212,7 @@ test('无票据且在允许期内 → 走旧逻辑，tier 取本地', ...);
 test('无票据且超过截止日 → activated:false + authServiceUnavailable:true', ...);
 test('deactivate() 后 ticket.json 被删除且 status 立即未激活', ...);
 test('坏票据文件 → 被删除并按无票据处理，不误删 license.json', ...);
+test('getStatusSync()：有效票据返回票据 tier（本地 JSON 写 basic 也返回 pro）；无票据且在允许期内返回本地 tier', ...);
 test('时钟回拨场景：evaluateLicense 返回 clockRollback 时状态按回拨处理', ...);
 ```
 
