@@ -345,7 +345,8 @@ function LicenseGate({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (!status?.activated || status.isExpired || status.isOffline) {
+  // needsReactivation（JWT 过期）虽 activated 仍为 true，也要引导回激活页重新激活。
+  if (!status?.activated || status.isExpired || status.isOffline || status.needsReactivation) {
     return <ActivationPage />;
   }
 

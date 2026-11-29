@@ -14,6 +14,8 @@ export interface LicenseStatus {
   storedFingerprint?: string;
   clockRollback?: boolean; // 检测到本地时钟回拨
   trustedNow?: number; // 服务端可信当前时间(ms)，用于显示剩余时间
+  needsReactivation?: boolean; // JWT 过期/必须重新激活（不参与放行判断）
+  authServiceUnavailable?: boolean; // 截止日后本地推断“授权服务不可用，请重试”（不参与放行判断）
 }
 
 interface LicenseContextType {

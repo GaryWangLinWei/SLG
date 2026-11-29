@@ -245,6 +245,66 @@ describe('activate 换票', () => {
     // 响应没带 ticket → 旧票据不保留
     expect(readTicket()).toBeNull();
   });
+
+  test('截止日判定用可信时间：本地墙钟被前拨越过截止日、服务端锚点仍在允许期 → 按过渡期成功', async () => {
+    // 本地墙钟超前到截止日之后（模拟系统时间被前拨），但服务端锚点（可信时间）仍在截止日前
+    const fakeWall = LEGACY_LICENSE_ALLOWED_UNTIL + 90 * DAY;
+    const serverNow = LEGACY_LICENSE_ALLOWED_UNTIL - 10 * DAY;
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(fakeWall);
+
+    const stored = makeStored({
+      expiresAt: serverNow + 200 * DAY,
+      activatedAt: serverNow - 10 * DAY,
+      lastHeartbeatAt: serverNow - 3600_000,
+      serverNowAt: serverNow,
+      // 本地墙钟锚点与当前墙钟一致（冻结在前拨值），不触发回拨/篡改判定
+      serverNowLocalAt: fakeWall,
+      lastVerifiedAt: fakeWall,
+    });
+    loadSpy.mockResolvedValue(stored as any);
+
+    fetchSpy.mockResolvedValue(jsonResponse(200, {
+      success: true,
+      token: 'new-token',
+      expiresAt: fakeWall + 30 * DAY,
+      serverNow: fakeWall,
+      tier: 'basic',
+      ticketUnavailable: true,
+    }));
+
+    const result = await licenseService.activate('CODE-TRUSTED');
+
+    // 可信时间 ≈ serverNow < 截止日 → 仍在过渡期，按老语义激活成功
+    // （若用 Date.now()，fakeWall 已越过截止日会被误判为“授权服务不可用”）
+    expect(result.success).toBe(true);
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+
+    nowSpy.mockRestore();
+  });
+
+  test('无许可证时截止日退回墙钟：墙钟已过截止日 + 无票据 → 激活失败', async () => {
+    const fakeWall = LEGACY_LICENSE_ALLOWED_UNTIL + DAY;
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(fakeWall);
+    loadSpy.mockResolvedValue(null);
+    loadSyncSpy.mockReturnValue(null);
+
+    fetchSpy.mockResolvedValue(jsonResponse(200, {
+      success: true,
+      token: 'new-token',
+      expiresAt: fakeWall + 30 * DAY,
+      serverNow: fakeWall,
+      tier: 'basic',
+      ticketUnavailable: true,
+    }));
+
+    const result = await licenseService.activate('CODE-NO-LICENSE');
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/授权服务暂不可用/);
+    expect(saveSpy).not.toHaveBeenCalled();
+
+    nowSpy.mockRestore();
+  });
 });
 
 describe('heartbeat 请求体与换票', () => {

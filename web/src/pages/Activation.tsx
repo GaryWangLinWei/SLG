@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useLicense } from '../contexts/LicenseContext';
 import { editionCapabilities } from '../edition';
 import { openExternalUrl } from '../utils/openExternalUrl';
+import { selectActivationNotice } from '../utils/licenseMessages';
 
 export default function ActivationPage() {
   const { status, activate, loading, activateError, clearActivateError, expiredMessage, setExpiredMessage } = useLicense();
@@ -49,6 +50,8 @@ export default function ActivationPage() {
   // 当前 tier 标签
   const currentTierLabel = status?.tier === 'pro' ? 'Pro 版' : '基础版';
   const currentTierColor = status?.tier === 'pro' ? 'text-amber-600' : 'text-slate-500';
+  // 授权服务不可用 / 凭据过期时，不能显示普通的“请输入激活码”提示
+  const notice = selectActivationNotice(status);
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-emerald-50 via-white to-slate-100 flex items-center justify-center p-4">
@@ -73,11 +76,23 @@ export default function ActivationPage() {
               </svg>
             </div>
             <h1 className="text-2xl font-bold text-slate-800 mb-2">ROK助手</h1>
-            <p className="text-slate-500">请输入激活码以继续使用</p>
+            <p className="text-slate-500">{notice.message}</p>
             {status?.activated && (
               <p className={`text-xs mt-1 ${currentTierColor}`}>当前：{currentTierLabel}</p>
             )}
           </div>
+
+          {notice.banner && (
+            <div
+              className={`mb-4 p-4 rounded-xl text-sm text-center ${
+                notice.kind === 'authServiceUnavailable'
+                  ? 'bg-red-50 border border-red-300 text-red-700'
+                  : 'bg-amber-50 border border-amber-300 text-amber-700'
+              }`}
+            >
+              {notice.banner}
+            </div>
+          )}
 
           {showExpired && (
             <div className="mb-4 p-4 bg-red-50 border border-red-300 rounded-xl text-red-700 text-sm text-center">

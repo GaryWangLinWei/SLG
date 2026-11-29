@@ -43,6 +43,7 @@ import {
   readTicket,
   writeTicket,
 } from './ticket';
+import * as ticketModule from './ticket';
 
 const testKeys = (globalThis as any).__SLG_TICKET_TEST_KEYS__ as {
   publicKey: crypto.KeyObject;
@@ -338,5 +339,28 @@ describe('getStatus / getStatusSync 票据三态（离线）', () => {
     expect(status.clockRollback).toBe(true);
     expect(status.isExpired).toBe(true);
     expect(heartbeatSpy).toHaveBeenCalledTimes(1);
+  });
+
+  test('无效票据删除前重读：两次读取之间被并发心跳改写 → 不删除新票据（TOCTOU）', async () => {
+    await saveLicense(makeStored({ tier: 'basic' }) as any);
+
+    // 磁盘上先放一份无效票据
+    const invalid = { ticket: 'not-a-ticket', exp: 0, kid: 'k1' };
+    fs.mkdirSync(CONFIG_DIR, { recursive: true });
+    fs.writeFileSync(TICKET_FILE, JSON.stringify(invalid), 'utf8');
+
+    // 第一次读取返回无效票据；删除前的重读返回并发心跳刚写入的新票据
+    const fresh = makeSignedTicket({ tier: 'pro', exp: Date.now() + DAY });
+    const spy = jest
+      .spyOn(ticketModule, 'readTicket')
+      .mockReturnValueOnce(invalid)
+      .mockReturnValueOnce({ ticket: fresh.ticket, exp: fresh.exp, kid: fresh.kid });
+
+    const status = await licenseService.getStatus();
+
+    // 两次读取，且因为原始票据字符串已变化而没有删除文件
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(fs.existsSync(TICKET_FILE)).toBe(true);
+    expect(status.activated).toBe(true);
   });
 });

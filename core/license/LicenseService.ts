@@ -140,6 +140,17 @@ class LicenseService {
   }
 
   /**
+   * 删除坏票据前重读一次：若两次读取之间被并发心跳写入新票据（原始票据字符串已变），
+   * 则保留新票据，避免把刚写好的有效票据误删（读写之间的 TOCTOU）。
+   * `readOnce` 为第一次读到的原始票据字符串；第一次读取为 null 时同样适用。
+   */
+  private clearTicketIfUnchanged(readOnce: string | null): void {
+    const latest = readTicket();
+    if (latest && latest.ticket !== readOnce) return;
+    clearTicket();
+  }
+
+  /**
    * 离线判定一张本地票据。坏票据（缺文件/截断/坏签名/fp 不符）会被删除并按无票据处理。
    * 过期票据保留（仍携带 tier），仅以 now=0 再验一次签名取回载荷（签名/指纹已通过）。
    */
@@ -148,7 +159,8 @@ class LicenseService {
     if (!storedTicket) {
       // 区分“文件不存在”和“文件损坏/被截断”：只在文件确实存在时删除，
       // 避免每个 getStatusSync tick 都对缺失文件触发一次 ENOENT unlink。
-      if (existsSync(TICKET_PATH)) clearTicket();
+      // 删除前重读：并发心跳刚写入的新票据不得被误删。
+      if (existsSync(TICKET_PATH)) this.clearTicketIfUnchanged(null);
       return { state: 'none' };
     }
 
@@ -161,8 +173,9 @@ class LicenseService {
       const unexpired = verifyTicket(storedTicket.ticket, fpHash, 0);
       return { state: 'expired', tier: unexpired.ok ? unexpired.payload.tier : 'basic' };
     }
-    // 坏签名 / 未知 kid / 格式错 / fp 不符：删除坏票据，按无票据处理
-    clearTicket();
+    // 坏签名 / 未知 kid / 格式错 / fp 不符：删除坏票据，按无票据处理。
+    // 删除前重读：并发心跳可能已写入新票据，内容变了就保留。
+    this.clearTicketIfUnchanged(storedTicket.ticket);
     return { state: 'none' };
   }
 
@@ -295,9 +308,12 @@ class LicenseService {
     // 时钟回拨防护：若本地许可证显示系统时间被篡改，拒绝激活/续费。
     // 否则用户可在错误时间下通过输入激活码重新进入，绕过时间校验，
     // 且写入的锚点会被错误的本地墙钟污染。必须先校准时间并联网验证。
+    // 同时记录可信时间，供下方旧格式截止日判定复用（避免再用可被篡改的墙钟）。
+    let trustedNowForCutoff: number | undefined;
     const existingForCheck = await loadLicense().catch(() => null);
     if (existingForCheck) {
       const evalResult = evaluateLicense(existingForCheck, this.readClock(), GRACE_PERIOD);
+      trustedNowForCutoff = evalResult.trustedNow;
       if (evalResult.clockRollback) {
         return {
           success: false,
@@ -335,8 +351,10 @@ class LicenseService {
 
       // 服务端签发不可用 + 已过旧格式截止日 → 视为激活失败、不写 license，
       // 否则会“激活成功 → 立刻未激活”地无限循环（spec §5.3/§5.4）。
-      // 截止日只在客户端判断，用本地墙钟；墙钟被回拨由上面的回拨防护拦下。
-      if (payload.ticketUnavailable === true && Date.now() >= LEGACY_LICENSE_ALLOWED_UNTIL) {
+      // 截止日只在客户端判断；有本地许可证/锚点时用可信时间（trustedNow），
+      // 防止把墙钟前拨/回拨到允许期内绕过迁移；确实没有许可证时才退回墙钟。
+      const cutoffNow = trustedNowForCutoff ?? Date.now();
+      if (payload.ticketUnavailable === true && cutoffNow >= LEGACY_LICENSE_ALLOWED_UNTIL) {
         return { success: false, error: '授权服务暂不可用，请稍后重试或联系客服' };
       }
 
