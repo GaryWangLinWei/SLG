@@ -100,7 +100,8 @@ payload 字段：
 | `fp` | `sha256(本地指纹)` 的前 16 位 hex，绑定设备 |
 | `tier` | `basic` / `pro`，客户端以它为准 |
 | `iat` / `exp` | 签发时间 / 过期时间（ms）；`exp = min(iat + TTL, 激活码 expires_at)`，TTL 默认 7 天。**不得越过订阅到期时间**，否则会多出最多 7 天免费尾巴 |
-| `snow` | 服务端签发时刻（ms），用于客户端可信时间锚 |
+
+**不设 `snow` 字段**：客户端可信时间全部来自 `clockTrust` 存储的 `serverNowAt`；票据里的签发时刻救不了"回填 `serverNowAt`"的攻击（见 §5.11），保留只会让人误以为它提供了额外强度。
 
 客户端校验顺序：格式前缀 → 公钥按 `kid` 命中 → 验签 → `fp` 等于本地指纹 hash → `exp > trustedNow`（trustedNow 复用 `clockTrust` 的服务端时间锚与单调时钟防回拨）。任一失败即视为无票据。
 
@@ -127,7 +128,10 @@ payload 字段：
 - `POST /api/auth/heartbeat`：响应增加 `ticket`、`ticketExpiresAt`。**心跳是唯一的换票路径**（启动、迁移、临近过期刷新都走它），不新增 `/api/auth/ticket` 端点：心跳本来就每小时一次、`init()` 也会先发一次，足够覆盖 7 天 TTL；少一个端点就少一套失败语义、退避和测试面。心跳照常写 `heartbeat_logs`（活跃度统计口径不变）。
 - `preview` / `unbind` / admin 路由不变。
 - 校验条件不变：码存在、`status='used'`、未过期、设备绑定匹配（`HeartbeatService.verifyAndHeartbeat` 的现有逻辑直接复用）。
-- **票据签发失败的语义**：只要激活码本身有效，激活/心跳仍返回成功（老字段不变），只是不带 `ticket`。客户端据此继续用旧授权，不会因为签发故障被踢下线。
+- **票据签发失败的语义（定稿，解决 §5.3/§5.4 的语义冲突）**：激活码本身有效时，激活/心跳仍返回 `success: true`（老字段不变），但**必须同时带 `ticketUnavailable: true`**（私钥未配置或签发抛错时）。含义分两段：
+  - **过渡期内**（旧格式允许期）：老逻辑照样可用，`ticketUnavailable` 只用于观测；
+  - **截止日后**：客户端把"激活成功但无票据"当**激活失败**处理，提示"授权服务暂不可用，请稍后重试或联系客服"，**不得**先报激活成功再立刻显示未激活（否则就是激活页无限循环）。
+  - 服务端**不维护自己的截止日常量**：截止日只在客户端（`LEGACY_LICENSE_ALLOWED_UNTIL`），避免两处日期漂移。
 
 配置（`server-auth/config.ts`）：新增上述三个环境变量的读取与默认值；未配置私钥时打印醒目警告（解析失败按 §5.2 fail-fast）。
 
@@ -139,9 +143,10 @@ payload 字段：
   - `getStatusSync()` 可以直接用同步 `crypto.verify` 验签，**不需要 §5.4 旧稿的"缓存快照"**，也避开 `server/index.ts:97` 的 `licenseService.init()` 是 fire-and-forget（未 await）留下的空窗，以及本地 server 进程与 Electron 主进程两份缓存不一致的问题。
 - 新增 `ticket.ts`：`readTicket()` / `writeTicket()` / `verifyTicket(ticket, ownFingerprintHash)` → `{ ok, tier, exp, reason }`。**写入必须是 tmp + `renameSync` 原子替换**：换票写入与 `getStatus()` 验签可能在同一进程内交错，半写窗口会把刚写好的票据当"坏文件"删掉。
 - **激活判定以 `license.json` 为准（新增，关键）**：`getStatus()` 第一步要求 `license.json` 存在、可解密、指纹匹配；不满足 → 直接 `activated: false`，**忽略 `ticket.json`**。票据只是 tier 与离线状态的附加证明，JWT 才是激活凭据。否则取消激活/解绑后残留票据会让 `/api/license/status` 继续报已激活（现状 `deactivate()` 只清 `license.json`，`server/routes/license.ts` 的解绑成功路径也走它）。
+  - **指纹不匹配要保留专门分支**：`license.json` 可解密但指纹不符时，仍返回现有的 `fingerprintMismatch: true` + `storedFingerprint`（`LicenseService.ts:43-53`），ActivationPage 靠它提示"设备指纹不匹配，请联系客服"；不要并进通用"请先激活"，否则客服拿不到有效信息。
 - **票据生命周期（新增）**：
   - `clearLicense()` / `deactivate()` / 解绑成功路径：同时删除 `ticket.json`；
-  - `activate()`：先删除旧票据再按响应写入；响应没带 ticket 时**不保留旧票据**，否则换码/降级后旧 pro 票据还会放行最多 7 天；
+  - `activate()`：**只在激活响应成功后、写 `license.json` 之前**删除旧票据，再按响应写入；响应没带 ticket 时**不保留旧票据**，否则换码/降级后旧 pro 票据还会放行最多 7 天。激活请求本身失败（网络/400/401）时**不动票据**——否则续费时网络抖一下就会造成一次不必要的掉线。崩溃窗口落在"有 license、无 ticket"，由启动心跳自愈。
   - 票据文件丢失（清目录/杀软/迁移工具）：`init()` 只要 `license.json` 里有 token 就**无条件**尝试一次心跳，拿到新票据即恢复；运行中由每小时心跳自愈。现有 `init()` 只在 `activated || clockRollback || isOffline` 时心跳——截止日后无票据会返回 `activated:false`，按旧条件永远不会心跳，正版用户会被锁在激活页（`LicenseService.ts:327-334`）。
 - `LicenseService.getStatus()` 按**三态**处理（本方案的关键裁决，避免"一次网络抖动锁死正版用户"）：
 
@@ -149,13 +154,14 @@ payload 字段：
 | --- | --- | --- | --- |
 | 票据存在且验签通过、`exp > trustedNow` | `activated: true`，`isOffline: false` | 票据载荷 | 否 |
 | 票据存在、验签通过、`exp ≤ trustedNow` | `activated: true`，**`isOffline: true`（离线超限）** | 票据载荷（过期后仍知道 tier，UI 不上锁） | 否（等下一次心跳/启动心跳） |
-| 无票据，或票据验签失败（坏签名/fp 不符/格式错/文件被截断） | 删掉坏票据文件，按"无票据"处理：处于旧格式允许期 → 走现有指纹+有效期逻辑（不清空 `license.json`）；超过允许期 → `activated: false` | 旧格式允许期内取本地 `tier`（fail-open，过渡期代价）；超过允许期不适用 | 否（由启动心跳/每小时心跳换票） |
+| 无票据，或票据验签失败（坏签名/fp 不符/格式错/文件被截断） | 删掉坏票据文件，按"无票据"处理：处于旧格式允许期 → 走现有指纹+有效期逻辑（不清空 `license.json`）；超过允许期 → `activated: false` 且 **`ticketUnavailable: true`**（前端提示"授权服务暂不可用，请稍后重试/联系客服"，不是"请先激活"） | 旧格式允许期内取本地 `tier`（fail-open，过渡期代价）；超过允许期不适用 | 否（由启动心跳/每小时心跳换票） |
 
 - 把"票据验签失败"与"无票据"同处理，是为了容忍磁盘损坏/半写文件；过渡期内的安全性等同于现状，截止日后伪造/篡改一律失效。
-- **换票只在 `activate()` / `heartbeat()` 响应里发生**：`getStatus()` 不发任何网络请求（`licenseGuard` 每请求都调它），因此不需要去抖闸和退避逻辑——这是取消独立票端点换来的简化。
+- **换票只在 `activate()` / `heartbeat()` 响应里发生**：`getStatus()` **不做换票、不新增网络请求**（`licenseGuard` 每请求都调它），因此不需要去抖闸和退避逻辑——这是取消独立票端点换来的简化。**但现有的时钟回拨自愈心跳要保留**（`LicenseService.ts:60-67` 的 `clockRollback` 分支，靠 `recoveryInProgress` 去抖），不要因为这句话把它删掉。
 - `activate()` / `heartbeat()`：响应带票据就保存；`heartbeat` 网络失败**不得清票据**。
 - **401 处理规则（覆盖现有风险）**：现有 `heartbeat()` 在 401 时调 `clearLicense()`（`LicenseService.ts:249-252`），改造后只在"服务端明确返回许可证无效（`无效的许可证`/`许可证已过期`/`设备不匹配`）**且**本地票据也已过期"时清除；网络错误、5xx、超时、票据签发故障一律保留本地状态。
-  - 单独处理 `Token已过期`（JWT 一年期到）：不清理、不换票，提示"登录凭据已过期，请重新激活"并由前端引导重新输入激活码。服务端不凭指纹补发 token——指纹不是秘密，补发等于给指纹泄露留了冒充通道。
+  - 单独处理 `Token已过期`（JWT 一年期到）：不清理、不换票，返回 `activated: true` + **`needsReactivation: true`**，提示"登录凭据已过期，请重新激活"并由前端引导重新输入激活码。服务端不凭指纹补发 token——指纹不是秘密，补发等于给指纹泄露留了冒充通道。
+- **`LicenseStatus` 新增两个字段**（`core/license/types.ts`，实现前定死，避免前端靠 error 字符串匹配）：`needsReactivation?: boolean`（JWT 过期/必须重新激活）与 `ticketUnavailable?: boolean`（截止日后授权服务不可用、需重试）。这两个字段只影响提示文案与是否展示激活页，**不参与放行判断**（放行仍由 `activated` 决定）。
 - **HTTPS→http 回退的判定必须写死**：只有"网络错误 / 连接超时 / HTTP 404 / HTTP 5xx / 响应不是 JSON"才回退到 `http://106.15.11.158:3456`；HTTP 400/401 属于服务端明确拒绝，**不回退**。否则回滚时删掉 nginx location，官网返回 404/HTML，`response.json()` 解析失败但 `fetch` 成功，客户端会以为"服务端拒绝"而不回退。
 - 地址解析（**授权、题库/豆包中转、远程控制三份基址要拆开，不要共用一个常量**）：
   - `LICENSE_BASE_URL`（`core/license/`、`quizMaster`、`DoubaoRelayClient`）：默认 `https://slgbot.com/authsvc`，优先 HTTPS，按上一条规则回退（仅本版）；
@@ -253,7 +259,7 @@ location = /authsvc/health {
 
 ### 5.8 观测
 
-- **心跳请求必须带版本与票据状态**：现在 `POST /api/auth/heartbeat` 的请求体只有 `{ fingerprint }`（`LicenseService.heartbeat`），服务端无法区分"老客户端"和"新客户端但没拿到票据"。请求体增加 `clientVersion`（如 `1.3.8`）与 `ticketState`（`ok` / `missing` / `invalid` / `expired`；老客户端不带 → 记为 `unknown`）。灰度指标全部由这两个字段算，不需要客户端上报日志。
+- **心跳请求必须带版本与票据状态**：现在 `POST /api/auth/heartbeat` 的请求体只有 `{ fingerprint }`（`LicenseService.heartbeat`），服务端无法区分"老客户端"和"新客户端但没拿到票据"。请求体增加 `clientVersion`（如 `1.3.8`）与 `ticketState`（`ok` / `missing` / `invalid` / `expired`；老客户端不带 → 记为 `unknown`）。灰度指标全部由这两个字段算，不需要客户端上报日志。**`ticketState` 是客户端自报、可被伪造，只用于灰度统计与排查，不得作为放行/封禁/风控依据。**
 - 服务端：每次签发/拒绝记一行结构化日志（`codeId`、`kid`、`reason`、`ip`、`clientVersion`）；按天统计"无票据的 heartbeat 次数"。
 - 客户端：票据校验失败时记录原因（`bad_sig` / `expired` / `fp_mismatch` / `no_ticket`），随任务日志输出；**失败原因不上报外网**，因此灰度要用的"失败率"必须由心跳字段算出来（见上一条 `ticketState`）：
   - 迁移率 = `clientVersion ≥ 1.3.8` 且 `ticketState='ok'` 的心跳 / 同版本全部心跳；
@@ -267,7 +273,7 @@ location = /authsvc/health {
 
 - 签/验往返；篡改 payload 任一段 → 验签失败；`exp` 过期 → 失败；未知 `kid` → 失败。
 - 密钥轮换：旧 kid 票据在保留期内仍通过。
-- 路由：activate/heartbeat 响应带 ticket；未配置私钥时不带但激活成功；私钥配置了但解析失败 → 启动抛错。
+- 路由：activate/heartbeat 响应带 ticket；未配置私钥时不带 ticket 且带 `ticketUnavailable: true`，激活仍 `success: true`；私钥配置了但解析失败 → 启动抛错。
 - 邀请奖励：带 `inviteCode` 激活时，票据 `exp` 使用的是事务后延长过的到期时间（与响应 `expiresAt` 一致，不多不少 3 天）。
 - 签发率告警：只有流量无签发持续 10 分钟 → 产生告警日志。
 
@@ -275,15 +281,16 @@ location = /authsvc/health {
 
 - `verifyTicket`：正常、篡改、过期、fp 不匹配、未知 kid。
 - 票据独立文件：`ticket.json` 缺失/损坏 → 旧格式回退；写入后 `getStatusSync()` 能同步验签。
-- **激活以 `license.json` 为准**：只有 `ticket.json`、没有 `license.json` → `activated:false`。
-- **生命周期**：`deactivate()`/解绑成功 → `ticket.json` 被删除且 status 立即变为未激活；`activate()` 换码时丢弃旧票据（响应无 ticket 也不会残留旧 pro 票据）。
+- **激活以 `license.json` 为准**：只有 `ticket.json`、没有 `license.json` → `activated:false`；`license.json` 可解密但指纹不符 → 保留 `fingerprintMismatch: true` + `storedFingerprint`（不并进通用未激活）。
+- **生命周期**：`deactivate()`/解绑成功 → `ticket.json` 被删除且 status 立即变为未激活；`activate()` 在响应成功后、写 license 前删旧票据（响应无 ticket 时也不残留旧 pro 票据）；激活请求失败（网络/400/401）→ 票据**未被删除**。
 - **票据丢失自愈**：有 `license.json`、无 `ticket.json` → `init()` 发心跳并恢复票据（含截止日后场景）。
+- **截止日后激活无票据**：服务端返回 `success + ticketUnavailable` → 客户端提示"授权服务暂不可用"，**不得**先返回激活成功再变未激活（防激活页循环）。
 - **原子写**：写入过程中读取不会读到半写文件；坏文件会被删除并按无票据处理，不会误删刚写入的新票据。
 - 迁移：旧格式 + 心跳响应带 ticket → 保存；服务端不可达 → 继续用旧授权（宽限内）；换票失败不清任何文件。
-- 401 分支：`许可证已过期` + 票据已过期 → 清除；`Token已过期` → 不清除，返回"需重新激活"标记；网络/5xx/超时 → 全保留。
+- 401 分支：`许可证已过期` + 票据已过期 → 清除；`Token已过期` → 不清除，返回 `needsReactivation: true`；网络/5xx/超时 → 全保留。
+- `getStatus()` 不做换票请求，但**时钟回拨自愈心跳仍然触发**（`clockRollback` 分支回归测试）。
 - HTTPS→http 回退：网络错误/超时/404/5xx/非 JSON 回退；400/401 不回退。
 - `tier` 来自票据而非本地 JSON。
-- 时钟回拨场景复用现有 `clockTrust` 测试夹具。
 
 本地后端（`server/`，jest）：
 
@@ -305,6 +312,7 @@ location = /authsvc/health {
 - 基础版首页勾选 PRO 功能 → 前端上锁；即使绕过 UI，创建任务返回 403 且首页循环不断。
 - **删掉 `ticket.json` 后重启** → 自动重新换票、恢复激活（不弹激活页）。
 - **解绑/取消激活** → 主界面立即回激活页（不会被残留票据留住），且 `ticket.json` 已被删除。
+- **截止日后授权服务不可用**（临时移除私钥模拟）→ 输入激活码不会出现"激活成功→立刻未激活"的循环，而是提示"授权服务暂不可用"；恢复私钥后重试成功。
 - 答题功能经 `https://slgbot.com/authsvc` 跑一次带图请求（验证 8m 上限与 JPEG base64 不被 413）。
 
 ### 5.10 兼容矩阵
@@ -401,6 +409,21 @@ location = /authsvc/health {
 | 6 | 快照测试应基于注册后的 `plugin.actions`，不要正则扫源码 | 采纳。§5.5/§5.9 改为 `plugin.actions.map(a => a.id)`（当前 39 个） |
 | 7 | §5.7 的"票据校验失败率"服务端看不见（客户端不上报） | 属实。§5.8 改为心跳携带 `ticketState`（ok/missing/invalid/expired），灰度指标全部由它算 |
 | 8 | JWT 过期但激活码有效的边界会停在"离线超限"且无法自愈 | 属实。§5.4 定为"提示重新激活、不凭指纹补发 token"；§5.11 记录为用户可见行为 |
+
+### 第四轮审阅（Claude Code，2026-11-30）
+
+5 条精度缺口 + 2 条小项，全部属实；第 1 条是真实的语义冲突，已改设计：
+
+| # | 问题 | 处理 |
+| --- | --- | --- |
+| 1 | §5.3"签发失败激活仍成功"与 §5.4"截止日后无票据=未激活"组合成"激活成功→立刻未激活"的无限循环 | 属实。§5.3 增加 `ticketUnavailable: true` 显式标记；§5.4 定为截止日后把"激活成功但无票据"当激活失败、提示"授权服务暂不可用"；服务端不维护自己的截止日常量（避免与客户端漂移） |
+| 2 | `activate()` 写成"先删旧票据"会在请求失败时误删 | 属实。§5.4 精确为"仅在响应成功后、写 license 前删；请求失败不动票据" |
+| 3 | "getStatus() 不发任何网络请求"与现有 `clockRollback` 自愈心跳冲突 | 属实（`LicenseService.ts:60-67`）。§5.4 改为"不做换票；时钟回拨自愈心跳保留"，并加回归测试 |
+| 4 | 指纹不匹配的专门提示不能并进通用未激活 | 属实（`LicenseService.ts:43-53` 的 `fingerprintMismatch`）。§5.4/§5.9 明确保留该分支 |
+| 5 | `snow` 字段无消费者，且救不了锚点回填 | 采纳。§5.1 删除该字段并写明原因 |
+| 小-1 | `ticketState` 是客户端自报、可伪造 | 采纳。§5.8 注明"只用于灰度统计，不作为放行/封禁依据" |
+| 小-2 | `Token已过期` 的提示缺承载字段 | 采纳。`LicenseStatus` 增加 `needsReactivation` / `ticketUnavailable` 两个字段（`types.ts`），明确不参与放行判断 |
+
 
 
 
