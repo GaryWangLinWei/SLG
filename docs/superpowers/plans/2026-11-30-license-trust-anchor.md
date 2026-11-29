@@ -153,7 +153,8 @@ git commit -m "feat(auth): 激活/心跳下发签名票据并按需标记 ticket
 
 **Interfaces:**
 - Produces：
-  - `TICKET_KEYS: Array<{ kid: string; publicKeyPem: string }>`（当前只含 `k1`）
+  - `TICKET_KEYS: Array<{ kid: string; publicKeyPem: string }>`（当前只含 `k1`；Task 3 阶段先放占位 PEM，**由 Task 7 用 VPS 生成的公钥替换后提交**，替换前不得发版）
+  - 测试用 `jest.mock('./ticketKeys', () => ({ TICKET_KEYS: [{ kid: 'k1', publicKeyPem: generatedPublicPem }] }))` 注入测试密钥，不往生产签名里加测试专用参数
   - `fingerprintHash(fingerprint: string): string`（`sha256` 前 16 位 hex）
   - `verifyTicket(ticket: string, fpHash: string, now: number): { ok: true; payload: TicketPayload } | { ok: false; reason: 'bad_format' | 'unknown_kid' | 'bad_sig' | 'fp_mismatch' | 'expired' }`
   - `readTicket(): { ticket: string; exp: number; kid: string } | null`
