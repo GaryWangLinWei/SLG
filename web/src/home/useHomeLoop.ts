@@ -1082,7 +1082,10 @@ export function useHomeLoop() {
     };
 
     const sleep = async (s: number) => new Promise(r => setTimeout(r, s * 1000));
-    const createTask: typeof api.tasks.create = (...args) => guardedCreateTask(
+    // 返回判别联合 {success:true;task} | {success:false;error?}（spec §5.5）：
+    // PRO action 在非 pro 许可证下返回失败结果而非抛出，下面的 if (createResult.success)
+    // 分支自然跳过，不会打断整轮循环。
+    const createTask = (...args: Parameters<typeof api.tasks.create>) => guardedCreateTask(
       () => api.tasks.create(...args),
       taskId => api.tasks.stop(taskId),
       isStopped,

@@ -3,6 +3,7 @@ import { pluginService } from './PluginService';
 import { configService } from './ConfigService';
 import { deviceService } from './DeviceService';
 import { licenseService } from '../../core/license';
+import { requiredTierFor, LicenseTierRequiredError } from '../../core/license/actionTiers';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as os from 'os';
@@ -64,7 +65,23 @@ class TaskService {
   private lastLogAt: Map<string, number> = new Map();
   private watchdogFired: Set<string> = new Set();
 
+  /**
+   * tier 强制（spec §5.5）：PRO action 只在票据 tier=pro 时放行。
+   * 只读 `getStatusSync().tier`，不用其 expiry/offline 标记（那部分由
+   * `server/middleware/licenseGuard.ts` 的 `getStatus()` 负责，R8）。
+   *
+   * HTTP `POST /api/tasks`、`POST /api/tasks/:id/run` 与远程 WS `startTask`
+   * 都收口到这里（前两者由路由映射 403，远程入口捕获后转可读错误）。
+   */
+  assertTierAllowed(actionId: string): void {
+    if (requiredTierFor(actionId) !== 'pro') return;
+    if (licenseService.getStatusSync().tier !== 'pro') {
+      throw new LicenseTierRequiredError(actionId);
+    }
+  }
+
   createTask(accountId: string, pluginId: string, actionId: string, config: Record<string, any> = {}): Task {
+    this.assertTierAllowed(actionId);
     const id = `task_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
     const task: Task = {
       id,

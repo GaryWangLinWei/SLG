@@ -6,6 +6,7 @@ import { remoteClient } from '../../core/remote/RemoteClient';
 import { StatusData } from '../../core/remote/messages';
 import { emit as emitRemoteControl, hasClients as hasRemoteControlClients } from '../routes/remoteControl';
 import { licenseService } from '../../core/license';
+import { LicenseTierRequiredError } from '../../core/license/actionTiers';
 
 // 远程指令到本地 action 的映射
 const ACTION_MAP: Record<string, { pluginId: string; actionId: string }> = {
@@ -103,6 +104,10 @@ class RemoteContextService implements RemoteContext {
       this.pushStatus();
       return { success: true };
     } catch (e: any) {
+      // PRO action + 非 pro 许可证：createTask 抛错，任务未登记（spec §5.5）
+      if (e instanceof LicenseTierRequiredError) {
+        return { success: false, error: '该功能需要 Pro 授权' };
+      }
       return { success: false, error: e.message || String(e) };
     }
   }

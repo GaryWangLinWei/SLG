@@ -2,8 +2,19 @@ import Router from 'koa-router';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { taskService, LOG_DIR } from '../services/TaskService';
+import { LicenseTierRequiredError } from '../../core/license/actionTiers';
 
 const router = new Router({ prefix: '/api/tasks' });
+
+/** PRO action 在非 pro 许可证下的统一响应（spec §5.5）。 */
+function tierRequiredBody(error: LicenseTierRequiredError) {
+  return {
+    success: false,
+    error: 'LICENSE_TIER_REQUIRED',
+    actionId: error.actionId,
+    requiredTier: 'pro' as const,
+  };
+}
 
 router.get('/', async (ctx) => {
   ctx.body = {
@@ -69,15 +80,32 @@ router.post('/', async (ctx) => {
     return;
   }
 
-  const task = taskService.createTask(accountId, pluginId, actionId, config);
-  ctx.body = { success: true, task };
+  try {
+    const task = taskService.createTask(accountId, pluginId, actionId, config);
+    ctx.body = { success: true, task };
+  } catch (error) {
+    if (error instanceof LicenseTierRequiredError) {
+      ctx.status = 403;
+      ctx.body = tierRequiredBody(error);
+      return;
+    }
+    throw error;
+  }
 });
 
 router.post('/:id/run', async (ctx) => {
   try {
+    // 再判一次 tier：防「先创建、后降级」——创建时的许可可能在排队后才变成非 pro
+    const existing = taskService.getTask(ctx.params.id);
+    if (existing) taskService.assertTierAllowed(existing.actionId);
     const task = await taskService.runTask(ctx.params.id);
     ctx.body = { success: true, task };
   } catch (error) {
+    if (error instanceof LicenseTierRequiredError) {
+      ctx.status = 403;
+      ctx.body = tierRequiredBody(error);
+      return;
+    }
     ctx.status = 500;
     ctx.body = { success: false, error: String(error) };
   }
