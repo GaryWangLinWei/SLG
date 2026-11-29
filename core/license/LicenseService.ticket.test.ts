@@ -160,6 +160,8 @@ describe('getStatus / getStatusSync 票据三态（离线）', () => {
     expect(status.isExpired).toBe(false);
     expect(status.isOffline).toBe(false);
     expect(status.tier).toBe('pro');
+    // 票据分支不返回旧格式的 12h 宽限展示字段
+    expect(status.graceRemainingMinutes).toBeUndefined();
   });
 
   test('票据过期 → activated:true + isOffline:true（不是未激活），tier 仍取票据', async () => {
@@ -171,6 +173,7 @@ describe('getStatus / getStatusSync 票据三态（离线）', () => {
     expect(status.activated).toBe(true);
     expect(status.isOffline).toBe(true);
     expect(status.tier).toBe('pro');
+    expect(status.graceRemainingMinutes).toBeUndefined();
   });
 
   test('无票据且在允许期内 → 走旧逻辑，tier 取本地', async () => {

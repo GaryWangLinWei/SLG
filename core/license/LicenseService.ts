@@ -118,8 +118,8 @@ class LicenseService {
 
     // 3) 票据三态：有效 → 在线；过期 → 已激活但离线超限（tier 仍取票据）；无/坏 → 旧逻辑
     //    指纹已通过校验，stored.fingerprint 即当前设备指纹，直接派生票据 fp 绑定值。
-    //    graceRemainingMinutes 按分支给出：有票据时不依赖旧 evalResult（避免 isOffline 与
-    //    grace 自相矛盾）；只有旧格式分支才沿用原有的“可信流逝”宽限计算。
+    //    graceRemainingMinutes 是旧格式的 12h 宽限展示字段，对票据授权没有意义：
+    //    票据分支直接不返回该字段（undefined），旧格式分支才沿用 evalResult 的宽限计算。
     const ticket = this.resolveTicketState(fingerprintHash(stored.fingerprint), evalResult.trustedNow);
     if (ticket.state === 'valid') {
       return {
@@ -127,7 +127,6 @@ class LicenseService {
         isExpired: false,
         isOffline: false,
         tier: ticket.tier,
-        graceRemainingMinutes: 0,
         ...common,
       };
     }
@@ -137,7 +136,6 @@ class LicenseService {
         isExpired: false,
         isOffline: true,
         tier: ticket.tier,
-        graceRemainingMinutes: 0,
         ...common,
       };
     }
