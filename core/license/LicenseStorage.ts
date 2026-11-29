@@ -4,6 +4,7 @@ import { join } from 'path';
 import { homedir } from 'os';
 import { StoredLicenseData } from './types';
 import { generateFingerprint, generateFingerprintSync } from './DeviceFingerprint';
+import { clearTicket } from './ticket';
 
 // Config directory
 const CONFIG_DIR = join(homedir(), '.slg-automation');
@@ -113,4 +114,7 @@ export async function clearLicense(): Promise<void> {
   if (existsSync(LICENSE_FILE)) {
     writeFileSync(LICENSE_FILE, '');
   }
+  // 许可证与票据生命周期必须一致：任何清理许可证的路径都同时清理票据，
+  // 否则解绑/取消激活后残留票据会让状态继续显示已激活（clearTicket 幂等）。
+  clearTicket();
 }

@@ -2,6 +2,7 @@ import { LicenseStatus, ActivationResult, HeartbeatResult, StoredLicenseData } f
 import { loadLicense, loadLicenseSync, saveLicense, clearLicense } from './LicenseStorage';
 import { generateFingerprint, verifyFingerprint, verifyFingerprintSync } from './DeviceFingerprint';
 import { evaluateLicense, ClockReading } from './clockTrust';
+import { readTicket, verifyTicket, clearTicket, fingerprintHash, TicketTier } from './ticket';
 import { performance } from 'perf_hooks';
 import { existsSync, unlinkSync } from 'fs';
 import { join } from 'path';
@@ -13,6 +14,19 @@ const AUTH_SERVER_URL = process.env.AUTH_SERVER_URL || 'http://106.15.11.158:345
 // 离线宽限：最后一次成功心跳后，允许断网/服务端不可用的最长时间。
 // 仅用于容忍网络抖动和服务端短暂故障，到期后立即失效（不会额外宽限）。
 const GRACE_PERIOD = 12 * 60 * 60 * 1000;
+
+/**
+ * 旧格式（无票据）许可证的最后允许日期（ms）。占位值，发版前定稿。
+ * 截止日后，`license.json` 有效但拿不到有效票据 → 判“授权服务暂不可用”，
+ * 不再走旧格式的指纹+有效期放行逻辑。
+ */
+export const LEGACY_LICENSE_ALLOWED_UNTIL = Date.UTC(2027, 2, 1);
+
+/** 票据三态判定的离线结果。 */
+type TicketState =
+  | { state: 'valid'; tier: TicketTier }
+  | { state: 'expired'; tier: TicketTier }
+  | { state: 'none' };
 
 class LicenseService {
   private heartbeatTimer: NodeJS.Timeout | null = null;
@@ -31,18 +45,44 @@ class LicenseService {
     };
   }
 
-  async getStatus(): Promise<LicenseStatus> {
-    const stored = await loadLicense();
+  /**
+   * 离线判定一张本地票据。坏票据（缺文件/截断/坏签名/fp 不符）会被删除并按无票据处理。
+   * 过期票据保留（仍携带 tier），仅以 now=0 再验一次签名取回载荷（签名/指纹已通过）。
+   */
+  private resolveTicketState(fpHash: string, trustedNow: number): TicketState {
+    const storedTicket = readTicket();
+    if (!storedTicket) {
+      // 文件缺失或损坏/被截断：清掉可能残留的坏文件（缺失时 clearTicket 幂等）
+      clearTicket();
+      return { state: 'none' };
+    }
 
+    const result = verifyTicket(storedTicket.ticket, fpHash, trustedNow);
+    if (result.ok) {
+      return { state: 'valid', tier: result.payload.tier };
+    }
+    if (result.reason === 'expired') {
+      // 签名与指纹已通过，仅时间过期：用 now=0 再验一次取回载荷，过期后仍要知道 tier
+      const unexpired = verifyTicket(storedTicket.ticket, fpHash, 0);
+      return { state: 'expired', tier: unexpired.ok ? unexpired.payload.tier : 'basic' };
+    }
+    // 坏签名 / 未知 kid / 格式错 / fp 不符：删除坏票据，按无票据处理
+    clearTicket();
+    return { state: 'none' };
+  }
+
+  async getStatus(): Promise<LicenseStatus> {
+    // 1) 激活凭据以 license.json 为准：不存在 → 未激活，忽略 ticket.json。
+    //    否则解绑/取消激活后残留票据会让状态继续显示已激活。
+    const stored = await loadLicense();
     if (!stored) {
       return { activated: false, isExpired: true, isOffline: false };
     }
 
-    // Verify fingerprint matches current device
+    // 2) 指纹校验失败：保留防御性分支（ActivationPage 靠它提示指纹不匹配）。
+    //    注意它几乎不可达（指纹变化会导致解密失败，文件被清空 → loadLicense 已返回 null）。
     const fingerprintMatches = await verifyFingerprint(stored.fingerprint);
     if (!fingerprintMatches) {
-      // 指纹不匹配时，不直接清除许可证，而是标记为失效
-      // 这样 ActivationPage 可以提示用户"设备指纹不匹配，请联系客服"
       return {
         activated: false,
         isExpired: false,
@@ -66,34 +106,74 @@ class LicenseService {
         });
     }
 
-    return {
-      activated: true,
+    const common = {
       expiresAt: stored.expiresAt,
-      isExpired: evalResult.isExpired,
-      isOffline: evalResult.isOffline,
       clockRollback: evalResult.clockRollback,
       trustedNow: evalResult.trustedNow,
       graceRemainingMinutes: evalResult.isOffline ? 0 : Math.ceil(evalResult.graceRemainingMs / 60000),
       deviceFingerprint: stored.fingerprint,
-      tier: stored.tier || 'basic',
       lastUnboundAt: stored.lastUnboundAt,
     };
-  }
 
-  // Synchronous license check for use in non-async callbacks (e.g. checkStop)
-  getStatusSync() {
-    const stored = loadLicenseSync();
-    if (!stored) return { activated: false, isExpired: true, isOffline: false };
-
-    if (!verifyFingerprintSync(stored.fingerprint)) {
-      return { activated: false, isExpired: true, isOffline: false };
+    // 3) 票据三态：有效 → 在线；过期 → 已激活但离线超限（tier 仍取票据）；无/坏 → 旧逻辑
+    //    指纹已通过校验，stored.fingerprint 即当前设备指纹，直接派生票据 fp 绑定值。
+    const ticket = this.resolveTicketState(fingerprintHash(stored.fingerprint), evalResult.trustedNow);
+    if (ticket.state === 'valid') {
+      return { activated: true, isExpired: false, isOffline: false, tier: ticket.tier, ...common };
+    }
+    if (ticket.state === 'expired') {
+      return { activated: true, isExpired: false, isOffline: true, tier: ticket.tier, ...common };
     }
 
-    const evalResult = evaluateLicense(stored, this.readClock(), GRACE_PERIOD);
+    // 4) 无票据/坏票据：旧格式允许期内走现有指纹+有效期逻辑（tier 取本地）；
+    //    超过截止日 → 本地推断“授权服务不可用”，提示重试/联系客服（不是“请先激活”）。
+    if (Date.now() >= LEGACY_LICENSE_ALLOWED_UNTIL) {
+      return { activated: false, isExpired: true, isOffline: false, authServiceUnavailable: true };
+    }
+
     return {
       activated: true,
       isExpired: evalResult.isExpired,
       isOffline: evalResult.isOffline,
+      tier: stored.tier || 'basic',
+      ...common,
+    };
+  }
+
+  // Synchronous license check for use in non-async callbacks (e.g. checkStop).
+  // 同步读 license.json + 同步 crypto.verify 验票；tier 是 Task 6 的数据源。
+  getStatusSync(): {
+    activated: boolean;
+    isExpired: boolean;
+    isOffline: boolean;
+    tier: 'basic' | 'pro';
+  } {
+    const stored = loadLicenseSync();
+    if (!stored) return { activated: false, isExpired: true, isOffline: false, tier: 'basic' };
+
+    if (!verifyFingerprintSync(stored.fingerprint)) {
+      return { activated: false, isExpired: true, isOffline: false, tier: 'basic' };
+    }
+
+    const evalResult = evaluateLicense(stored, this.readClock(), GRACE_PERIOD);
+
+    const ticket = this.resolveTicketState(fingerprintHash(stored.fingerprint), evalResult.trustedNow);
+    if (ticket.state === 'valid') {
+      return { activated: true, isExpired: false, isOffline: false, tier: ticket.tier };
+    }
+    if (ticket.state === 'expired') {
+      return { activated: true, isExpired: false, isOffline: true, tier: ticket.tier };
+    }
+
+    if (Date.now() >= LEGACY_LICENSE_ALLOWED_UNTIL) {
+      return { activated: false, isExpired: true, isOffline: false, tier: 'basic' };
+    }
+
+    return {
+      activated: true,
+      isExpired: evalResult.isExpired,
+      isOffline: evalResult.isOffline,
+      tier: stored.tier || 'basic',
     };
   }
 
