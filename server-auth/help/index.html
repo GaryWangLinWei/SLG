@@ -335,7 +335,7 @@
 
     /* 下载与进群 */
     .hero-actions {
-      max-width: 1200px;
+      max-width: 880px;
       margin: 8px auto 0;
       padding: 0 20px;
       display: grid;
@@ -352,12 +352,13 @@
       box-shadow: 0 10px 28px rgba(255,107,53,0.12);
     }
     .download-card { justify-content: center; }
-    .download-row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 4px; }
+    .download-row { display: flex; flex-direction: column; align-items: stretch; gap: 12px; margin-top: 6px; }
     .action-card h2 { font-size: 20px; color: #b85c00; margin-bottom: 8px; }
     .action-card p { color: #8a6a45; font-size: 14px; line-height: 1.6; }
     .download-btn {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 8px;
       padding: 14px 26px;
       border-radius: 999px;
@@ -379,6 +380,8 @@
     .download-btn--secondary:hover { background: #fff7ef; box-shadow: 0 6px 14px rgba(255,107,53,0.15); }
     .qr-wrap { text-align: center; }
     .qr-wrap img {
+      display: block;
+      margin: 0 auto;
       width: 180px;
       height: 180px;
       object-fit: contain;
