@@ -333,6 +333,60 @@
       font-size: 14px;
     }
 
+    /* 下载与进群 */
+    .hero-actions {
+      max-width: 1200px;
+      margin: 8px auto 0;
+      padding: 0 20px;
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 16px;
+    }
+    .action-card {
+      background: #fff;
+      border-radius: 20px;
+      padding: 22px;
+      border: 1px solid rgba(255,107,53,0.15);
+      box-shadow: 0 10px 28px rgba(255,107,53,0.12);
+    }
+    .action-card h2 { font-size: 20px; color: #b85c00; margin-bottom: 8px; }
+    .action-card p { color: #8a6a45; font-size: 14px; line-height: 1.6; }
+    .download-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 14px;
+      padding: 14px 30px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #ff9a3c, #ff6b35);
+      color: #fff;
+      font-size: 18px;
+      font-weight: 800;
+      text-decoration: none;
+      box-shadow: 0 8px 20px rgba(255,107,53,0.35);
+      transition: transform .15s ease, box-shadow .15s ease;
+    }
+    .download-btn:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba(255,107,53,0.45); }
+    .download-meta { margin-top: 10px; font-size: 12px; color: #a58b6f; }
+    .download-meta strong { color: #d9480f; }
+    .qr-wrap { text-align: center; }
+    .qr-wrap img {
+      width: 180px;
+      height: 180px;
+      object-fit: contain;
+      border-radius: 12px;
+      background: #fff;
+    }
+    .qr-hint { margin-top: 8px; font-size: 13px; color: #8a6a45; }
+    .qr-fallback {
+      display: none;
+      padding: 26px 12px;
+      font-size: 13px;
+      color: #a58b6f;
+      border: 1px dashed #f0c9a8;
+      border-radius: 12px;
+    }
+
     /* 响应式 */
     @media (max-width: 640px) {
       header h1 { font-size: 28px; padding: 10px 28px; }
@@ -340,6 +394,7 @@
       .chapter-title { font-size: 22px; }
       .screenshot-grid { grid-template-columns: 1fr; }
       .tab-btn { padding: 10px 20px; font-size: 14px; }
+      .hero-actions { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -353,6 +408,22 @@
       <button class="tab-btn" data-tab="qa">❓ 常见问题</button>
     </div>
   </header>
+
+  <section class="hero-actions">
+    <div class="action-card">
+      <h2>下载最新版</h2>
+      <p>下载安装后凭激活码使用；已激活的用户由软件自动更新，无需重新下载。</p>
+      <a class="download-btn" href="/download">⬇️ 下载 ROK 助手</a>
+      <div class="download-meta">始终指向最新正式版 · Windows 64 位电脑安装 · <strong>唯一官方下载地址为本页</strong><br>手机端请复制本页链接到电脑打开下载。</div>
+    </div>
+    <div class="action-card qr-wrap">
+      <h2>进群交流 / 联系客服</h2>
+      <img id="contact-qr" src="/help/images/contact-qr.png" alt="客服二维码"
+           onerror="this.style.display='none';document.getElementById('qr-fallback').style.display='block'">
+      <div class="qr-fallback" id="qr-fallback">二维码整理中，可先下载使用；群号与客服信息以群公告为准。</div>
+      <p class="qr-hint">微信扫码；手机端请长按图片识别</p>
+    </div>
+  </section>
 
   <div class="container">
     <!-- 安装使用说明 -->

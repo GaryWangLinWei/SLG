@@ -378,6 +378,20 @@ updates/agent/ROK助手-代理商版 Setup <version>.exe
 updates/agent/ROK助手-代理商版 Setup <version>.exe.blockmap
 ```
 
+**第三步：更新官网下载跳转（每次发版必做）**
+
+`https://slgbot.com/` 的「下载最新版」按钮走 nginx 的 `/download` 302，目标写死在
+`/etc/nginx/sites-enabled/slgbot-help.conf`。发新版后改成当前正式版 exe：
+
+```bash
+# 编辑 slgbot-help.conf 里的 location = /download，把版本号换成新版本（中文文件名需 URL 编码）
+ssh root@106.15.11.158 "nginx -t && systemctl reload nginx"
+curl -sI https://slgbot.com/download | grep -i location
+```
+
+`npm run electron:publish:win` 结束时会打印本次应指向的 exe 路径，照着改即可；
+不改的话官网会一直下载上一版。
+
 客户端验证：
 
 - 主版显示“在线购买”和“续费”，更新日志使用 `/updates`；

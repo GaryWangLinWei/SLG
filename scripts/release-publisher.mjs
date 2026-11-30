@@ -78,6 +78,11 @@ export async function publishRelease({ client, rootDir, version, editions, logge
   logger.log('⚠ 还没结束：必须去阿里云 CDN 控制台刷新这两个 URL，否则客户端仍读到旧版本');
   for (const item of items) logger.log(`    ${item.edition.updateUrl}/latest.yml`);
   logger.log('  只刷这两个 latest.yml；exe 与 blockmap 不要刷新、不要删除');
+  // 官网“下载最新版”按钮走 slgbot.com 的 /download 302；nginx 里写死版本，发版后要同步改。
+  const mainItem = items.find((item) => item.edition.id === 'main') || items[0];
+  logger.log('');
+  logger.log('⚠ 官网下载按钮：把 slgbot.com 的 /download 302 指向本次正式版 exe 后 reload nginx（否则官网仍下载上一版）');
+  logger.log(`    当前应为: ${mainItem.artifacts[0].key}`);
   return items;
 }
 
