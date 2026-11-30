@@ -343,20 +343,23 @@
       gap: 16px;
     }
     .action-card {
+      display: flex;
+      flex-direction: column;
       background: #fff;
       border-radius: 20px;
       padding: 22px;
       border: 1px solid rgba(255,107,53,0.15);
       box-shadow: 0 10px 28px rgba(255,107,53,0.12);
     }
+    .download-card { justify-content: center; }
+    .download-row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 4px; }
     .action-card h2 { font-size: 20px; color: #b85c00; margin-bottom: 8px; }
     .action-card p { color: #8a6a45; font-size: 14px; line-height: 1.6; }
     .download-btn {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      margin-top: 14px;
-      padding: 14px 30px;
+      padding: 14px 26px;
       border-radius: 999px;
       background: linear-gradient(90deg, #ff9a3c, #ff6b35);
       color: #fff;
@@ -367,8 +370,13 @@
       transition: transform .15s ease, box-shadow .15s ease;
     }
     .download-btn:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba(255,107,53,0.45); }
-    .download-meta { margin-top: 10px; font-size: 12px; color: #a58b6f; }
-    .download-meta strong { color: #d9480f; }
+    .download-btn--secondary {
+      background: #fff;
+      color: #d9480f;
+      border: 2px solid #ffc39b;
+      box-shadow: none;
+    }
+    .download-btn--secondary:hover { background: #fff7ef; box-shadow: 0 6px 14px rgba(255,107,53,0.15); }
     .qr-wrap { text-align: center; }
     .qr-wrap img {
       width: 180px;
@@ -395,6 +403,8 @@
       .screenshot-grid { grid-template-columns: 1fr; }
       .tab-btn { padding: 10px 20px; font-size: 14px; }
       .hero-actions { grid-template-columns: 1fr; }
+      .download-row { flex-direction: column; align-items: stretch; }
+      .download-btn { justify-content: center; }
     }
   </style>
 </head>
@@ -410,11 +420,12 @@
   </header>
 
   <section class="hero-actions">
-    <div class="action-card">
+    <div class="action-card download-card">
       <h2>下载最新版</h2>
-      <p>下载安装后凭激活码使用；已激活的用户由软件自动更新，无需重新下载。</p>
-      <a class="download-btn" href="/download">⬇️ 下载 ROK 助手</a>
-      <div class="download-meta">始终指向最新正式版 · Windows 64 位电脑安装 · <strong>唯一官方下载地址为本页</strong><br>手机端请复制本页链接到电脑打开下载。</div>
+      <div class="download-row">
+        <a class="download-btn" href="/download">⬇️ 下载 ROK 助手</a>
+        <a class="download-btn download-btn--secondary" href="https://mumu.163.com/" target="_blank" rel="noopener">⬇️ 下载 MuMu 模拟器</a>
+      </div>
     </div>
     <div class="action-card qr-wrap">
       <h2>进群交流 / 联系客服</h2>
