@@ -55,6 +55,72 @@ http://106.15.11.158:3456/health
 - **不要直接替换 JWT_SECRET 单密钥重启**：所有现存 token 立即失效，用户下次心跳 401 会清空本地许可、全部被迫重新激活
 - 过渡期结束后（旧 token 全部过期，最长 1 年）可删除 `JWT_SECRET_LEGACY` 并去掉 verify 回退
 
+## 票据签名密钥管理（Ed25519）
+
+- 用途：激活/心跳成功时由 `server-auth` 用 Ed25519 私钥签发短期票据（默认 7 天），客户端用内置公钥验签，票据载荷决定授权 tier；旧格式许可证只作过渡兼容。
+- 私钥存放：VPS `/root/.slg-ticket.pem`（`chmod 600`，仅 root 可读），**只存在于服务器和离线备份**，绝不进入 git 仓库、`start.sh` 或聊天记录。
+- 注入：`/root/.slg-auth.env` 中三项（由 `start.sh` 的 `set -a; source …; set +a` 载入，`pm2 restart slg-auth` 生效）：
+  - `LICENSE_TICKET_PRIVATE_KEY`：私钥 PEM 的单行 base64；
+  - `LICENSE_TICKET_KID=k1`：**必须保持 `k1`**，已发客户端只认 `k1`；
+  - `LICENSE_TICKET_TTL_HOURS=168`：票据有效期（7 天）。
+- 首次生成（仅需一次，在服务器执行）：
+  ```bash
+  openssl genpkey -algorithm ed25519 -out /root/.slg-ticket.pem
+  chmod 600 /root/.slg-ticket.pem
+  # 只把公钥写进仓库，私钥不外传
+  openssl pkey -in /root/.slg-ticket.pem -pubout
+  # 私钥转单行 base64 写入 .env（追加，勿在终端回显）
+  printf 'LICENSE_TICKET_PRIVATE_KEY=%s\nLICENSE_TICKET_KID=k1\nLICENSE_TICKET_TTL_HOURS=168\n' "$(base64 -w0 /root/.slg-ticket.pem)" >> /root/.slg-auth.env
+  ```
+- 公钥落库：把 `openssl pkey … -pubout` 的输出原样写进 `core/license/ticketKeys.ts` 的 `kid: 'k1'` 条目并提交，**之后才能构建客户端发版**。分支里仍是 `PLACEHOLDER` 的客户端对任何票据都会验签失败，**这种客户端坚决不能发版**。
+- 离线备份：私钥另存一份离线介质（与 `/root/.slg-auth.env` 分开存放）。**私钥丢失即停止签发**，存量票据最多在 TTL（7 天）内全部失效——必须在这个窗口内用新公钥重新构建并发布客户端。
+- 轮换流程：
+  1. 先发一版客户端，`core/license/ticketKeys.ts` 同时包含旧、新两个 kid 的公钥（能验两种签名）；
+  2. 待该版本覆盖到位后，在服务器更换私钥并把 `LICENSE_TICKET_KID` 改为新 kid，`pm2 restart slg-auth`；
+  3. 等旧客户端按 TTL 与更新覆盖率基本老去后，再从 `ticketKeys.ts` 删除旧公钥并发版。
+  - 私钥任何时候都不得粘贴到聊天、仓库或 `start.sh`。
+- 验证签发已启用：`pm2 restart slg-auth` 后执行
+  ```bash
+  pm2 logs slg-auth --lines 100 | grep "\[ticket\]"
+  ```
+  应看到 `[ticket] issued codeId=… kid=k1 ip=… ver=…`。若出现 ERROR `[ticket] ALERT 签发为 0 但鉴权成功 N 次`，说明签发链路已坏（通常是私钥未注入或解析失败），立即检查 `/root/.slg-auth.env` 与日志。
+
+## `/authsvc` 反向代理（授权 HTTPS）
+
+- 目的：新客户端默认走 `https://slgbot.com/authsvc`（`core/license` 的 `LICENSE_BASE_URL`）；nginx 在 `slgbot.com` 的 443 server 块内把 `/authsvc/` 反代到本机 3456，避免明文传输。老客户端仍直连 `http://106.15.11.158:3456`。
+- 配置（加在 `slgbot.com` 的 443 server 块内）：
+  ```nginx
+  # 只映射授权与题库/豆包中转，不要把 admin/updates 也挂到域名下
+  location /authsvc/api/ {
+      proxy_pass http://127.0.0.1:3456/api/;
+      proxy_http_version 1.1;
+      proxy_set_header Host $host;
+      proxy_set_header X-Real-IP $remote_addr;
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header X-Forwarded-Proto $scheme;
+      proxy_read_timeout 60s;
+      # 答题中继会带 base64 JPEG，1m 会 413，必须 8m
+      client_max_body_size 8m;
+  }
+  location = /authsvc/health {
+      proxy_pass http://127.0.0.1:3456/health;
+      proxy_set_header Host $host;
+      proxy_set_header X-Real-IP $remote_addr;
+  }
+  ```
+- 真实 IP：`server-auth` 已设 `app.proxy = true`，反代后 `ctx.ip` 与 `heartbeat_logs.ip_address` 采信 `X-Forwarded-For`，审计 IP 不会退化成 `127.0.0.1`；老客户端直连不受影响。
+- 生效：`nginx -t && systemctl reload nginx`。
+- 验证：
+  ```bash
+  curl -s https://slgbot.com/authsvc/health
+  # 期望返回 JSON（非 HTML）
+  curl -s -X POST https://slgbot.com/authsvc/api/auth/preview \
+    -H 'Content-Type: application/json' -d '{"code":"NOPE"}'
+  ```
+- 激活响应新增字段：成功时带 `ticket` / `ticketExpiresAt`，签发不可用时带 `ticketUnavailable: true`。老客户端不认识这些字段会直接忽略，无需用户任何操作。
+- 回退：恢复 nginx 备份 `cp /root/slgbot-help.conf.bak.<timestamp> /root/slgbot-help.conf`，然后 `nginx -t && systemctl reload nginx`；客户端本版有 HTTP 直连兜底。
+- **保留明文入口**：`http://106.15.11.158:3456` 必须继续监听直到老客户端全部退役；也不要删除 OSS 上的旧 exe/blockmap（存量客户端差量更新还要用）。
+
 ## 发布新版本（server-auth 后端）
 
 ### 1. 修改版本号
