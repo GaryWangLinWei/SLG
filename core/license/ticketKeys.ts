@@ -16,7 +16,7 @@ export const TICKET_KEYS: TicketKey[] = [
   {
     kid: 'k1',
     publicKeyPem: `-----BEGIN PUBLIC KEY-----
-PLACEHOLDER_REPLACE_WITH_VPS_ED25519_PUBLIC_KEY
+MCowBQYDK2VwAyEA0miwxvN36dik3cCsWwVHZuEF3W/J00WD8f8N2nbVY4E=
 -----END PUBLIC KEY-----`,
   },
 ];
