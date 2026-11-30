@@ -1,6 +1,51 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import YAML from 'yaml';
+
+const DOWNLOAD_HOST = process.env.SLG_PUBLISH_HOST || 'root@106.15.11.158';
+const DOWNLOAD_CONF = process.env.SLG_NGINX_CONF || '/etc/nginx/sites-enabled/slgbot-help.conf';
+
+/** 官网「下载最新版」按钮应指向的 CDN 地址（正式版 exe，中文名做 URL 编码）。 */
+export function buildDownloadUrl(item) {
+  const file = item.artifacts[0].key.split('/').pop();
+  return `${item.edition.updateUrl}/${encodeURIComponent(file)}`;
+}
+
+/**
+ * 把官网 /download 的 302 改到本次正式版并 reload nginx（幂等：重复执行结果一致）。
+ * 发布已经完成，这里失败只告警、不改变发布结果；会打印手动兜底命令。
+ */
+export function updateDownloadLink({ item, logger = console, host = DOWNLOAD_HOST, confPath = DOWNLOAD_CONF }) {
+  const url = buildDownloadUrl(item);
+  const script = `set -e
+CONF='${confPath}'
+URL='${url}'
+BAK="/root/nginx-bak/$(basename "$CONF").bak-$(date +%s)"
+mkdir -p /root/nginx-bak
+cp -a "$CONF" "$BAK"
+awk -v url="$URL" '
+  index($0, "location = /download") { inblock = 1 }
+  inblock && /return 302/ { sub(/return 302 [^;]+;/, "return 302 " url ";") }
+  inblock && /}/ { inblock = 0 }
+  { print }
+' "$CONF" > /tmp/slg-download.conf
+cp /tmp/slg-download.conf "$CONF"
+if ! nginx -t; then cp -a "$BAK" "$CONF"; echo "nginx -t 失败，已还原 $CONF（备份 $BAK）"; exit 1; fi
+systemctl reload nginx
+grep -Fq "return 302 $URL;" "$CONF"
+`;
+  const payload = Buffer.from(script, 'utf8').toString('base64');
+  const result = spawnSync('ssh', [host, `echo '${payload}' | base64 -d | bash`], { encoding: 'utf8' });
+  if (result.status !== 0) {
+    const detail = `${result.stderr || ''} ${result.stdout || ''}`.trim().slice(0, 300);
+    logger.log(`⚠ 官网 /download 自动更新失败（发布本身已完成）：${detail}`);
+    logger.log(`   手动兜底：把 ${confPath} 里 location = /download 的 302 指向 ${url}，再 nginx -t && systemctl reload nginx`);
+    return { ok: false, url };
+  }
+  logger.log(`官网下载已指向: ${url}`);
+  return { ok: true, url };
+}
 
 function expandedArtifact(edition, version) {
   return edition.artifactName.replace('${version}', version);
@@ -43,7 +88,7 @@ async function oldManifest(client, key) {
   }
 }
 
-export async function publishRelease({ client, rootDir, version, editions, logger = console }) {
+export async function publishRelease({ client, rootDir, version, editions, logger = console, updateDownload = false, downloadHost, downloadConfPath }) {
   const items = validateRelease({ rootDir, version, editions });
   const old = new Map();
   for (const item of items) {
@@ -78,11 +123,14 @@ export async function publishRelease({ client, rootDir, version, editions, logge
   logger.log('⚠ 还没结束：必须去阿里云 CDN 控制台刷新这两个 URL，否则客户端仍读到旧版本');
   for (const item of items) logger.log(`    ${item.edition.updateUrl}/latest.yml`);
   logger.log('  只刷这两个 latest.yml；exe 与 blockmap 不要刷新、不要删除');
-  // 官网“下载最新版”按钮走 slgbot.com 的 /download 302；nginx 里写死版本，发版后要同步改。
+  // 官网“下载最新版”按钮走 slgbot.com 的 /download 302；默认由 CLI 打开自动更新，库调用默认关闭（测试不起 ssh）。
   const mainItem = items.find((item) => item.edition.id === 'main') || items[0];
   logger.log('');
-  logger.log('⚠ 官网下载按钮：把 slgbot.com 的 /download 302 指向本次正式版 exe 后 reload nginx（否则官网仍下载上一版）');
-  logger.log(`    当前应为: ${mainItem.artifacts[0].key}`);
+  if (updateDownload) {
+    updateDownloadLink({ item: mainItem, logger, host: downloadHost, confPath: downloadConfPath });
+  } else {
+    logger.log(`⚠ 官网下载跳转未自动更新；如需指向本次版本，把 /download 的 302 改为 ${buildDownloadUrl(mainItem)}`);
+  }
   return items;
 }
 

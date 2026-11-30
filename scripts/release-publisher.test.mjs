@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { getEdition } from './edition-config.mjs';
-import { publishRelease, validateRelease } from './release-publisher.mjs';
+import { publishRelease, validateRelease, buildDownloadUrl } from './release-publisher.mjs';
 
 async function fixture() {
   const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dual-release-'));
@@ -68,4 +68,12 @@ test('reports publish and rollback failures together', async () => {
 
 test('validateRelease returns normalized items', async () => {
   assert.equal(validateRelease(await fixture()).length, 2);
+});
+
+test('buildDownloadUrl 编码正式版 exe 文件名', () => {
+  const item = {
+    edition: { updateUrl: 'https://updates.slgbot.com/updates' },
+    artifacts: [{ key: 'updates/ROK助手 Setup 1.2.0.exe' }],
+  };
+  assert.equal(buildDownloadUrl(item), 'https://updates.slgbot.com/updates/ROK%E5%8A%A9%E6%89%8B%20Setup%201.2.0.exe');
 });

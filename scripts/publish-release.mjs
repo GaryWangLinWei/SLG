@@ -22,14 +22,21 @@ function printDryRun(items) {
 }
 
 try {
+  const KNOWN_FLAGS = new Set(['--dry-run', '--initialize-agent', '--skip-download-link']);
+  for (const arg of args) {
+    if (!KNOWN_FLAGS.has(arg)) throw new Error(`未知参数 ${arg}（支持: --dry-run --initialize-agent --skip-download-link）`);
+  }
   if (args.has('--dry-run')) {
     printDryRun(validateRelease({ rootDir, version: pkg.version, editions }));
   } else {
-    if (args.size > 1 || (args.size === 1 && !args.has('--initialize-agent'))) throw new Error('Usage: publish-release.mjs [--dry-run|--initialize-agent]');
     if (!process.env.OSS_KEY_ID || !process.env.OSS_KEY_SECRET) throw new Error('OSS_KEY_ID and OSS_KEY_SECRET are required');
     const { default: OSS } = await import('ali-oss');
     const client = new OSS({ region: 'oss-cn-shanghai', bucket: 'slg-updates', accessKeyId: process.env.OSS_KEY_ID, accessKeySecret: process.env.OSS_KEY_SECRET });
-    const options = { client, rootDir, version: pkg.version, editions, logger: console };
+    const options = {
+      client, rootDir, version: pkg.version, editions, logger: console,
+      // 默认把官网 /download 指向本次版本；--skip-download-link 可跳过（如无 SSH 环境）
+      updateDownload: !args.has('--skip-download-link'),
+    };
     if (args.has('--initialize-agent')) await initializeAgent(options);
     else await publishRelease(options);
   }
