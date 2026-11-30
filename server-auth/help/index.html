@@ -351,8 +351,9 @@
       border: 1px solid rgba(255,107,53,0.15);
       box-shadow: 0 10px 28px rgba(255,107,53,0.12);
     }
-    .download-card { justify-content: center; }
-    .download-row { display: flex; flex-direction: column; align-items: stretch; gap: 12px; margin-top: 6px; }
+    .download-card { justify-content: flex-start; }
+    .download-card h2 { text-align: center; }
+    .download-row { display: flex; flex-direction: column; align-items: stretch; gap: 12px; margin-top: auto; margin-bottom: auto; }
     .action-card h2 { font-size: 20px; color: #b85c00; margin-bottom: 8px; }
     .action-card p { color: #8a6a45; font-size: 14px; line-height: 1.6; }
     .download-btn {
@@ -424,14 +425,14 @@
 
   <section class="hero-actions">
     <div class="action-card download-card">
-      <h2>下载最新版</h2>
+      <h2>助手 / 模拟器下载</h2>
       <div class="download-row">
         <a class="download-btn" href="/download">⬇️ 下载 ROK 助手</a>
         <a class="download-btn download-btn--secondary" href="https://mumu.163.com/" target="_blank" rel="noopener">⬇️ 下载 MuMu 模拟器</a>
       </div>
     </div>
     <div class="action-card qr-wrap">
-      <h2>进群交流 / 联系客服</h2>
+      <h2>进群交流</h2>
       <img id="contact-qr" src="/help/images/contact-qr.png" alt="客服二维码"
            onerror="this.style.display='none';document.getElementById('qr-fallback').style.display='block'">
       <div class="qr-fallback" id="qr-fallback">二维码整理中，可先下载使用；群号与客服信息以群公告为准。</div>
